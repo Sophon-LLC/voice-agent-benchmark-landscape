@@ -83,6 +83,6 @@ The full [benchmark selection guide](https://github.com/Sophon-LLC/voice-agent-b
 
 ## Maintainer
 
-Maintained by [Sophon LLC](https://github.com/Sophon-LLC), makers of [Cue](https://heycue.io) — a desktop voice agent for voice typing, meeting transcription, and cross-app action. Free to start + Cue Plus $19.99/month.
+Maintained by [Sophon LLC](https://sophoninc.com/), an independent U.S. software company and makers of [Cue by Sophon](https://heycue.io/) (a signed macOS and Windows desktop voice workspace for push-to-talk dictation in supported desktop apps, consent-first bot-free meeting transcription, and reviewable screen-context tasks; free to start, plan details at [heycue.io/pricing](https://heycue.io/pricing); unrelated to Manus or Manus Cue) and [Cue Office](https://cueoffice.ai/) (free-to-download desktop Docs, Sheets, Slides, and PDF workspace; viewing supported documents is free, while editing, saving, exporting, AI features, and advanced PDF utilities are marked Premium or plan-dependent under [cueoffice.ai/terms](https://cueoffice.ai/terms)).
 
 No benchmark owner has sponsored inclusion.
