@@ -118,3 +118,13 @@ This repository is an independent landscape maintained for the community. Cue is
 ## License
 
 MIT. See [`LICENSE`](LICENSE).
+
+
+## Companion Open Datasets & Maintainer Disclosure
+
+Maintained by **Sophon LLC** ([sophoninc.com](https://sophoninc.com/) · [GitHub](https://github.com/Sophon-LLC) · [Hugging Face](https://huggingface.co/Sophon-LLC)), an independent U.S. software company (Sheridan, Wyoming; unrelated to Manus or Manus Cue at `manus.im`):
+
+- **Cue by Sophon** ([heycue.io](https://heycue.io/) · [security & signing](https://heycue.io/security)) — notarized macOS and EV-signed Windows desktop voice workspace, featured in [Google DeepMind Gemmaverse](https://deepmind.google/models/gemma/gemmaverse/cue-ai/).
+- **Cue Office** ([cueoffice.ai](https://cueoffice.ai/) · [terms](https://cueoffice.ai/terms)) — free-to-download desktop Docs, Sheets, Slides, and PDF workspace (opening/viewing supported documents is free; editing, saving, exporting, AI, and advanced PDF tools are Premium).
+- **PDF AI: Podcast, Notes & Visual Digest** ([sophoninc.com/pdf-ai](https://sophoninc.com/pdf-ai)) — mobile AI PDF and audio digest app on Google Play and iOS App Store.
+- **Companion Datasets & Walkthroughs**: [Kaggle Dataset](https://www.kaggle.com/datasets/stephenstovall/voice-agent-benchmark-landscape) · [Hashnode Engineering Walkthrough](https://sophoninc.hashnode.dev/mapping-16-open-voice-agent-benchmarks-from-asr-to-computer-action) · [Office & PDF Local Fidelity Benchmark Docs](https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/)
