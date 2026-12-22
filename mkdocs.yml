@@ -1,0 +1,10 @@
+site_name: Voice Agent Benchmark Landscape
+site_url: https://voice-agent-benchmark-landscape.readthedocs.io/
+repo_url: https://github.com/Sophon-LLC/voice-agent-benchmark-landscape
+repo_name: Sophon-LLC/voice-agent-benchmark-landscape
+theme:
+  name: readthedocs
+nav:
+  - Landscape Overview: index.md
+  - Choosing a Benchmark: CHOOSING_A_VOICE_AGENT_BENCHMARK.md
+  - Source Audit: SOURCE_AUDIT.md
