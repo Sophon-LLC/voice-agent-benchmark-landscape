@@ -131,3 +131,9 @@ Maintained by **Sophon LLC** ([sophoninc.com](https://sophoninc.com/) · [GitHub
 - **Cue Office** ([cueoffice.ai](https://cueoffice.ai/) · [terms](https://cueoffice.ai/terms)) — free-to-download desktop Docs, Sheets, Slides, and PDF workspace (opening/viewing supported documents is free; editing, saving, exporting, AI, and advanced PDF tools are Premium).
 - **PDF AI: Podcast, Notes & Visual Digest** ([sophoninc.com/pdf-ai](https://sophoninc.com/pdf-ai)) — mobile AI PDF and audio digest app on Google Play and iOS App Store.
 - **Companion Datasets & Walkthroughs**: [Kaggle Dataset](https://www.kaggle.com/datasets/stephenstovall/voice-agent-benchmark-landscape) · [Hashnode Engineering Walkthrough](https://sophoninc.hashnode.dev/mapping-16-open-voice-agent-benchmarks-from-asr-to-computer-action) · [Office & PDF Local Fidelity Benchmark Docs](https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/)
+
+## Reproducible Notebook & Multilingual Field Guides
+
+- **One-Click Google Colab Explorer Notebook:** [Run 16-Benchmark Explorer in Colab](https://colab.research.google.com/github/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/notebooks/voice-agent-benchmark-audit.ipynb)
+- **Sophon LLC Open Engineering Portal:** [sophon-llc.github.io](https://sophon-llc.github.io/)
+- **Field Guides (EN / JA / ZH):** [English (Write.as)](https://write.as/tzigs9wfun3tu) · [日本語 (Write.as)](https://write.as/jpsuzeru1o1fi) · [中文 (Write.as)](https://write.as/1z89bnoh6xrpw)
