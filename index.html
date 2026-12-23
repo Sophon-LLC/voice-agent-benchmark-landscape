@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Voice Agent Benchmark Landscape — Interactive 16-Benchmark Explorer (Sophon LLC)</title>
+  <meta name="description" content="Source-audited interactive explorer of 16 public voice-agent, ASR, diarization, spoken tool-use, and computer-action benchmarks (MIT/CC0-1.0, Zenodo DOI 10.5281/zenodo.22227265)." />
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --fg:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --border:#334155; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg); line-height:1.55; padding:24px; }
+    .wrap { max-width:1180px; margin:0 auto; }
+    a { color:var(--accent); text-decoration:none; }
+    a:hover { text-decoration:underline; }
+    .filters { display:flex; flex-wrap:wrap; gap:10px; margin:16px 0; }
+    label { background:var(--card); border:1px solid var(--border); padding:6px 12px; border-radius:8px; font-size:14px; cursor:pointer; }
+    input[type=search] { background:var(--card); color:var(--fg); border:1px solid var(--border); padding:8px 12px; border-radius:8px; min-width:260px; }
+    .table-wrap { overflow-x:auto; background:var(--card); border:1px solid var(--border); border-radius:12px; }
+    table { width:100%; border-collapse:collapse; font-size:14px; }
+    th, td { padding:10px 12px; border-bottom:1px solid var(--border); text-align:left; vertical-align:top; }
+    th { background:#0b1220; font-weight:600; position:sticky; top:0; }
+    footer { margin-top:28px; padding-top:16px; border-top:1px solid var(--border); color:var(--muted); font-size:14px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Voice Agent Benchmark Landscape (16 Public Benchmarks)</h1>
+  <p>Source-audited MIT / CC0-1.0 catalog comparing spoken input, spoken output, multi-turn dialogue, tool use, goal completion, computer/browser action, and meeting understanding.
+     Archived permanently on <a href="https://doi.org/10.5281/zenodo.22227265">Zenodo (DOI: 10.5281/zenodo.22227265)</a> ·
+     <a href="https://github.com/Sophon-LLC/voice-agent-benchmark-landscape">GitHub Source &amp; Node CLI</a> ·
+     <a href="https://voice-agent-benchmark-landscape.readthedocs.io/en/latest/">Read the Docs</a> ·
+     <a href="https://www.kaggle.com/datasets/stephenstovall/voice-agent-benchmark-landscape">Kaggle Dataset</a> ·
+     <a href="https://sophoninc.gitbook.io/sophoninc-docs/">GitBook Hub</a>.
+  </p>
+  <div class="filters">
+    <input id="q" type="search" placeholder="Search benchmark or capability..." />
+    <label><input type="checkbox" data-f="spoken-output" /> Spoken Output</label>
+    <label><input type="checkbox" data-f="tool-use" /> Tool Use</label>
+    <label><input type="checkbox" data-f="goal-completion" /> Goal Completion</label>
+    <label><input type="checkbox" data-f="computer-action" /> Computer Action</label>
+    <label><input type="checkbox" data-f="meeting-long-form" /> Meeting / Long-Form</label>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Benchmark</th><th>Primary Focus</th><th>Spoken In</th><th>Spoken Out</th><th>Multi-Turn</th><th>Tool Use</th><th>Goal</th><th>Computer Action</th><th>Meeting</th>
+        </tr>
+      </thead>
+      <tbody id="rows">
+        <tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="yes" data-tool-use="yes" data-goal-completion="partial" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://arxiv.org/abs/2510.07978" rel="noopener">VoiceAgentBench</a></td><td>End-to-end speech-based agents on realistic tool-driven tasks</td><td>-</td><td>-</td><td>yes</td><td>yes</td><td>partial</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="partial" data-tool-use="yes" data-goal-completion="no" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://arxiv.org/abs/2604.22821" rel="noopener">Audio2Tool</a></td><td>Spoken tool-call selection and argument extraction across smart-home, wearable, and vehicle tasks</td><td>-</td><td>-</td><td>partial</td><td>yes</td><td>no</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="yes" data-tool-use="yes" data-goal-completion="yes" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://arxiv.org/abs/2605.13841" rel="noopener">EVA</a></td><td>End-to-end conversational voice-agent accuracy and experience</td><td>-</td><td>-</td><td>yes</td><td>yes</td><td>yes</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="yes" data-tool-use="no" data-goal-completion="no" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://arxiv.org/abs/2509.22651" rel="noopener">VoiceAssistant-Eval</a></td><td>Listening, speaking, viewing, multi-turn behavior, and safety for general voice assistants</td><td>-</td><td>-</td><td>yes</td><td>no</td><td>no</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="partial" data-tool-use="no" data-goal-completion="no" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://arxiv.org/abs/2410.17196" rel="noopener">VoiceBench</a></td><td>Multi-faceted instruction following, knowledge, reasoning, and safety for LLM-based voice assistants</td><td>-</td><td>-</td><td>partial</td><td>no</td><td>no</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="yes" data-tool-use="yes" data-goal-completion="yes" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://github.com/19PINE-AI/TalkAct/blob/main/paper/paper_arxiv.pdf" rel="noopener">VoiceComputerBench / TalkAct</a></td><td>Real-time voice conversation while operating browser-based computer tasks</td><td>-</td><td>-</td><td>yes</td><td>yes</td><td>yes</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="yes" data-tool-use="yes" data-goal-completion="yes" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://arxiv.org/abs/2603.13686" rel="noopener">tau2-bench / tau-Voice</a></td><td>Tool-agent-user interaction in realistic domains</td><td>-</td><td>-</td><td>yes</td><td>yes</td><td>yes</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="yes" data-tool-use="yes" data-goal-completion="yes" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://github.com/Sophon-LLC/voice-agent-benchmark-landscape" rel="noopener">NVIDIA NeMo Voice Agent Evaluation</a></td><td>Reproducible live voice-agent harness for EVA and tau2 task domains</td><td>-</td><td>-</td><td>yes</td><td>yes</td><td>yes</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="no" data-tool-use="no" data-goal-completion="no" data-computer-action="-" data-meeting-long-form="yes"><td><a href="https://github.com/Sophon-LLC/voice-agent-benchmark-landscape" rel="noopener">OpenBench</a></td><td>Reproducible ASR, diarization, orchestration, and streaming-transcription benchmarks</td><td>-</td><td>-</td><td>no</td><td>no</td><td>no</td><td>-</td><td>yes</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="yes" data-tool-use="no" data-goal-completion="no" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://github.com/Sophon-LLC/voice-agent-benchmark-landscape" rel="noopener">OpenBenchmarks Voice Agent Latency</a></td><td>Caller-perceived time to first agent audio measured from real phone calls</td><td>-</td><td>-</td><td>yes</td><td>no</td><td>no</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="no" data-tool-use="no" data-goal-completion="no" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://github.com/Sophon-LLC/voice-agent-benchmark-landscape" rel="noopener">mu-bench</a></td><td>Multilingual customer-service ASR</td><td>-</td><td>-</td><td>no</td><td>no</td><td>no</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="yes" data-tool-use="no" data-goal-completion="partial" data-computer-action="-" data-meeting-long-form="yes"><td><a href="https://arxiv.org/abs/2403.20262" rel="noopener">ELITR-Bench</a></td><td>Long-context LLM evaluation on meeting transcripts</td><td>-</td><td>-</td><td>yes</td><td>no</td><td>partial</td><td>-</td><td>yes</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="yes" data-tool-use="yes" data-goal-completion="partial" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://github.com/Sophon-LLC/voice-agent-benchmark-landscape" rel="noopener">Audio Agent Bench Suite</a></td><td>A collection of multi-turn spoken-agent benchmarks</td><td>-</td><td>-</td><td>yes</td><td>yes</td><td>partial</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="yes" data-tool-use="no" data-goal-completion="no" data-computer-action="-" data-meeting-long-form="yes"><td><a href="https://arxiv.org/abs/2408.12734" rel="noopener">NOTSOFAR-1</a></td><td>Distant single-device meeting transcription and speaker diarization in real room acoustics</td><td>-</td><td>-</td><td>yes</td><td>no</td><td>no</td><td>-</td><td>yes</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="no" data-tool-use="no" data-goal-completion="no" data-computer-action="-" data-meeting-long-form="no"><td><a href="https://arxiv.org/abs/2410.19168" rel="noopener">MMAU</a></td><td>Massive multi-task audio understanding and reasoning across speech, environmental sound, and music</td><td>-</td><td>-</td><td>no</td><td>no</td><td>no</td><td>-</td><td>no</td></tr><tr data-spoken-input="-" data-spoken-output="-" data-multi-turn="no" data-tool-use="no" data-goal-completion="no" data-computer-action="-" data-meeting-long-form="partial"><td><a href="https://arxiv.org/abs/2406.16020" rel="noopener">AudioBench</a></td><td>Unified evaluation of audio-LLMs across speech recognition, spoken QA, paralinguistics, and audio scenes</td><td>-</td><td>-</td><td>no</td><td>no</td><td>no</td><td>-</td><td>partial</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <footer>
+    <p>Maintained by <strong>Sophon LLC</strong> (<a href="https://sophoninc.com/">sophoninc.com</a>, Sheridan, WY — independent U.S. software company, unrelated to Manus or <code>manus.im</code>):</p>
+    <ul>
+      <li><strong>Cue by Sophon</strong> (<a href="https://heycue.io/">heycue.io</a> · <a href="https://heycue.io/security">signing &amp; security</a>) — notarized macOS &amp; EV-signed Windows desktop voice workspace featured in <a href="https://deepmind.google/models/gemma/gemmaverse/cue-ai/">Google DeepMind Gemmaverse</a>.</li>
+      <li><strong>Cue Office</strong> (<a href="https://cueoffice.ai/">cueoffice.ai</a> · <a href="https://cueoffice.ai/terms">terms</a>) — cross-platform desktop Docs, Sheets, Slides &amp; PDF workspace (free viewing; Premium editing/export/AI/advanced PDF). Companion interactive <a href="https://sophon-llc.github.io/office-pdf-local-fidelity-benchmark/">Zero-Upload PDF Redaction Leak Checker</a>.</li>
+      <li><strong>PDF AI: Podcast, Notes &amp; Visual Digest</strong> (<a href="https://sophoninc.com/pdf-ai">sophoninc.com/pdf-ai</a>) — mobile AI PDF and audio digest app on Google Play and iOS App Store.</li>
+    </ul>
+  </footer>
+</div>
+<script>
+const rows = Array.from(document.querySelectorAll('#rows tr'));
+const q = document.getElementById('q');
+const cbs = Array.from(document.querySelectorAll('input[type=checkbox]'));
+function apply() {
+  const term = q.value.trim().toLowerCase();
+  const active = cbs.filter(c => c.checked).map(c => c.dataset.f);
+  rows.forEach(r => {
+    const textOk = !term || r.textContent.toLowerCase().includes(term);
+    const flagsOk = active.every(f => (r.getAttribute('data-' + f) || '').startsWith('yes'));
+    r.style.display = (textOk && flagsOk) ? '' : 'none';
+  });
+}
+q.addEventListener('input', apply);
+cbs.forEach(c => c.addEventListener('change', apply));
+</script>
+</body>
+</html>
