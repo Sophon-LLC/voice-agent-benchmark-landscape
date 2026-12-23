@@ -137,3 +137,6 @@ Maintained by **Sophon LLC** ([sophoninc.com](https://sophoninc.com/) · [GitHub
 - **One-Click Google Colab Explorer Notebook:** [Run 16-Benchmark Explorer in Colab](https://colab.research.google.com/github/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/notebooks/voice-agent-benchmark-audit.ipynb)
 - **Sophon LLC Open Engineering Portal:** [sophon-llc.github.io](https://sophon-llc.github.io/)
 - **Field Guides (EN / JA / ZH):** [English (Write.as)](https://write.as/tzigs9wfun3tu) · [日本語 (Write.as)](https://write.as/jpsuzeru1o1fi) · [中文 (Write.as)](https://write.as/1z89bnoh6xrpw)
+- **Hugging Face Org Dataset & Live Explorer Space (DR 90):** [Sophon-LLC/voice-agent-benchmark-landscape](https://huggingface.co/datasets/Sophon-LLC/voice-agent-benchmark-landscape) (16 JSONL rows) · [Sophon-LLC/voice-agent-benchmark-explorer](https://huggingface.co/spaces/Sophon-LLC/voice-agent-benchmark-explorer) ([Standalone Static App](https://sophon-llc-voice-agent-benchmark-explorer.static.hf.space/))
+- **CERN Zenodo Permanent Archive (v1.1.0):** [DOI 10.5281/zenodo.25570051](https://zenodo.org/records/25570051) (Concept DOI: `10.5281/zenodo.22227265`)
+- **Companion PDF Redaction Space:** [Sophon-LLC/pdf-redaction-leak-checker](https://huggingface.co/spaces/Sophon-LLC/pdf-redaction-leak-checker)
