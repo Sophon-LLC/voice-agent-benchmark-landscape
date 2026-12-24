@@ -140,3 +140,10 @@ Maintained by **Sophon LLC** ([sophoninc.com](https://sophoninc.com/) · [GitHub
 - **Hugging Face Org Dataset & Live Explorer Space (DR 90):** [Sophon-LLC/voice-agent-benchmark-landscape](https://huggingface.co/datasets/Sophon-LLC/voice-agent-benchmark-landscape) (16 JSONL rows) · [Sophon-LLC/voice-agent-benchmark-explorer](https://huggingface.co/spaces/Sophon-LLC/voice-agent-benchmark-explorer) ([Standalone Static App](https://sophon-llc-voice-agent-benchmark-explorer.static.hf.space/))
 - **CERN Zenodo Permanent Archive (v1.1.0):** [DOI 10.5281/zenodo.25570051](https://zenodo.org/records/25570051) (Concept DOI: `10.5281/zenodo.22227265`)
 - **Companion PDF Redaction Space:** [Sophon-LLC/pdf-redaction-leak-checker](https://huggingface.co/spaces/Sophon-LLC/pdf-redaction-leak-checker)
+
+## Model Context Protocol (MCP) Integration
+
+Query all 16 source-audited voice-agent benchmarks directly from Claude Code, Codex, Cursor, or any MCP client using our zero-dependency MIT MCP server published on the [Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp`)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest):
+
+- **Documentation**: [sophon-mcp.readthedocs.io](https://sophon-mcp.readthedocs.io/en/latest/)
+- **Repository & `.mcpb` Bundle**: [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp)
