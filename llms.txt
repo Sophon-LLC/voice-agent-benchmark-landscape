@@ -1,0 +1,23 @@
+# Voice Agent Benchmark Landscape (Sophon LLC)
+
+> Source-audited MIT/CC0-1.0 catalog, interactive explorer, and zero-dependency Node CLI mapping 16 public speech, ASR, diarization, full-duplex, and voice-agent evaluation benchmarks (Zenodo DOI `10.5281/zenodo.25570051`).
+
+## Live Interactive Explorer & Datasets
+- Interactive Explorer (GitHub Pages): https://sophon-llc.github.io/voice-agent-benchmark-landscape/
+- Hugging Face Static Space: https://sophon-llc-voice-agent-benchmark-explorer.static.hf.space/
+- Read the Docs: https://voice-agent-benchmark-landscape.readthedocs.io/en/latest/
+- Zenodo v1.1.0 Record (DOI 10.5281/zenodo.25570051): https://zenodo.org/records/25570051
+- Hugging Face Org Dataset: https://huggingface.co/datasets/Sophon-LLC/voice-agent-benchmark-landscape
+- Kaggle Dataset: https://www.kaggle.com/datasets/stephenstovall/voice-agent-benchmark-landscape
+- Source Repository (MIT/CC0-1.0): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape
+
+## Companion Official MCP Server
+- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.0.6): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
+- Sophon MCP Docs: https://sophon-mcp.readthedocs.io/en/latest/
+- Glama Directory (Official Badge): https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp
+
+## Maintained by Sophon LLC
+- Cue by Sophon (Voice-first desktop AI workspace, on-device Gemma 4, Google DeepMind Gemmaverse): https://heycue.io/
+- Cue Office (Windows & macOS desktop office suite): https://cueoffice.ai/
+- PDF AI: Podcast, Notes & Visual Digest (iOS & Android, 1M+ Google Play installs): https://sophoninc.com/pdf-ai
+- Corporate Hub: https://sophoninc.com/
