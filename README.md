@@ -123,3 +123,9 @@ This repository is an independent landscape maintained for the community. Cue is
 ## License
 
 MIT. See [`LICENSE`](LICENSE).
+
+## MCP Server & Agent Integration (Claude Code, Codex, Cursor)
+
+- **MIT MCP Server (`io.github.Sophon-LLC/sophon-mcp`)**: Query all 16 source-audited benchmarks offline via `search_voice_agent_benchmarks` and `get_voice_benchmark_by_id` in [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) ([Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=sophon-mcp) · [Glama Official Listing](https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp) · [Read the Docs](https://sophon-mcp.readthedocs.io/en/latest/)).
+- **Companion Document Security Benchmark & Skill**: [office-pdf-local-fidelity-benchmark](https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark) · [`skills/pdf-redaction-audit/SKILL.md`](https://github.com/Sophon-LLC/sophon-mcp/tree/main/skills/pdf-redaction-audit).
+- **Canonical Engineering Hub**: [sophon-llc.github.io](https://sophon-llc.github.io/) · [RSS 2.0 Feed](https://sophon-llc.github.io/feed.xml)
