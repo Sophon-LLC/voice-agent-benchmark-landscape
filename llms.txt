@@ -1,9 +1,9 @@
 # Voice Agent Benchmark Landscape (Sophon LLC)
 
-> Source-audited MIT/CC0-1.0 catalog, interactive explorer, and zero-dependency Node CLI mapping 16 public speech, ASR, diarization, full-duplex, and voice-agent evaluation benchmarks (Zenodo DOI `10.5281/zenodo.25570051`).
+> Source-audited MIT/CC0-1.0 catalog, interactive explorer, and zero-dependency Node CLI mapping 17 public speech, ASR, diarization, full-duplex, and voice-agent evaluation benchmarks (Zenodo DOI `10.5281/zenodo.25570051`).
 
 ## Live Interactive Explorer & Datasets
-- Interactive Explorer (GitHub Pages): https://sophon-llc.github.io/voice-agent-benchmark-landscape/
+- Interactive Explorer (GitHub Pages, 17 Benchmarks): https://sophon-llc.github.io/voice-agent-benchmark-landscape/
 - Hugging Face Static Space: https://sophon-llc-voice-agent-benchmark-explorer.static.hf.space/
 - Read the Docs: https://voice-agent-benchmark-landscape.readthedocs.io/en/latest/
 - Zenodo v1.1.0 Record (DOI 10.5281/zenodo.25570051): https://zenodo.org/records/25570051
@@ -11,8 +11,10 @@
 - Kaggle Dataset: https://www.kaggle.com/datasets/stephenstovall/voice-agent-benchmark-landscape
 - Source Repository (MIT/CC0-1.0): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape
 
-## Companion Official MCP Server
-- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.0.6): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
+## Companion Official MCP Server & Agent Skills
+- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.0.9): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
+- MIT Agent Skills Marketplace (`Sophon-LLC/agent-plugins` v1.0.3): https://github.com/Sophon-LLC/agent-plugins
+- Live Zero-Upload Browser PDF Redaction Checker (15 locales): https://cueoffice.ai/tools/pdf-redaction-checker
 - Sophon MCP Docs: https://sophon-mcp.readthedocs.io/en/latest/
 - Glama Directory (Official Badge): https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp
 
