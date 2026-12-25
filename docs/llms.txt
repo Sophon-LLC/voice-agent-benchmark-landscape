@@ -12,8 +12,8 @@
 - Source Repository (MIT/CC0-1.0): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape
 
 ## Companion Official MCP Server
-- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.0.9): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
-- MIT Agent Skills Marketplace (`Sophon-LLC/agent-plugins` v1.0.3): https://github.com/Sophon-LLC/agent-plugins
+- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.0.10): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
+- MIT Agent Skills Marketplace (`Sophon-LLC/agent-plugins` v1.0.4): https://github.com/Sophon-LLC/agent-plugins
 - Sophon MCP Docs: https://sophon-mcp.readthedocs.io/en/latest/
 - Glama Directory (Official Badge): https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp
 
