@@ -4,7 +4,7 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22227265.svg)](https://doi.org/10.5281/zenodo.22227265)
 
-> **Interactive 16-Benchmark Explorer**: Filter all 16 benchmarks live in the browser at [sophon-llc.github.io/voice-agent-benchmark-landscape](https://sophon-llc.github.io/voice-agent-benchmark-landscape/) · Official Docs: [Read the Docs](https://voice-agent-benchmark-landscape.readthedocs.io/en/latest/)
+> **Interactive 17-Benchmark Explorer**: Filter all 17 benchmarks live in the browser at [sophon-llc.github.io/voice-agent-benchmark-landscape](https://sophon-llc.github.io/voice-agent-benchmark-landscape/) · Official Docs: [Read the Docs](https://voice-agent-benchmark-landscape.readthedocs.io/en/latest/)
 
 
 An open, structured map of public benchmarks for voice agents, spoken assistants, speech-enabled tool use, computer action, ASR, and meeting understanding.
@@ -127,7 +127,7 @@ MIT. See [`LICENSE`](LICENSE).
 
 ## MCP Server & Agent Integration (Claude Code, Codex, Cursor)
 
-- **MIT MCP Server (`io.github.Sophon-LLC/sophon-mcp`)**: Query all 16 source-audited benchmarks offline via `search_voice_agent_benchmarks` and `get_voice_benchmark_by_id` in [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) ([Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=sophon-mcp) · [Glama Official Listing](https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp) · [Read the Docs](https://sophon-mcp.readthedocs.io/en/latest/)).
+- **MIT MCP Server (`io.github.Sophon-LLC/sophon-mcp`)**: Query source-audited voice-agent benchmarks offline via `search_voice_agent_benchmarks` and `get_voice_benchmark_by_id` in [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) ([Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=sophon-mcp) · [Glama Official Listing](https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp) · [Read the Docs](https://sophon-mcp.readthedocs.io/en/latest/)).
 - **Companion Document Security Benchmark & Live Browser Checker**: [Zero-Upload PDF Redaction Checker (15 locales)](https://cueoffice.ai/tools/pdf-redaction-checker) · [office-pdf-local-fidelity-benchmark](https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark) · [`skills/pdf-redaction-audit/SKILL.md`](https://github.com/Sophon-LLC/sophon-mcp/tree/main/skills/pdf-redaction-audit) ([54k★ `sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills/blob/main/skills/pdf-redaction-audit/SKILL.md)).
 - **Verified B2B Software Profiles**: Cue by Sophon ([G2](https://www.g2.com/products/sophon-llc-cue/reviews) · [Capterra](https://www.capterra.com/p/10285873/Cue/) · [GetApp](https://www.getapp.com/all-software/a/cue-7/) · [Software Advice](https://www.softwareadvice.com/product/793193-Cue/)) · Cue Office ([G2](https://www.g2.com/products/cue-office/reviews) · [Capterra](https://www.capterra.com/p/10285602/Cue-Office/) · [GetApp](https://www.getapp.com/all-software/a/cue-office/) · [Software Advice](https://www.softwareadvice.com/product/792924-Cue-Office/)).
 - **Canonical Engineering Hub**: [sophon-llc.github.io](https://sophon-llc.github.io/) · [RSS 2.0 Feed](https://sophon-llc.github.io/feed.xml)

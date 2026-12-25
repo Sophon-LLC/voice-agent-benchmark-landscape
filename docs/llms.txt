@@ -1,6 +1,6 @@
 # Voice Agent Benchmark Landscape (Sophon LLC)
 
-> Source-audited MIT/CC0-1.0 catalog, interactive explorer, and zero-dependency Node CLI mapping 16 public speech, ASR, diarization, full-duplex, and voice-agent evaluation benchmarks (Zenodo DOI `10.5281/zenodo.25570051`).
+> Source-audited MIT/CC0-1.0 catalog, interactive explorer, and zero-dependency Node CLI mapping 17 public speech, ASR, diarization, full-duplex, and voice-agent evaluation benchmarks (Zenodo DOI `10.5281/zenodo.25570051`).
 
 ## Live Interactive Explorer & Datasets
 - Interactive Explorer (GitHub Pages): https://sophon-llc.github.io/voice-agent-benchmark-landscape/

@@ -2,14 +2,14 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22227265.svg)](https://doi.org/10.5281/zenodo.22227265)
 
-> **Interactive 16-Benchmark Explorer**: Filter all 16 benchmarks live in the browser at [sophon-llc.github.io/voice-agent-benchmark-landscape](https://sophon-llc.github.io/voice-agent-benchmark-landscape/) · Official Docs: [Read the Docs](https://voice-agent-benchmark-landscape.readthedocs.io/en/latest/)
+> **Interactive 17-Benchmark Explorer**: Filter all 17 benchmarks live in the browser at [sophon-llc.github.io/voice-agent-benchmark-landscape](https://sophon-llc.github.io/voice-agent-benchmark-landscape/) · Official Docs: [Read the Docs](https://voice-agent-benchmark-landscape.readthedocs.io/en/latest/)
 
 
 An open, structured map of public benchmarks for voice agents, spoken assistants, speech-enabled tool use, computer action, ASR, and meeting understanding.
 
 The landscape exists because “voice agent evaluation” currently covers several different problems that are easy to conflate. A benchmark may test speech recognition without testing task completion, or test tool calls without testing a live spoken interaction. This project makes those boundaries explicit.
 
-> Status: landscape, not leaderboard. Facts were last verified on 2026-09-01 from the maintainers' public repositories, dataset cards, and papers. Inclusion does not imply endorsement.
+> Status: landscape, not leaderboard. Each record includes a verification date and links to first-party sources. Inclusion does not imply endorsement.
 
 ## At a glance
 
@@ -18,6 +18,7 @@ The landscape exists because “voice agent evaluation” currently covers sever
 | [VoiceAgentBench](https://github.com/ola-krutrim/VoiceAgentBench) | Speech-based tool tasks and safety | Yes | No | Yes | Yes | Partial | No | No |
 | [Audio2Tool](https://huggingface.co/datasets/RVtech/Audio2Tool) | Spoken tool-call selection across eight difficulty tiers | Yes | No | Partial | Yes | No | No | No |
 | [EVA](https://github.com/ServiceNow/eva) | End-to-end conversational voice-agent accuracy and experience | Yes | Yes | Yes | Yes | Yes | No | No |
+| [AICC Bench](https://huggingface.co/datasets/sungguk/aicc-bench) | Search decisions and timely spoken answers in full-duplex calls | Yes | Yes | Yes | Yes | Partial | No | No |
 | [VoiceAssistant-Eval](https://github.com/mathllm/VoiceAssistant-Eval) | General voice-assistant listening, speaking, viewing, and safety | Yes | Yes | Yes | No | No | No | No |
 | [VoiceBench](https://github.com/MatthewCYM/VoiceBench) | Instruction following, knowledge, reasoning, and safety | Yes | No | Partial | No | No | No | No |
 | [VoiceComputerBench / TalkAct](https://github.com/19PINE-AI/TalkAct) | Real-time voice conversation plus browser action | Yes | Yes | Yes | Yes | Yes | Yes | No |
@@ -134,16 +135,16 @@ Maintained by **Sophon LLC** ([sophoninc.com](https://sophoninc.com/) · [GitHub
 
 ## Reproducible Notebook & Multilingual Field Guides
 
-- **One-Click Google Colab Explorer Notebook:** [Run 16-Benchmark Explorer in Colab](https://colab.research.google.com/github/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/notebooks/voice-agent-benchmark-audit.ipynb)
+- **One-Click Google Colab Explorer Notebook:** [Run Benchmark Explorer in Colab](https://colab.research.google.com/github/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/notebooks/voice-agent-benchmark-audit.ipynb)
 - **Sophon LLC Open Engineering Portal:** [sophon-llc.github.io](https://sophon-llc.github.io/)
 - **Field Guides (EN / JA / ZH):** [English (Write.as)](https://write.as/tzigs9wfun3tu) · [日本語 (Write.as)](https://write.as/jpsuzeru1o1fi) · [中文 (Write.as)](https://write.as/1z89bnoh6xrpw)
-- **Hugging Face Org Dataset & Live Explorer Space (DR 90):** [Sophon-LLC/voice-agent-benchmark-landscape](https://huggingface.co/datasets/Sophon-LLC/voice-agent-benchmark-landscape) (16 JSONL rows) · [Sophon-LLC/voice-agent-benchmark-explorer](https://huggingface.co/spaces/Sophon-LLC/voice-agent-benchmark-explorer) ([Standalone Static App](https://sophon-llc-voice-agent-benchmark-explorer.static.hf.space/))
+- **Hugging Face Org Dataset & Live Explorer Space (DR 90):** [Sophon-LLC/voice-agent-benchmark-landscape](https://huggingface.co/datasets/Sophon-LLC/voice-agent-benchmark-landscape) · [Sophon-LLC/voice-agent-benchmark-explorer](https://huggingface.co/spaces/Sophon-LLC/voice-agent-benchmark-explorer) ([Standalone Static App](https://sophon-llc-voice-agent-benchmark-explorer.static.hf.space/))
 - **CERN Zenodo Permanent Archive (v1.1.0):** [DOI 10.5281/zenodo.25570051](https://zenodo.org/records/25570051) (Concept DOI: `10.5281/zenodo.22227265`)
 - **Companion PDF Redaction Space:** [Sophon-LLC/pdf-redaction-leak-checker](https://huggingface.co/spaces/Sophon-LLC/pdf-redaction-leak-checker)
 
 ## Model Context Protocol (MCP) Integration
 
-Query all 16 source-audited voice-agent benchmarks directly from Claude Code, Codex, Cursor, or any MCP client using our zero-dependency MIT MCP server published on the [Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp`)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest):
+Query source-audited voice-agent benchmarks directly from Claude Code, Codex, Cursor, or any MCP client using our zero-dependency MIT MCP server published on the [Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp`)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest):
 
 - **Documentation**: [sophon-mcp.readthedocs.io](https://sophon-mcp.readthedocs.io/en/latest/)
 - **Repository & `.mcpb` Bundle**: [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp)
