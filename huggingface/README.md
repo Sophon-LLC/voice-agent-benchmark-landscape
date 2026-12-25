@@ -33,7 +33,7 @@ Values are deliberately conservative:
 - `partial`: present in only part of the suite or evaluated indirectly;
 - `unclear`: public material was insufficient to classify confidently.
 
-Facts were last verified on 2026-09-01. Evidence notes and first-party source links are included in every record.
+Each record includes its verification date, evidence notes and first-party source links.
 
 The full methodology, contribution guide, and validator are available in the [GitHub repository](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape).
 
