@@ -144,8 +144,8 @@ Maintained by **Sophon LLC** ([sophoninc.com](https://sophoninc.com/) · [GitHub
 
 ## Model Context Protocol (MCP) Integration
 
-Query source-audited voice-agent benchmarks directly from Claude Code, Codex, Cursor, Antigravity, ChatGPT, or any MCP client using our zero-dependency MIT MCP server (`v1.14.2`, 17 tools) published on the [Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp`)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest):
+Query source-audited voice-agent benchmarks directly from Claude Code, Codex, Cursor, Antigravity, ChatGPT, or any MCP client using our zero-dependency MIT MCP server (`v1.14.3`, 17 tools) published on the [Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp`)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest):
 
 - **Hosted Stateless Remote MCP (Core Profile):** `https://mcp.cueoffice.ai/mcp?toolset=core` ([Health JSON](https://mcp.cueoffice.ai/health) · [Security Architecture](https://cueoffice.ai/docs/security))
 - **Documentation**: [cueoffice.ai/docs/mcp](https://cueoffice.ai/docs/mcp) · [sophon-mcp.readthedocs.io](https://sophon-mcp.readthedocs.io/en/latest/)
-- **Repository, `.mcpb` Bundle & MIT Skills**: [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) · [Sophon-LLC/agent-plugins (`v1.14.2`, 16 skills)](https://github.com/Sophon-LLC/agent-plugins) · [Zero-Upload Browser Tools Hub (15 locales)](https://cueoffice.ai/tools)
+- **Repository, `.mcpb` Bundle & MIT Skills**: [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) · [Sophon-LLC/agent-plugins (`v1.14.3`, 16 skills)](https://github.com/Sophon-LLC/agent-plugins) · [Zero-Upload Browser Tools Hub (15 locales)](https://cueoffice.ai/tools)
