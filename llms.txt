@@ -12,14 +12,17 @@
 - Source Repository (MIT/CC0-1.0): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape
 
 ## Companion Official MCP Server & Agent Skills
-- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.1.0): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
-- MIT Agent Skills Marketplace (`Sophon-LLC/agent-plugins` v1.1.0): https://github.com/Sophon-LLC/agent-plugins
-- Live Zero-Upload Browser PDF Redaction Checker (15 locales): https://cueoffice.ai/tools/pdf-redaction-checker
+- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.14.5): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
+- Live Hosted Stateless Remote MCP (Core Profile): https://mcp.cueoffice.ai/mcp?toolset=core (Edge LLMs Index: https://mcp.cueoffice.ai/llms.txt · Server Card: https://mcp.cueoffice.ai/.well-known/mcp/server-card.json)
+- MIT Agent Skills Marketplace (`Sophon-LLC/agent-plugins` v1.14.5, 16 skills): https://github.com/Sophon-LLC/agent-plugins
+- Google Antigravity Partner Plugin (`Sophon-LLC/cue-office-antigravity` v1.14.5, 13 skills): https://github.com/Sophon-LLC/cue-office-antigravity
+- Live Zero-Upload Browser Document Security Tools Hub (15 locales): https://cueoffice.ai/tools (PDF Redaction Checker: https://cueoffice.ai/tools/pdf-redaction-checker · OOXML Security Checker: https://cueoffice.ai/tools/ooxml-security-checker)
+- Cue Office Agent Docs & Security Architecture: https://cueoffice.ai/docs/mcp · https://cueoffice.ai/docs/security · RFC 9116 security.txt: https://cueoffice.ai/.well-known/security.txt
 - Sophon MCP Docs: https://sophon-mcp.readthedocs.io/en/latest/
 - Glama Directory (Official Badge): https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp
 
 ## Maintained by Sophon LLC
-- Cue by Sophon (Voice-first desktop AI workspace, on-device Gemma 4, Google DeepMind Gemmaverse): https://heycue.io/
-- Cue Office (Windows & macOS desktop office suite): https://cueoffice.ai/
+- Cue by Sophon (Voice-first desktop AI workspace, on-device Gemma 4, Google DeepMind Gemmaverse May 2026): https://heycue.io/
+- Cue Office (Windows & macOS desktop office suite; free viewing, Pro & Team plans at https://cueoffice.ai/pricing): https://cueoffice.ai/ · Download: https://cueoffice.ai/download
 - PDF AI: Podcast, Notes & Visual Digest (iOS & Android, 1M+ Google Play installs): https://sophoninc.com/pdf-ai
 - Corporate Hub: https://sophoninc.com/
