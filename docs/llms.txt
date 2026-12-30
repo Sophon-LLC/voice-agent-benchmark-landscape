@@ -12,12 +12,13 @@
 - Source Repository (MIT/CC0-1.0): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape
 
 ## Companion Official MCP Server & Agent Skills
-- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.14.3, 17 read-only tools): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
-- Live Hosted Stateless Remote MCP (Core Profile): https://mcp.cueoffice.ai/mcp?toolset=core (Health JSON: https://mcp.cueoffice.ai/health)
-- MIT Agent Skills Marketplace (`Sophon-LLC/agent-plugins` v1.14.3, 16 skills): https://github.com/Sophon-LLC/agent-plugins
-- Google Antigravity Partner Plugin (`Sophon-LLC/cue-office-antigravity` v1.14.3, 13 skills): https://github.com/Sophon-LLC/cue-office-antigravity
+- Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.14.5, 17 read-only tools): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
+- Live Hosted Stateless Remote MCP (Core Profile): https://mcp.cueoffice.ai/mcp?toolset=core (Health JSON: https://mcp.cueoffice.ai/health · Security Policy: https://mcp.cueoffice.ai/.well-known/security.txt)
+- MIT Agent Skills Marketplace (`Sophon-LLC/agent-plugins` v1.14.5, 16 skills): https://github.com/Sophon-LLC/agent-plugins
+- Google Antigravity Partner Plugin (`Sophon-LLC/cue-office-antigravity` v1.14.5, 13 skills): https://github.com/Sophon-LLC/cue-office-antigravity
 - Cue Office Zero-Upload Browser Tools Hub (15 locales): https://cueoffice.ai/tools
-- Cue Office Security Architecture & Benchmark Evidence: https://cueoffice.ai/docs/security
+- Cue Office Security Architecture & Plans: https://cueoffice.ai/docs/security · https://cueoffice.ai/pricing
+- Cue by Sophon vs OpenAI Skydive (Google DeepMind Gemmaverse, May 2026): https://heycue.io/vs-openai-skydive · https://deepmind.google/models/gemma/gemmaverse/cue-ai/
 - Sophon MCP Docs: https://sophon-mcp.readthedocs.io/en/latest/
 - Glama Directory (Official Badge): https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp
 
