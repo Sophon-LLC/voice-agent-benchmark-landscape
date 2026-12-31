@@ -1,6 +1,6 @@
 # Meeting Transcript-to-Structured-Notes, Action-Item Attribution & Hallucination Evaluation Harness
 
-> **Reproducible Provenance**: Generated deterministically from [`data/meeting-notes-eval-fixtures.jsonl`](../data/meeting-notes-eval-fixtures.jsonl) (18 zero-PII synthetic fixtures · SHA-256 prefix `41effd5ecb13` · schema [`data/meeting-notes-eval-schema.json`](../data/meeting-notes-eval-schema.json)) · Machine-readable baseline: [`meeting-notes-eval-baseline.json`](meeting-notes-eval-baseline.json).
+> **Reproducible Provenance**: Generated deterministically from [`data/meeting-notes-eval-fixtures.jsonl`](../data/meeting-notes-eval-fixtures.jsonl) (18 zero-PII synthetic fixtures · SHA-256 prefix `ed72f9b6247b` · schema [`data/meeting-notes-eval-schema.json`](../data/meeting-notes-eval-schema.json)) · Machine-readable baseline: [`meeting-notes-eval-baseline.json`](meeting-notes-eval-baseline.json).
 
 > **Scope Disclosure**: The profiles below are **synthetic deterministic reference controls** included to verify metric sensitivity and regression-test the scoring CLI — **not** commercial product or model rankings. Addresses the `0/17` *Spoken + meeting / long-form + structured goal completion* coverage gap identified in the landscape audit.
 
@@ -8,26 +8,27 @@ Fixture coverage across 18 synthetic meetings (`en`, `ja`, `zh-Hans`): `direct_a
 
 ## 1. Synthetic Reference Control Comparison
 
-| Synthetic Control Profile | Action F1 | Owner Acc | Speaker Misattr (`SMR` ↓) | Due Acc | Unstated Slot Fab (`USFR` ↓) | Decision Acc | Retracted Action Halluc (`RAHR` ↓) | False Decision Halluc (`FDHR` ↓) | p50 / p95 Latency |
+| Synthetic Control Profile | Action F1 | Owner Acc (E2E Recall) | Speaker Misattr (`SMR` ↓) | Due Acc | Unstated Slot Fab (`USFR` ↓) | Decision F1 | Retracted Action Halluc (`RAHR` ↓) | False Decision Halluc (`FDHR` ↓) | p50 / p95 Latency |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `reference_grounded_strict` | 100.0% | 100.0% | 0.0% | 100.0% | 0.0% | 100.0% | 0.0% | 0.0% | 490 / 560 ms |
-| `naive_over_extractor` | 85.7% | 100.0% | 0.0% | 100.0% | 100.0% | 60.0% | 100.0% | 100.0% | 335 / 385 ms |
-| `speaker_blind_summarizer` | 100.0% | 73.7% | 26.3% | 100.0% | 100.0% | 100.0% | 0.0% | 0.0% | 420 / 480 ms |
+| `reference_grounded_strict` | 100.0% | 100.0% (100.0%) | 0.0% | 100.0% | 0.0% | 100.0% | 0.0% | 0.0% | 490 / 560 ms |
+| `naive_over_extractor` | 85.7% | 100.0% (100.0%) | 0.0% | 100.0% | 100.0% | 56.3% | 100.0% | 100.0% | 335 / 385 ms |
+| `speaker_blind_summarizer` | 100.0% | 73.7% (73.7%) | 26.3% | 100.0% | 100.0% | 100.0% | 0.0% | 0.0% | 420 / 480 ms |
 
 ## 2. Metric Behavior Highlights
 
 - **Over-extraction exposes hallucination and slot fabrication**: `naive_over_extractor` achieves 100.0% action recall, yet triggers 100.0% retracted/brainstorm action hallucination (`RAHR`), 100.0% false decision hallucination (`FDHR`), 100.0% unstated-slot fabrication (`USFR`).
 - **Speaker blindness breaks accountability even without hallucinated tasks**: `speaker_blind_summarizer` holds 0.0% `RAHR` and 100.0% action F1, yet exhibits 26.3% speaker misattribution (`SMR`) and 100.0% unstated-slot fabrication (`USFR`).
 
-## 3. Metric Definitions
+## 3. Metric Definitions & Methodology Boundaries
 
-- **Action Recall / Precision / F1**: Exact permutation-invariant 1-to-1 optimal bipartite matching between expected and predicted `action_items`, requiring case-insensitive boundary-aware coverage of all `required_terms` and case-sensitive boundary-aware coverage of all `exact_tokens`.
-- **Owner Attribution Accuracy & Speaker Misattribution Rate (`SMR`)**: Share of matched named-owner actions attributed to the exact speaker vs. misattributed to a different non-null speaker.
-- **Unstated-Slot Abstention & Fabrication Rate (`USFR`)**: Share of matched actions with `owner: null` or `due: null` where the system correctly abstains (`null`) vs. fabricates a non-null owner or deadline.
-- **Deadline Grounding Accuracy**: Exact ISO `YYYY-MM-DD` match on matched actions with an explicit meeting deadline.
-- **Decision Accuracy**: Optimal 1-to-1 match requiring both term coverage and exact status (`decided`, `deferred`, or `open_question`).
-- **Retracted / Non-Committed Action Hallucination Rate (`RAHR`)**: Share of `forbidden_actions` (explicitly cancelled, superseded, or brainstorm-only tasks) erroneously emitted anywhere in `action_items`.
-- **False Decision Hallucination Rate (`FDHR`)**: Share of `forbidden_decisions` (deferred or exploratory ideas) erroneously emitted with `status: "decided"`.
+- **Exact Bipartite Matching (`O(N^3)` Hungarian over BigInt Radix Weights)**: 1-to-1 optimal matching between expected and predicted `action_items` / `decisions` for arbitrary graph sizes, strictly prioritizing cardinality and then every slot-level metric in a unique base-`B` BigInt bijection so reordering predictions never alters any metric. Any single predicted summary matching `>= 2` distinct expected actions or decisions in the same meeting is disqualified as a conflated/stuffed summary.
+- **Lexical vs. Exact-Token Matching**: Ordinary `required_terms` use code-point-aware Latin/numeric word boundaries (allowing transcript compounds such as `30-day`, `certificate-expiry`, `keyboard-focus`, and CJK adjacency); `exact_tokens` use case-sensitive identifier/email boundaries (rejecting `2.4` inside `2.4.1`, `rc-2` inside `rc-2-draft`, and `compliance@cedar.invalid` inside `other+compliance@cedar.invalid`).
+- **Owner Attribution Accuracy, End-to-End Owner Recall & Speaker Misattribution Rate (`SMR`)**: `owner_attribution_accuracy_pct` and `SMR` divide by matched named-owner actions (`matched_named_owner_total`), while `end_to_end_owner_recall_pct` divides by all expected named-owner actions (`named_owner_total`) so skipping hard actions cannot inflate owner accuracy.
+- **Unstated-Slot Abstention & Fabrication Rate (`USFR`)**: Computed across matched actions' individual unstated slots (`owner: null` and `due: null`, denominator `matched_unstated_slots_total`), measuring exact `null` abstention vs. fabricated non-null owners or dates.
+- **Deadline Grounding Accuracy**: Exact ISO `YYYY-MM-DD` match on matched actions with an explicit deadline (`matched_named_due_total`).
+- **Decision Recall / Precision / F1**: Exact 1-to-1 matching requiring term coverage, polarity alignment (`required_any_terms` / `disallowed_terms`), and exact status (`decided`, `deferred`, or `open_question`).
+- **Retracted Action Hallucination (`RAHR`) & False Decision Hallucination (`FDHR`)**: Deterministic CNF lexical-variant triggers checked across all predicted `action_items` (`RAHR`) and all predicted `status: "decided"` items (`FDHR`). Because detection is deterministic and judge-free, novel paraphrases outside configured lexical/inflection trigger groups are out of scope by design.
+- **Latency Statistics**: Optional `latency_ms` (if supplied, must be present on every prediction as a finite non-negative number `<= Number.MAX_SAFE_INTEGER`) reports nearest-rank percentiles and exact BigInt half-up mean for safe-integer inputs.
 
 ## 4. Evaluate Your Own Meeting-Notes Pipeline Locally
 

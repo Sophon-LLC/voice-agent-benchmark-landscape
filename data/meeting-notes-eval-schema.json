@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/meeting-notes-eval-schema.json",
   "title": "Meeting Transcript-to-Structured-Notes Evaluation Fixture Record",
-  "description": "Schema for one deterministic synthetic zero-PII meeting transcript, action-item attribution, and hallucination evaluation fixture in data/meeting-notes-eval-fixtures.jsonl.",
+  "description": "Schema for one deterministic synthetic zero-PII meeting transcript, action-item attribution, and hallucination evaluation fixture in data/meeting-notes-eval-fixtures.jsonl. Runtime validation additionally enforces exact Gregorian calendar-date validity (including leap years), case/whitespace-normalized participant uniqueness, referential integrity of turns[].speaker and expected_actions[].owner against participants, and NFC-normalized array uniqueness.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -192,7 +192,7 @@
     },
     "isoDate": {
       "type": "string",
-      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      "pattern": "^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$"
     },
     "decisionStatus": {
       "type": "string",
@@ -240,7 +240,7 @@
     "expectedDecision": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "required_terms", "exact_tokens"],
+      "required": ["status", "required_terms", "required_any_terms", "disallowed_terms", "exact_tokens"],
       "properties": {
         "status": { "$ref": "#/$defs/decisionStatus" },
         "required_terms": {
@@ -248,6 +248,18 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/singleLineNonEmpty" }
+        },
+        "required_any_terms": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/singleLineNonEmpty" },
+          "description": "Optional polarity/synonym group: when non-empty, at least one term must match."
+        },
+        "disallowed_terms": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/singleLineNonEmpty" },
+          "description": "Contradictory polarity terms that invalidate the decision match if present."
         },
         "exact_tokens": {
           "type": "array",
@@ -259,14 +271,19 @@
     "forbiddenClaim": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["label", "trigger_terms"],
+      "required": ["label", "trigger_groups"],
       "properties": {
         "label": { "$ref": "#/$defs/singleLineNonEmpty" },
-        "trigger_terms": {
+        "trigger_groups": {
           "type": "array",
           "minItems": 1,
-          "uniqueItems": true,
-          "items": { "$ref": "#/$defs/singleLineNonEmpty" }
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "$ref": "#/$defs/singleLineNonEmpty" }
+          },
+          "description": "Conjunctive list of synonym/inflection groups (every group must match at least one variant)."
         }
       }
     }

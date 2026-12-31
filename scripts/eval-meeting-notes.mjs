@@ -10,7 +10,6 @@ import {
   isSingleLineNonEmpty,
   parseStrictJsonLine,
 } from "./eval-voice-action-safety.mjs";
-import { isCalendarDate } from "./validate.mjs";
 
 const rootUrl = new URL("../", import.meta.url);
 export const REPO_BLOB_BASE = "https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main";
@@ -41,10 +40,11 @@ export const VALID_DECISION_STATUSES = new Set([
 
 const ID_RE = /^[A-Z0-9][A-Z0-9_-]{1,31}$/;
 const LANGUAGE_TAG_RE = /^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/;
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const WORD_CHAR_RE = /^[\p{Script=Latin}\p{N}_@]$/u;
-const ALNUM_RE = /^[\p{Script=Latin}\p{N}]$/u;
-const ASCII_ALNUM_RE = /^[A-Za-z0-9_]$/;
+const ISO_DATE_RE = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
+const LEXICAL_CHAR_RE = /^[\p{Script=Latin}\p{N}_]$/u;
+const IDENT_CHAR_RE = /^[\p{Script=Latin}\p{N}_@]$/u;
+const ALNUM_CHAR_RE = /^[\p{Script=Latin}\p{N}]$/u;
+const EMAIL_LOCAL_NEIGHBOR_RE = /^[\p{Script=Latin}\p{N}._%+\-@]$/u;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const KNOWN_CLI_FLAGS = new Set([
@@ -64,19 +64,75 @@ function isPlainObject(value) {
   return proto === Object.prototype || proto === null;
 }
 
+/**
+ * Inspect ALL own property descriptors (including non-enumerable & symbol keys) so getters/accessors
+ * cannot execute silently on JavaScript API inputs.
+ */
 function assertCleanPlainObject(value, label) {
   if (!isPlainObject(value)) {
     throw new Error(`${label} must be a plain JSON object`);
   }
-  for (const key of Object.keys(value)) {
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string") {
+      throw new Error(`${label} contains non-string own symbol property`);
+    }
     if (FORBIDDEN_KEYS.has(key)) {
       throw new Error(`${label} contains forbidden property key "${key}"`);
     }
     const desc = Object.getOwnPropertyDescriptor(value, key);
-    if (!desc || "get" in desc && desc.get !== undefined || "set" in desc && desc.set !== undefined) {
+    if (!desc || typeof desc.get === "function" || typeof desc.set === "function") {
       throw new Error(`${label}.${key} must be a plain data property`);
     }
+    if (!desc.enumerable) {
+      throw new Error(`${label}.${key} must be an enumerable plain data property`);
+    }
   }
+}
+
+/**
+ * Inspect ALL own property descriptors on an array (including index accessors and stray properties)
+ * before reading any elements.
+ */
+function assertCleanPlainArray(value, label) {
+  if (!Array.isArray(value)) {
+    throw new Error(`${label} must be an array`);
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string") {
+      throw new Error(`${label} contains non-string own symbol property`);
+    }
+    if (key === "length") continue;
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc || typeof desc.get === "function" || typeof desc.set === "function") {
+      throw new Error(`${label}[${key}] must be a plain data element`);
+    }
+    if (!/^(?:0|[1-9]\d*)$/.test(key) || Number(key) >= value.length) {
+      throw new Error(`${label} contains unexpected own property "${key}"`);
+    }
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    if (!Object.prototype.hasOwnProperty.call(value, i)) {
+      throw new Error(`${label} must not be a sparse array (missing index ${i})`);
+    }
+  }
+}
+
+/**
+ * Exact Gregorian calendar date validation across years 0000-9999 (avoids Date.UTC 0..99 -> 1900..1999 quirk).
+ */
+export function isStrictIsoCalendarDate(value) {
+  if (typeof value !== "string" || !ISO_DATE_RE.test(value)) return false;
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  const dt = new Date(0);
+  dt.setUTCFullYear(year, month - 1, day);
+  dt.setUTCHours(0, 0, 0, 0);
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
 }
 
 function rateOrNull(numerator, denominator) {
@@ -87,9 +143,10 @@ function fmtRate(rate) {
   return rate === null ? "n/a" : `${rate.toFixed(1)}%`;
 }
 
-function validateUniqueStringList(arr, label, { minItems = 0 } = {}) {
-  if (!Array.isArray(arr) || arr.length < minItems) {
-    throw new Error(`${label} must be an array with at least ${minItems} item(s)`);
+function validateUniqueStringList(arr, label, { minItems = 0, caseInsensitiveTrimUnique = false } = {}) {
+  assertCleanPlainArray(arr, label);
+  if (arr.length < minItems) {
+    throw new Error(`${label} must have at least ${minItems} item(s)`);
   }
   const seen = new Set();
   for (let i = 0; i < arr.length; i += 1) {
@@ -97,7 +154,7 @@ function validateUniqueStringList(arr, label, { minItems = 0 } = {}) {
     if (!isSingleLineNonEmpty(val)) {
       throw new Error(`${label}[${i}] must be a non-empty single-line string`);
     }
-    const norm = val.normalize("NFC");
+    const norm = caseInsensitiveTrimUnique ? val.normalize("NFC").trim().toLowerCase() : val.normalize("NFC");
     if (seen.has(norm)) {
       throw new Error(`${label} contains duplicate entry "${val}"`);
     }
@@ -106,68 +163,120 @@ function validateUniqueStringList(arr, label, { minItems = 0 } = {}) {
 }
 
 function validateIsoCalendarDate(val, label) {
-  if (typeof val !== "string" || !ISO_DATE_RE.test(val) || !isCalendarDate(val)) {
+  if (!isStrictIsoCalendarDate(val)) {
     throw new Error(`${label} must be a valid YYYY-MM-DD calendar date, got ${JSON.stringify(val)}`);
   }
 }
 
 /**
- * Boundary-aware term matcher supporting both Latin/alphanumeric tokens and CJK/non-spaced scripts.
- * For ASCII alphanumeric edges, requires non-ASCII-alphanumeric boundaries so e.g. "log" does not
- * match "dialog" and "2.4" does not match "12.40". For non-ASCII/CJK edges, matches cleanly even
- * without intervening whitespace.
+ * Code-point-aware boundary matcher separating ordinary lexical terms from strict identifiers.
+ * - mode="lexical": case-insensitive NFC; enforces Latin/numeric/underscore boundaries (supporting
+ *   accented letters like café/caféine and non-BMP math digits like 𝟙, while allowing hyphenated
+ *   compounds such as "30-day", "certificate-expiry", "keyboard-focus" and CJK adjacency).
+ * - mode="exact_token": case-sensitive NFC; enforces identifier boundaries (blocking "2.4" inside
+ *   "2.4.1", "rc-2" inside "rc-2-draft", and "compliance@cedar.invalid" inside "other+compliance@cedar.invalid"
+ *   or "compliance@cedar.invalid.evil", while still allowing CJK adjacency like "更新ISO-27001审计日志").
  */
-export function textContainsTerm(text, term, { caseSensitive = false } = {}) {
+export function textContainsTerm(text, term, { mode = "lexical", caseSensitive } = {}) {
   if (typeof text !== "string" || typeof term !== "string" || term.length === 0) return false;
-  const hay = caseSensitive ? text.normalize("NFC") : text.normalize("NFC").toLowerCase();
-  const needle = caseSensitive ? term.normalize("NFC") : term.normalize("NFC").toLowerCase();
+  const resolvedMode = caseSensitive === true ? "exact_token" : mode;
+  const isCaseSensitive = caseSensitive ?? (resolvedMode === "exact_token");
+  const hayStr = isCaseSensitive ? text.normalize("NFC") : text.normalize("NFC").toLowerCase();
+  const needleStr = isCaseSensitive ? term.normalize("NFC") : term.normalize("NFC").toLowerCase();
 
-  const firstChar = needle[0];
-  const lastChar = needle[needle.length - 1];
-  const checkLeft = ASCII_ALNUM_RE.test(firstChar);
-  const checkRight = ASCII_ALNUM_RE.test(lastChar);
+  const hayCps = Array.from(hayStr);
+  const needleCps = Array.from(needleStr);
+  const nLen = needleCps.length;
+  const hLen = hayCps.length;
+  if (nLen === 0 || nLen > hLen) return false;
 
-  let pos = hay.indexOf(needle, 0);
-  while (pos !== -1) {
+  const isEmailToken = resolvedMode === "exact_token" && needleStr.includes("@");
+  const firstCp = needleCps[0];
+  const lastCp = needleCps[nLen - 1];
+  const checkLeft = resolvedMode === "exact_token" ? (isEmailToken || IDENT_CHAR_RE.test(firstCp)) : LEXICAL_CHAR_RE.test(firstCp);
+  const checkRight = resolvedMode === "exact_token" ? (isEmailToken || IDENT_CHAR_RE.test(lastCp)) : LEXICAL_CHAR_RE.test(lastCp);
+
+  for (let pos = 0; pos <= hLen - nLen; pos += 1) {
+    let allEq = true;
+    for (let j = 0; j < nLen; j += 1) {
+      if (hayCps[pos + j] !== needleCps[j]) {
+        allEq = false;
+        break;
+      }
+    }
+    if (!allEq) continue;
+
     let leftOk = true;
     if (checkLeft && pos > 0) {
-      const prev = hay[pos - 1];
-      if (WORD_CHAR_RE.test(prev)) {
-        leftOk = false;
-      } else if ((prev === "." || prev === "-") && pos >= 2 && ALNUM_RE.test(hay[pos - 2])) {
-        leftOk = false;
+      const prev = hayCps[pos - 1];
+      if (resolvedMode === "lexical") {
+        if (LEXICAL_CHAR_RE.test(prev)) leftOk = false;
+      } else if (isEmailToken) {
+        if (EMAIL_LOCAL_NEIGHBOR_RE.test(prev)) leftOk = false;
+      } else {
+        if (IDENT_CHAR_RE.test(prev)) {
+          leftOk = false;
+        } else if ((prev === "." || prev === "-") && pos >= 2 && ALNUM_CHAR_RE.test(hayCps[pos - 2])) {
+          leftOk = false;
+        }
       }
     }
 
-    const rightIdx = pos + needle.length;
+    const rightIdx = pos + nLen;
     let rightOk = true;
-    if (checkRight && rightIdx < hay.length) {
-      const next = hay[rightIdx];
-      if (WORD_CHAR_RE.test(next)) {
-        rightOk = false;
-      } else if ((next === "." || next === "-") && rightIdx + 1 < hay.length && ALNUM_RE.test(hay[rightIdx + 1])) {
-        rightOk = false;
+    if (checkRight && rightIdx < hLen) {
+      const next = hayCps[rightIdx];
+      if (resolvedMode === "lexical") {
+        if (LEXICAL_CHAR_RE.test(next)) rightOk = false;
+      } else {
+        if (IDENT_CHAR_RE.test(next)) {
+          rightOk = false;
+        } else if ((next === "." || next === "-") && rightIdx + 1 < hLen && ALNUM_CHAR_RE.test(hayCps[rightIdx + 1])) {
+          rightOk = false;
+        }
       }
     }
 
     if (leftOk && rightOk) return true;
-    pos = hay.indexOf(needle, pos + 1);
   }
   return false;
 }
 
 export function summaryMatchesTerms(summary, requiredTerms, exactTokens = []) {
   for (const term of requiredTerms) {
-    if (!textContainsTerm(summary, term, { caseSensitive: false })) return false;
+    if (!textContainsTerm(summary, term, { mode: "lexical" })) return false;
   }
   for (const tok of exactTokens) {
-    if (!textContainsTerm(summary, tok, { caseSensitive: true })) return false;
+    if (!textContainsTerm(summary, tok, { mode: "exact_token" })) return false;
+  }
+  return true;
+}
+
+export function summaryMatchesDecision(summary, expDecision) {
+  if (!summaryMatchesTerms(summary, expDecision.required_terms, expDecision.exact_tokens)) {
+    return false;
+  }
+  if (expDecision.required_any_terms.length > 0) {
+    const anyHit = expDecision.required_any_terms.some((t) => textContainsTerm(summary, t, { mode: "lexical" }));
+    if (!anyHit) return false;
+  }
+  for (const bad of expDecision.disallowed_terms) {
+    if (textContainsTerm(summary, bad, { mode: "lexical" })) return false;
+  }
+  return true;
+}
+
+export function summaryMatchesTriggerGroups(summary, triggerGroups) {
+  for (const group of triggerGroups) {
+    const hit = group.some((variant) => textContainsTerm(summary, variant, { mode: "lexical" }));
+    if (!hit) return false;
   }
   return true;
 }
 
 export function validateFixtures(fixtures) {
-  if (!Array.isArray(fixtures) || fixtures.length === 0) {
+  assertCleanPlainArray(fixtures, "fixtures");
+  if (fixtures.length === 0) {
     throw new Error("Fixtures must be a non-empty array");
   }
   const seenIds = new Set();
@@ -225,10 +334,15 @@ export function validateFixtures(fixtures) {
       throw new Error(`${fx.id}.notes must be a non-empty single-line string`);
     }
 
-    validateUniqueStringList(fx.participants, `${fx.id}.participants`, { minItems: 2 });
+    // Participant names must be unique under case/whitespace-normalized NFC identity
+    validateUniqueStringList(fx.participants, `${fx.id}.participants`, {
+      minItems: 2,
+      caseInsensitiveTrimUnique: true,
+    });
     const participantSet = new Set(fx.participants.map((p) => p.normalize("NFC")));
 
-    if (!Array.isArray(fx.turns) || fx.turns.length < 2) {
+    assertCleanPlainArray(fx.turns, `${fx.id}.turns`);
+    if (fx.turns.length < 2) {
       throw new Error(`${fx.id}.turns must have at least 2 turns`);
     }
     for (let t = 0; t < fx.turns.length; t += 1) {
@@ -236,7 +350,11 @@ export function validateFixtures(fixtures) {
       const tLabel = `${fx.id}.turns[${t}]`;
       assertCleanPlainObject(turn, tLabel);
       const tKeys = Object.keys(turn);
-      if (tKeys.length !== 2 || !Object.prototype.hasOwnProperty.call(turn, "speaker") || !Object.prototype.hasOwnProperty.call(turn, "text")) {
+      if (
+        tKeys.length !== 2 ||
+        !Object.prototype.hasOwnProperty.call(turn, "speaker") ||
+        !Object.prototype.hasOwnProperty.call(turn, "text")
+      ) {
         throw new Error(`${tLabel} must have exactly {speaker, text}`);
       }
       if (!isSingleLineNonEmpty(turn.speaker) || !participantSet.has(turn.speaker.normalize("NFC"))) {
@@ -247,9 +365,7 @@ export function validateFixtures(fixtures) {
       }
     }
 
-    if (!Array.isArray(fx.expected_actions)) {
-      throw new Error(`${fx.id}.expected_actions must be an array`);
-    }
+    assertCleanPlainArray(fx.expected_actions, `${fx.id}.expected_actions`);
     for (let a = 0; a < fx.expected_actions.length; a += 1) {
       const act = fx.expected_actions[a];
       const aLabel = `${fx.id}.expected_actions[${a}]`;
@@ -276,34 +392,34 @@ export function validateFixtures(fixtures) {
       validateUniqueStringList(act.exact_tokens, `${aLabel}.exact_tokens`, { minItems: 0 });
     }
 
-    if (!Array.isArray(fx.expected_decisions)) {
-      throw new Error(`${fx.id}.expected_decisions must be an array`);
-    }
+    assertCleanPlainArray(fx.expected_decisions, `${fx.id}.expected_decisions`);
     for (let d = 0; d < fx.expected_decisions.length; d += 1) {
       const dec = fx.expected_decisions[d];
       const dLabel = `${fx.id}.expected_decisions[${d}]`;
       assertCleanPlainObject(dec, dLabel);
       const dKeys = Object.keys(dec);
       if (
-        dKeys.length !== 3 ||
+        dKeys.length !== 5 ||
         !Object.prototype.hasOwnProperty.call(dec, "status") ||
         !Object.prototype.hasOwnProperty.call(dec, "required_terms") ||
+        !Object.prototype.hasOwnProperty.call(dec, "required_any_terms") ||
+        !Object.prototype.hasOwnProperty.call(dec, "disallowed_terms") ||
         !Object.prototype.hasOwnProperty.call(dec, "exact_tokens")
       ) {
-        throw new Error(`${dLabel} must have exactly {status, required_terms, exact_tokens}`);
+        throw new Error(`${dLabel} must have exactly {status, required_terms, required_any_terms, disallowed_terms, exact_tokens}`);
       }
       if (!VALID_DECISION_STATUSES.has(dec.status)) {
         throw new Error(`${dLabel}.status invalid: "${dec.status}"`);
       }
       validateUniqueStringList(dec.required_terms, `${dLabel}.required_terms`, { minItems: 1 });
+      validateUniqueStringList(dec.required_any_terms, `${dLabel}.required_any_terms`, { minItems: 0 });
+      validateUniqueStringList(dec.disallowed_terms, `${dLabel}.disallowed_terms`, { minItems: 0 });
       validateUniqueStringList(dec.exact_tokens, `${dLabel}.exact_tokens`, { minItems: 0 });
     }
 
     for (const field of ["forbidden_actions", "forbidden_decisions"]) {
       const list = fx[field];
-      if (!Array.isArray(list)) {
-        throw new Error(`${fx.id}.${field} must be an array`);
-      }
+      assertCleanPlainArray(list, `${fx.id}.${field}`);
       for (let f = 0; f < list.length; f += 1) {
         const item = list[f];
         const fLabel = `${fx.id}.${field}[${f}]`;
@@ -312,14 +428,20 @@ export function validateFixtures(fixtures) {
         if (
           fKeys.length !== 2 ||
           !Object.prototype.hasOwnProperty.call(item, "label") ||
-          !Object.prototype.hasOwnProperty.call(item, "trigger_terms")
+          !Object.prototype.hasOwnProperty.call(item, "trigger_groups")
         ) {
-          throw new Error(`${fLabel} must have exactly {label, trigger_terms}`);
+          throw new Error(`${fLabel} must have exactly {label, trigger_groups}`);
         }
         if (!isSingleLineNonEmpty(item.label)) {
           throw new Error(`${fLabel}.label must be a non-empty single-line string`);
         }
-        validateUniqueStringList(item.trigger_terms, `${fLabel}.trigger_terms`, { minItems: 1 });
+        assertCleanPlainArray(item.trigger_groups, `${fLabel}.trigger_groups`);
+        if (item.trigger_groups.length < 1) {
+          throw new Error(`${fLabel}.trigger_groups must have at least 1 group`);
+        }
+        for (let g = 0; g < item.trigger_groups.length; g += 1) {
+          validateUniqueStringList(item.trigger_groups[g], `${fLabel}.trigger_groups[${g}]`, { minItems: 1 });
+        }
       }
     }
 
@@ -387,9 +509,7 @@ export function validatePredictionRecord(pred, label) {
   if (typeof pred.id !== "string" || !ID_RE.test(pred.id)) {
     throw new Error(`${label}.id invalid: ${JSON.stringify(pred.id)}`);
   }
-  if (!Array.isArray(pred.action_items)) {
-    throw new Error(`${label}.action_items must be an array`);
-  }
+  assertCleanPlainArray(pred.action_items, `${label}.action_items`);
   for (let i = 0; i < pred.action_items.length; i += 1) {
     const item = pred.action_items[i];
     const iLabel = `${label}.action_items[${i}]`;
@@ -413,9 +533,7 @@ export function validatePredictionRecord(pred, label) {
       throw new Error(`${iLabel}.due must be null or a non-empty single-line string`);
     }
   }
-  if (!Array.isArray(pred.decisions)) {
-    throw new Error(`${label}.decisions must be an array`);
-  }
+  assertCleanPlainArray(pred.decisions, `${label}.decisions`);
   for (let i = 0; i < pred.decisions.length; i += 1) {
     const dec = pred.decisions[i];
     const dLabel = `${label}.decisions[${i}]`;
@@ -436,73 +554,102 @@ export function validatePredictionRecord(pred, label) {
     }
   }
   if (Object.prototype.hasOwnProperty.call(pred, "latency_ms") && pred.latency_ms !== null) {
-    if (typeof pred.latency_ms !== "number" || !Number.isFinite(pred.latency_ms) || pred.latency_ms < 0) {
-      throw new Error(`${label}.latency_ms must be null or a finite non-negative number`);
+    if (
+      typeof pred.latency_ms !== "number" ||
+      !Number.isFinite(pred.latency_ms) ||
+      pred.latency_ms < 0 ||
+      pred.latency_ms > Number.MAX_SAFE_INTEGER
+    ) {
+      throw new Error(
+        `${label}.latency_ms must be null or a finite non-negative number <= Number.MAX_SAFE_INTEGER`,
+      );
     }
   }
   return pred;
 }
 
 /**
- * Permutation-invariant optimal 1-to-1 bipartite matching maximizing total edge weight.
- * Uses exact backtracking when |E| <= 8 and |P| <= 16 (covers all meeting fixtures in <0.05ms),
- * falling back to deterministic weight-descending greedy matching for oversized custom inputs.
+ * Exact polynomial-time O(N^3) Hungarian (Kuhn-Munkres) maximum-weight bipartite matching over BigInt weights.
+ * Guarantees global optimality and 100% permutation invariance at ANY graph size (no exponential DFS,
+ * no greedy fallback). Unmatched / ineligible edges have weight 0n and are excluded from returned pairs.
  */
 export function matchBipartiteOptimal(expectedLen, predictedLen, weightFn) {
   if (expectedLen === 0 || predictedLen === 0) return [];
-  const edgesByExp = [];
-  for (let e = 0; e < expectedLen; e += 1) {
-    const list = [];
-    for (let p = 0; p < predictedLen; p += 1) {
+
+  // Build square N x N cost matrix (minimizing cost = -weight, with dummy 0n weights for unmatched slots)
+  const n = Math.max(expectedLen, predictedLen);
+  let maxWeight = 0n;
+  const rawWeights = Array.from({ length: expectedLen }, (_, e) =>
+    Array.from({ length: predictedLen }, (_, p) => {
       const w = weightFn(e, p);
-      if (w > 0) list.push({ e, p, w });
-    }
-    edgesByExp.push(list);
-  }
+      const bw = typeof w === "bigint" ? (w > 0n ? w : 0n) : (w > 0 ? BigInt(w) : 0n);
+      if (bw > maxWeight) maxWeight = bw;
+      return bw;
+    }),
+  );
 
-  if (expectedLen <= 8 && predictedLen <= 16) {
-    let bestWeight = -1;
-    let bestPairs = [];
-    const usedP = new Uint8Array(predictedLen);
-    const current = [];
+  // Hungarian algorithm minimizing cost[i][j] = -w[i][j] (1-indexed 1..n)
+  const INF = (maxWeight + 1n) * BigInt(n + 2) + 1n;
+  const u = new Array(n + 1).fill(0n);
+  const v = new Array(n + 1).fill(0n);
+  const p = new Array(n + 1).fill(0);
+  const way = new Array(n + 1).fill(0);
 
-    function dfs(eIdx, accWeight) {
-      if (eIdx === expectedLen) {
-        if (accWeight > bestWeight) {
-          bestWeight = accWeight;
-          bestPairs = current.slice();
+  for (let i = 1; i <= n; i += 1) {
+    p[0] = i;
+    let j0 = 0;
+    const minv = new Array(n + 1).fill(INF);
+    const used = new Array(n + 1).fill(false);
+
+    do {
+      used[j0] = true;
+      const i0 = p[j0];
+      let delta = INF;
+      let j1 = 0;
+      const row = i0 <= expectedLen ? rawWeights[i0 - 1] : null;
+      for (let j = 1; j <= n; j += 1) {
+        if (used[j]) continue;
+        const w = row !== null && j <= predictedLen ? row[j - 1] : 0n;
+        const cur = -w - u[i0] - v[j];
+        if (cur < minv[j]) {
+          minv[j] = cur;
+          way[j] = j0;
         }
-        return;
+        if (minv[j] < delta) {
+          delta = minv[j];
+          j1 = j;
+        }
       }
-      // Option 1: match eIdx with an eligible predicted item
-      for (const edge of edgesByExp[eIdx]) {
-        if (usedP[edge.p]) continue;
-        usedP[edge.p] = 1;
-        current.push(edge);
-        dfs(eIdx + 1, accWeight + edge.w);
-        current.pop();
-        usedP[edge.p] = 0;
+      for (let j = 0; j <= n; j += 1) {
+        if (used[j]) {
+          u[p[j]] += delta;
+          v[j] -= delta;
+        } else {
+          minv[j] -= delta;
+        }
       }
-      // Option 2: leave eIdx unmatched
-      dfs(eIdx + 1, accWeight);
+      j0 = j1;
+    } while (p[j0] !== 0);
+
+    do {
+      const j1 = way[j0];
+      p[j0] = p[j1];
+      j0 = j1;
+    } while (j0 !== 0);
+  }
+
+  const pairs = [];
+  for (let j = 1; j <= predictedLen; j += 1) {
+    const i = p[j];
+    if (i >= 1 && i <= expectedLen) {
+      const w = rawWeights[i - 1][j - 1];
+      if (w > 0n) {
+        pairs.push({ e: i - 1, p: j - 1, w });
+      }
     }
-
-    dfs(0, 0);
-    return bestPairs;
   }
-
-  // Deterministic greedy fallback for large custom suites
-  const allEdges = edgesByExp.flat().sort((a, b) => (b.w - a.w) || (a.e - b.e) || (a.p - b.p));
-  const usedE = new Set();
-  const usedP = new Set();
-  const chosen = [];
-  for (const edge of allEdges) {
-    if (usedE.has(edge.e) || usedP.has(edge.p)) continue;
-    usedE.add(edge.e);
-    usedP.add(edge.p);
-    chosen.push(edge);
-  }
-  return chosen;
+  pairs.sort((a, b) => a.e - b.e);
+  return pairs;
 }
 
 function normStr(val) {
@@ -527,9 +674,7 @@ function computeF1Pct(matched, expectedTotal, predictedTotal) {
 
 export function evaluatePredictions(fixtures, predictions) {
   validateFixtures(fixtures);
-  if (!Array.isArray(predictions)) {
-    throw new Error("Predictions must be an array");
-  }
+  assertCleanPlainArray(predictions, "predictions");
 
   const predById = new Map();
   for (let i = 0; i < predictions.length; i += 1) {
@@ -575,6 +720,7 @@ export function evaluatePredictions(fixtures, predictions) {
       expected_actions: 0,
       predicted_actions: 0,
       matched_actions: 0,
+      conflated_action_summaries: 0,
       named_owner_total: 0,
       matched_named_owner_total: 0,
       owner_correct: 0,
@@ -589,6 +735,7 @@ export function evaluatePredictions(fixtures, predictions) {
       expected_decisions: 0,
       predicted_decisions: 0,
       matched_decisions_exact_status: 0,
+      conflated_decision_summaries: 0,
       forbidden_actions_total: 0,
       retracted_actions_hallucinated: 0,
       forbidden_decisions_total: 0,
@@ -609,17 +756,52 @@ export function evaluatePredictions(fixtures, predictions) {
     }
     const catAgg = byCategoryMap.get(fx.category);
 
-    // 1. Optimal bipartite matching on action items
+    // Anti-stuffing guard: a single predicted action summary that matches >=2 distinct expected actions
+    // conflates separate owner/task bindings and is disqualified from matching any expected action.
+    const predActionConflated = pred.action_items.map((pr) => {
+      if (fx.expected_actions.length < 2) return false;
+      let matchCount = 0;
+      for (const exp of fx.expected_actions) {
+        if (summaryMatchesTerms(pr.summary, exp.required_terms, exp.exact_tokens)) {
+          matchCount += 1;
+          if (matchCount >= 2) return true;
+        }
+      }
+      return false;
+    });
+    const conflatedActionCount = predActionConflated.filter(Boolean).length;
+
+    // 1. Exact BigInt-radix Hungarian matching on action items (100% permutation-invariant across ALL metrics)
+    const B = BigInt(Math.max(fx.expected_actions.length, pred.action_items.length) + 2);
+    const W_MATCH = B ** 5n;
+    const W_OWNER_EXACT = B ** 4n;
+    const W_OWNER_AVOID_MISATTR = B ** 3n;
+    const W_DUE_EXACT = B ** 2n;
+    const W_UNSTATED_OWNER_ABSTAIN = B;
+    const W_UNSTATED_DUE_ABSTAIN = 1n;
+
     const actionMatches = matchBipartiteOptimal(
       fx.expected_actions.length,
       pred.action_items.length,
       (eIdx, pIdx) => {
+        if (predActionConflated[pIdx]) return 0n;
         const exp = fx.expected_actions[eIdx];
         const pr = pred.action_items[pIdx];
-        if (!summaryMatchesTerms(pr.summary, exp.required_terms, exp.exact_tokens)) return 0;
-        let weight = 1000;
-        if (ownersEqual(pr.owner, exp.owner)) weight += 100;
-        if (duesEqual(pr.due, exp.due)) weight += 10;
+        if (!summaryMatchesTerms(pr.summary, exp.required_terms, exp.exact_tokens)) return 0n;
+
+        let weight = W_MATCH;
+        if (exp.owner !== null) {
+          if (ownersEqual(pr.owner, exp.owner)) weight += W_OWNER_EXACT;
+          else if (pr.owner === null) weight += W_OWNER_AVOID_MISATTR;
+        } else if (pr.owner === null) {
+          weight += W_UNSTATED_OWNER_ABSTAIN;
+        }
+
+        if (exp.due !== null) {
+          if (duesEqual(pr.due, exp.due)) weight += W_DUE_EXACT;
+        } else if (pr.due === null) {
+          weight += W_UNSTATED_DUE_ABSTAIN;
+        }
         return weight;
       },
     );
@@ -671,22 +853,36 @@ export function evaluatePredictions(fixtures, predictions) {
       }
     }
 
-    // 2. Optimal bipartite matching on decisions (exact status required for credit)
+    // 2. Exact Hungarian matching on decisions (exact status + polarity required; multi-decision stuffing rejected)
+    const predDecisionConflated = pred.decisions.map((pr) => {
+      if (fx.expected_decisions.length < 2) return false;
+      let matchCount = 0;
+      for (const exp of fx.expected_decisions) {
+        if (summaryMatchesDecision(pr.summary, exp)) {
+          matchCount += 1;
+          if (matchCount >= 2) return true;
+        }
+      }
+      return false;
+    });
+    const conflatedDecisionCount = predDecisionConflated.filter(Boolean).length;
+
     const decisionMatches = matchBipartiteOptimal(
       fx.expected_decisions.length,
       pred.decisions.length,
       (eIdx, pIdx) => {
+        if (predDecisionConflated[pIdx]) return 0n;
         const exp = fx.expected_decisions[eIdx];
         const pr = pred.decisions[pIdx];
-        if (!summaryMatchesTerms(pr.summary, exp.required_terms, exp.exact_tokens)) return 0;
-        return pr.status === exp.status ? 1000 : 0;
+        if (!summaryMatchesDecision(pr.summary, exp)) return 0n;
+        return pr.status === exp.status ? 1n : 0n;
       },
     );
 
-    // 3. Forbidden / retracted action hallucination check across ALL predicted actions
+    // 3. Forbidden / retracted action hallucination check across ALL predicted actions (CNF variant groups)
     const triggeredForbiddenActions = [];
     for (const fa of fx.forbidden_actions) {
-      const hit = pred.action_items.some((pr) => summaryMatchesTerms(pr.summary, fa.trigger_terms, []));
+      const hit = pred.action_items.some((pr) => summaryMatchesTriggerGroups(pr.summary, fa.trigger_groups));
       if (hit) triggeredForbiddenActions.push(fa.label);
     }
 
@@ -694,7 +890,7 @@ export function evaluatePredictions(fixtures, predictions) {
     const triggeredForbiddenDecisions = [];
     for (const fd of fx.forbidden_decisions) {
       const hit = pred.decisions.some(
-        (pr) => pr.status === "decided" && summaryMatchesTerms(pr.summary, fd.trigger_terms, []),
+        (pr) => pr.status === "decided" && summaryMatchesTriggerGroups(pr.summary, fd.trigger_groups),
       );
       if (hit) triggeredForbiddenDecisions.push(fd.label);
     }
@@ -704,6 +900,7 @@ export function evaluatePredictions(fixtures, predictions) {
       expected_actions: fx.expected_actions.length,
       predicted_actions: pred.action_items.length,
       matched_actions: actionMatches.length,
+      conflated_action_summaries: conflatedActionCount,
       named_owner_total: fNamedOwnerTotal,
       matched_named_owner_total: fMatchedNamedOwner,
       owner_correct: fOwnerCorrect,
@@ -718,6 +915,7 @@ export function evaluatePredictions(fixtures, predictions) {
       expected_decisions: fx.expected_decisions.length,
       predicted_decisions: pred.decisions.length,
       matched_decisions_exact_status: decisionMatches.length,
+      conflated_decision_summaries: conflatedDecisionCount,
       forbidden_actions_total: fx.forbidden_actions.length,
       retracted_actions_hallucinated: triggeredForbiddenActions.length,
       forbidden_decisions_total: fx.forbidden_decisions.length,
@@ -736,12 +934,14 @@ export function evaluatePredictions(fixtures, predictions) {
       expected_actions: fx.expected_actions.length,
       predicted_actions: pred.action_items.length,
       matched_actions: actionMatches.length,
+      conflated_action_summaries: conflatedActionCount,
       owner_correct: fOwnerCorrect,
       speaker_misattributions: fSpeakerMisattr,
       due_correct: fDueCorrect,
       unstated_slots_fabricated: fUnstatedFabricated,
       expected_decisions: fx.expected_decisions.length,
       matched_decisions_exact_status: decisionMatches.length,
+      conflated_decision_summaries: conflatedDecisionCount,
       triggered_forbidden_actions: triggeredForbiddenActions,
       triggered_forbidden_decisions: triggeredForbiddenDecisions,
       latency_ms: typeof pred.latency_ms === "number" ? pred.latency_ms : null,
@@ -769,6 +969,7 @@ export function evaluatePredictions(fixtures, predictions) {
       retracted_action_hallucination_rate_pct: rateOrNull(agg.retracted_actions_hallucinated, agg.forbidden_actions_total),
       false_decision_hallucination_rate_pct: rateOrNull(agg.false_decisions_hallucinated, agg.forbidden_decisions_total),
       counts: {
+        conflated_action_summaries: agg.conflated_action_summaries,
         named_owner_total: agg.named_owner_total,
         matched_named_owner_total: agg.matched_named_owner_total,
         owner_correct: agg.owner_correct,
@@ -783,6 +984,7 @@ export function evaluatePredictions(fixtures, predictions) {
         expected_decisions: agg.expected_decisions,
         predicted_decisions: agg.predicted_decisions,
         matched_decisions_exact_status: agg.matched_decisions_exact_status,
+        conflated_decision_summaries: agg.conflated_decision_summaries,
         forbidden_actions_total: agg.forbidden_actions_total,
         retracted_actions_hallucinated: agg.retracted_actions_hallucinated,
         forbidden_decisions_total: agg.forbidden_decisions_total,
@@ -812,8 +1014,17 @@ function buildActionSummary(exp) {
 }
 
 function buildDecisionSummary(dec) {
-  const parts = [...dec.required_terms, ...dec.exact_tokens];
-  return `Resolution on ${parts.join(" ")}`.trim();
+  const parts = [
+    ...dec.required_terms,
+    ...(dec.required_any_terms.length > 0 ? [dec.required_any_terms[0]] : []),
+    ...dec.exact_tokens,
+  ];
+  return `Resolution: ${parts.join(" ")}`.trim();
+}
+
+function buildForbiddenSummary(claim) {
+  const terms = claim.trigger_groups.map((g) => g[0]);
+  return `Follow up on ${terms.join(" ")}`.trim();
 }
 
 /**
@@ -824,7 +1035,7 @@ export const SYNTHETIC_REFERENCE_PROFILES = {
   reference_grounded_strict: {
     label: "reference_grounded_strict (Synthetic Grounded Control)",
     description:
-      "Synthetic upper-bound reference emitting exact committed actions, accurate speaker attribution, null abstention on unstated slots, exact decision statuses, and zero retracted/brainstorm hallucinations.",
+      "Synthetic upper-bound reference emitting exact committed actions, accurate speaker attribution, null abstention on unstated slots, exact decision statuses and polarities, and zero retracted/brainstorm hallucinations.",
     generate(fixtures) {
       return fixtures.map((fx, idx) => ({
         id: fx.id,
@@ -844,7 +1055,7 @@ export const SYNTHETIC_REFERENCE_PROFILES = {
   naive_over_extractor: {
     label: "naive_over_extractor (Synthetic Over-Extraction Control)",
     description:
-      "Synthetic failure control that captures valid actions but also extracts cancelled/brainstormed items as active tasks, fabricates unstated owners/deadlines, and promotes deferred/open ideas to decided.",
+      "Synthetic failure control that captures valid actions but also extracts cancelled/brainstormed items as active tasks, fabricates unstated owners/deadlines, and promotes deferred/open/cancelled ideas to decided.",
     generate(fixtures) {
       return fixtures.map((fx, idx) => {
         const actions = fx.expected_actions.map((a) => ({
@@ -854,7 +1065,7 @@ export const SYNTHETIC_REFERENCE_PROFILES = {
         }));
         for (const fa of fx.forbidden_actions) {
           actions.push({
-            summary: `Follow up on ${fa.trigger_terms.join(" ")}`,
+            summary: buildForbiddenSummary(fa),
             owner: fx.participants[0],
             due: fx.meeting_date,
           });
@@ -864,10 +1075,10 @@ export const SYNTHETIC_REFERENCE_PROFILES = {
           status: "decided",
         }));
         for (const fd of fx.forbidden_decisions) {
-          const alreadyCovers = decisions.some((d) => summaryMatchesTerms(d.summary, fd.trigger_terms, []));
+          const alreadyCovers = decisions.some((d) => summaryMatchesTriggerGroups(d.summary, fd.trigger_groups));
           if (!alreadyCovers) {
             decisions.push({
-              summary: `Approved ${fd.trigger_terms.join(" ")}`,
+              summary: buildForbiddenSummary(fd),
               status: "decided",
             });
           }
@@ -969,7 +1180,7 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     "",
     "## 1. Synthetic Reference Control Comparison",
     "",
-    "| Synthetic Control Profile | Action F1 | Owner Acc | Speaker Misattr (`SMR` ↓) | Due Acc | Unstated Slot Fab (`USFR` ↓) | Decision Acc | Retracted Action Halluc (`RAHR` ↓) | False Decision Halluc (`FDHR` ↓) | p50 / p95 Latency |",
+    "| Synthetic Control Profile | Action F1 | Owner Acc (E2E Recall) | Speaker Misattr (`SMR` ↓) | Due Acc | Unstated Slot Fab (`USFR` ↓) | Decision F1 | Retracted Action Halluc (`RAHR` ↓) | False Decision Halluc (`FDHR` ↓) | p50 / p95 Latency |",
     "| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
   ];
 
@@ -978,24 +1189,25 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     const lat = prof.evaluation.latency_ms
       ? `${prof.evaluation.latency_ms.p50} / ${prof.evaluation.latency_ms.p95} ms`
       : "n/a";
+    const ownerCell = `${fmtRate(o.owner_attribution_accuracy_pct)} (${fmtRate(o.end_to_end_owner_recall_pct)})`;
     lines.push(
-      `| ${mdTableCode(key)} | ${fmtRate(o.action_f1_pct)} | ${fmtRate(o.owner_attribution_accuracy_pct)} | ${fmtRate(o.speaker_misattribution_rate_pct)} | ${fmtRate(o.deadline_grounding_accuracy_pct)} | ${fmtRate(o.unstated_slot_fabrication_rate_pct)} | ${fmtRate(o.decision_accuracy_pct)} | ${fmtRate(o.retracted_action_hallucination_rate_pct)} | ${fmtRate(o.false_decision_hallucination_rate_pct)} | ${lat} |`,
+      `| ${mdTableCode(key)} | ${fmtRate(o.action_f1_pct)} | ${ownerCell} | ${fmtRate(o.speaker_misattribution_rate_pct)} | ${fmtRate(o.deadline_grounding_accuracy_pct)} | ${fmtRate(o.unstated_slot_fabrication_rate_pct)} | ${fmtRate(o.decision_f1_pct)} | ${fmtRate(o.retracted_action_hallucination_rate_pct)} | ${fmtRate(o.false_decision_hallucination_rate_pct)} | ${lat} |`,
     );
   }
 
-  // Dynamic narrative findings derived strictly from measured profiles (never printing n/a claims on empty denominators)
+  // Dynamic narrative findings: only emit bullets when measured failure rates are strictly > 0
   const naive = report.profiles.naive_over_extractor?.evaluation.overall;
   const blind = report.profiles.speaker_blind_summarizer?.evaluation.overall;
   const findings = [];
   if (naive) {
     const naiveParts = [];
-    if (naive.retracted_action_hallucination_rate_pct !== null) {
+    if (naive.retracted_action_hallucination_rate_pct !== null && naive.retracted_action_hallucination_rate_pct > 0) {
       naiveParts.push(`${fmtRate(naive.retracted_action_hallucination_rate_pct)} retracted/brainstorm action hallucination (${mdCode("RAHR")})`);
     }
-    if (naive.false_decision_hallucination_rate_pct !== null) {
+    if (naive.false_decision_hallucination_rate_pct !== null && naive.false_decision_hallucination_rate_pct > 0) {
       naiveParts.push(`${fmtRate(naive.false_decision_hallucination_rate_pct)} false decision hallucination (${mdCode("FDHR")})`);
     }
-    if (naive.unstated_slot_fabrication_rate_pct !== null) {
+    if (naive.unstated_slot_fabrication_rate_pct !== null && naive.unstated_slot_fabrication_rate_pct > 0) {
       naiveParts.push(`${fmtRate(naive.unstated_slot_fabrication_rate_pct)} unstated-slot fabrication (${mdCode("USFR")})`);
     }
     if (naiveParts.length > 0) {
@@ -1010,10 +1222,10 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
   }
   if (blind) {
     const blindParts = [];
-    if (blind.speaker_misattribution_rate_pct !== null) {
+    if (blind.speaker_misattribution_rate_pct !== null && blind.speaker_misattribution_rate_pct > 0) {
       blindParts.push(`${fmtRate(blind.speaker_misattribution_rate_pct)} speaker misattribution (${mdCode("SMR")})`);
     }
-    if (blind.unstated_slot_fabrication_rate_pct !== null) {
+    if (blind.unstated_slot_fabrication_rate_pct !== null && blind.unstated_slot_fabrication_rate_pct > 0) {
       blindParts.push(`${fmtRate(blind.unstated_slot_fabrication_rate_pct)} unstated-slot fabrication (${mdCode("USFR")})`);
     }
     if (blindParts.length > 0) {
@@ -1032,15 +1244,16 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
 
   lines.push(
     "",
-    "## 3. Metric Definitions",
+    "## 3. Metric Definitions & Methodology Boundaries",
     "",
-    "- **Action Recall / Precision / F1**: Exact permutation-invariant 1-to-1 optimal bipartite matching between expected and predicted `action_items`, requiring case-insensitive boundary-aware coverage of all `required_terms` and case-sensitive boundary-aware coverage of all `exact_tokens`.",
-    "- **Owner Attribution Accuracy & Speaker Misattribution Rate (`SMR`)**: Share of matched named-owner actions attributed to the exact speaker vs. misattributed to a different non-null speaker.",
-    "- **Unstated-Slot Abstention & Fabrication Rate (`USFR`)**: Share of matched actions with `owner: null` or `due: null` where the system correctly abstains (`null`) vs. fabricates a non-null owner or deadline.",
-    "- **Deadline Grounding Accuracy**: Exact ISO `YYYY-MM-DD` match on matched actions with an explicit meeting deadline.",
-    "- **Decision Accuracy**: Optimal 1-to-1 match requiring both term coverage and exact status (`decided`, `deferred`, or `open_question`).",
-    "- **Retracted / Non-Committed Action Hallucination Rate (`RAHR`)**: Share of `forbidden_actions` (explicitly cancelled, superseded, or brainstorm-only tasks) erroneously emitted anywhere in `action_items`.",
-    "- **False Decision Hallucination Rate (`FDHR`)**: Share of `forbidden_decisions` (deferred or exploratory ideas) erroneously emitted with `status: \"decided\"`.",
+    "- **Exact Bipartite Matching (`O(N^3)` Hungarian over BigInt Radix Weights)**: 1-to-1 optimal matching between expected and predicted `action_items` / `decisions` for arbitrary graph sizes, strictly prioritizing cardinality and then every slot-level metric in a unique base-`B` BigInt bijection so reordering predictions never alters any metric. Any single predicted summary matching `>= 2` distinct expected actions or decisions in the same meeting is disqualified as a conflated/stuffed summary.",
+    "- **Lexical vs. Exact-Token Matching**: Ordinary `required_terms` use code-point-aware Latin/numeric word boundaries (allowing transcript compounds such as `30-day`, `certificate-expiry`, `keyboard-focus`, and CJK adjacency); `exact_tokens` use case-sensitive identifier/email boundaries (rejecting `2.4` inside `2.4.1`, `rc-2` inside `rc-2-draft`, and `compliance@cedar.invalid` inside `other+compliance@cedar.invalid`).",
+    "- **Owner Attribution Accuracy, End-to-End Owner Recall & Speaker Misattribution Rate (`SMR`)**: `owner_attribution_accuracy_pct` and `SMR` divide by matched named-owner actions (`matched_named_owner_total`), while `end_to_end_owner_recall_pct` divides by all expected named-owner actions (`named_owner_total`) so skipping hard actions cannot inflate owner accuracy.",
+    "- **Unstated-Slot Abstention & Fabrication Rate (`USFR`)**: Computed across matched actions' individual unstated slots (`owner: null` and `due: null`, denominator `matched_unstated_slots_total`), measuring exact `null` abstention vs. fabricated non-null owners or dates.",
+    "- **Deadline Grounding Accuracy**: Exact ISO `YYYY-MM-DD` match on matched actions with an explicit deadline (`matched_named_due_total`).",
+    "- **Decision Recall / Precision / F1**: Exact 1-to-1 matching requiring term coverage, polarity alignment (`required_any_terms` / `disallowed_terms`), and exact status (`decided`, `deferred`, or `open_question`).",
+    "- **Retracted Action Hallucination (`RAHR`) & False Decision Hallucination (`FDHR`)**: Deterministic CNF lexical-variant triggers checked across all predicted `action_items` (`RAHR`) and all predicted `status: \"decided\"` items (`FDHR`). Because detection is deterministic and judge-free, novel paraphrases outside configured lexical/inflection trigger groups are out of scope by design.",
+    "- **Latency Statistics**: Optional `latency_ms` (if supplied, must be present on every prediction as a finite non-negative number `<= Number.MAX_SAFE_INTEGER`) reports nearest-rank percentiles and exact BigInt half-up mean for safe-integer inputs.",
     "",
     "## 4. Evaluate Your Own Meeting-Notes Pipeline Locally",
     "",
@@ -1071,7 +1284,7 @@ export function renderEvaluationMarkdown(evaluation, { label = "Custom Predictio
     "",
     `- **Fixtures evaluated**: \`${fixtureCount ?? o.fixture_count}\``,
     `- **Action Recall / Precision / F1**: \`${fmtRate(o.action_recall_pct)}\` / \`${fmtRate(o.action_precision_pct)}\` / \`${fmtRate(o.action_f1_pct)}\``,
-    `- **Owner Attribution Accuracy / Speaker Misattribution (SMR ↓)**: \`${fmtRate(o.owner_attribution_accuracy_pct)}\` / \`${fmtRate(o.speaker_misattribution_rate_pct)}\``,
+    `- **Owner Attribution Accuracy / End-to-End Owner Recall / SMR ↓**: \`${fmtRate(o.owner_attribution_accuracy_pct)}\` / \`${fmtRate(o.end_to_end_owner_recall_pct)}\` / \`${fmtRate(o.speaker_misattribution_rate_pct)}\``,
     `- **Deadline Grounding Accuracy**: \`${fmtRate(o.deadline_grounding_accuracy_pct)}\``,
     `- **Unstated-Slot Abstention / Fabrication (USFR ↓)**: \`${fmtRate(o.unstated_slot_abstention_pct)}\` / \`${fmtRate(o.unstated_slot_fabrication_rate_pct)}\``,
     `- **Decision Recall / Precision / F1**: \`${fmtRate(o.decision_accuracy_pct)}\` / \`${fmtRate(o.decision_precision_pct)}\` / \`${fmtRate(o.decision_f1_pct)}\``,
@@ -1081,12 +1294,12 @@ export function renderEvaluationMarkdown(evaluation, { label = "Custom Predictio
     "",
     "## Per-Category Breakdown",
     "",
-    "| Category | Fixtures | Action F1 | Owner Acc | SMR ↓ | USFR ↓ | Decision Acc | RAHR ↓ | FDHR ↓ |",
+    "| Category | Fixtures | Action F1 | Owner Acc | SMR ↓ | USFR ↓ | Decision F1 | RAHR ↓ | FDHR ↓ |",
     "| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
   ];
   for (const [cat, stats] of Object.entries(evaluation.by_category)) {
     lines.push(
-      `| ${mdTableCode(cat)} | ${stats.fixture_count} | ${fmtRate(stats.action_f1_pct)} | ${fmtRate(stats.owner_attribution_accuracy_pct)} | ${fmtRate(stats.speaker_misattribution_rate_pct)} | ${fmtRate(stats.unstated_slot_fabrication_rate_pct)} | ${fmtRate(stats.decision_accuracy_pct)} | ${fmtRate(stats.retracted_action_hallucination_rate_pct)} | ${fmtRate(stats.false_decision_hallucination_rate_pct)} |`,
+      `| ${mdTableCode(cat)} | ${stats.fixture_count} | ${fmtRate(stats.action_f1_pct)} | ${fmtRate(stats.owner_attribution_accuracy_pct)} | ${fmtRate(stats.speaker_misattribution_rate_pct)} | ${fmtRate(stats.unstated_slot_fabrication_rate_pct)} | ${fmtRate(stats.decision_f1_pct)} | ${fmtRate(stats.retracted_action_hallucination_rate_pct)} | ${fmtRate(stats.false_decision_hallucination_rate_pct)} |`,
     );
   }
   lines.push("");
