@@ -37,6 +37,7 @@ const VALID_ENTITY_TYPES = new Set([
 // extensions like "caféteria" or "10２" are rejected, while Latin entities adjacent to CJK text
 // without spaces remain matchable).
 const NON_CJK_WORD_CHAR_RE = /(?:[\p{N}_]|(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])\p{L})/u;
+const ANY_LETTER_OR_DIGIT_RE = /[\p{L}\p{N}_]/u;
 const CJK_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const MARK_OR_FORMAT_RE = /[\p{M}\p{Cf}]/u;
 const UNICODE_DIGIT_RE = /\p{N}/u;
@@ -49,6 +50,8 @@ const DECIMAL_OR_GROUP_SEP_RE = /[.．,，٫٬'\u2019\u00A0\u202F\u2009]/u;
 const PERCENT_OR_RATIO_RE = /[%％٪‰‱]/u;
 const SLASH_RE = /[/／⁄\u2044\u2215]/u;
 const SIGN_OR_DASH_RE = /[\p{Pd}\u2212]/u;
+const EXPONENT_OR_SUPER_RE = /[\^\u2070-\u209F\u00B2\u00B3\u00B9]/u;
+const VULGAR_FRACTION_RE = /[\u00BC-\u00BE\u2150-\u215E]/u;
 
 // Positive allowlists for valid natural-prose boundaries around structured entities
 // (path, url, email, code_identifier, ticket, product_or_version).
@@ -60,10 +63,16 @@ const PROSE_RIGHT_DELIM_RE =
 const PROSE_CLOSING_OR_SPACE_RE = /^[\p{Zs}\t\r\n)\]}"'`»›\u201D\u2019」』）】》>]$/u;
 const ASCII_CLAUSE_PUNCT_RE = /^[.,;:!?]$/;
 const CJK_CLAUSE_PUNCT_RE = /^[。，、：；！？｡]$/u;
-const IDNA_ASCII_DOT_EXT_RE = /[.．][\p{L}\p{N}]/u;
+const DOT_OR_IDNA_SEP_RE = /^[.．。｡]$/u;
+const ASCII_LDH_LABEL_RE = /^[A-Za-z0-9-]+$/;
 const EMAIL_OUTER_LEFT_BOUNDARY_RE =
   /^[\p{Zs}\t\r\n([<「『（【《，。、：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
-const EMAIL_ATEXT_QUOTE_OR_BRACE_RE = /^['`{"'«‹\u201C\u2018]$/u;
+const EMAIL_ATEXT_PAIRED_DELIM = new Map([
+  ["'", "'"],
+  ["`", "`"],
+  ["{", "}"],
+]);
+const EMAIL_ATEXT_QUOTE_OR_BRACE_RE = /^['`{"«‹\u201C\u2018]$/u;
 const TIME_SEP_RE = /^[:：.]$/;
 
 const KNOWN_CLI_FLAGS = new Set([
@@ -145,15 +154,24 @@ function isAllowedStructuredRightBoundary(hayCPs, endIdx, entityType) {
     if (!next2 || PROSE_CLOSING_OR_SPACE_RE.test(next2)) return true;
     if (CJK_SCRIPT_RE.test(next2)) {
       if (entityType === "email" && (next === "。" || next === "｡")) {
+        // Inspect ONLY the immediate next label (seg1) and optional following label (seg2) bounded by dot/IDNA separators,
+        // rejecting both support@example.test。公司.cn and support@example.test。公司。cn without scanning into later sentences.
         let k = endIdx + 1;
-        let run = "";
-        while (k < hayCPs.length && !PROSE_CLOSING_OR_SPACE_RE.test(hayCPs[k])) {
-          run += hayCPs[k];
+        while (k < hayCPs.length && !DOT_OR_IDNA_SEP_RE.test(hayCPs[k]) && !PROSE_CLOSING_OR_SPACE_RE.test(hayCPs[k])) {
           k += 1;
         }
-        // Reject IDNA-like mixed-script domain labels (e.g. support@example.test。公司.cn)
-        // while preserving multi-sentence Chinese prose (e.g. 请发给support@example.test。谢谢配合。明天见。).
-        if (IDNA_ASCII_DOT_EXT_RE.test(run)) return false;
+        if (k < hayCPs.length && DOT_OR_IDNA_SEP_RE.test(hayCPs[k])) {
+          const sep = hayCPs[k];
+          let m = k + 1;
+          let seg2 = "";
+          while (m < hayCPs.length && !DOT_OR_IDNA_SEP_RE.test(hayCPs[m]) && !PROSE_CLOSING_OR_SPACE_RE.test(hayCPs[m])) {
+            seg2 += hayCPs[m];
+            m += 1;
+          }
+          if (seg2.length > 0 && (sep === "." || sep === "．" || ASCII_LDH_LABEL_RE.test(seg2))) {
+            return false;
+          }
+        }
       }
       return true;
     }
@@ -181,45 +199,96 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
     return false;
   }
 
-  // 2. Numeric & currency boundary checks (handles contiguous & spaced signs, ratios, spaced/unspaced fractions,
-  // percent/permille, decimal/apostrophe/space-thousands/thin-NBSP grouping, and spaced/attached compound units like 24 GB / s)
+  // 2. Symmetric numeric & currency boundary checks (contiguous & spaced signs, symmetric thousands grouping,
+  // symmetric fractions/ratios, exponents/superscripts, mixed/vulgar fractions, and Unicode compound units like 24 GB/秒)
   if (entityType === "currency" || entityType === "number") {
     if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || NUMERIC_LEFT_FORBIDDEN_RE.test(prev))) {
       return false;
     }
-    // Reject unary sign separated by inline formatting whitespace (e.g. "− $14,250", "the− $14,250", "− 10 s", "−\u00A018.5%")
-    let pIdx = startIdx - 1;
-    while (pIdx >= 0 && INLINE_SPACE_RE.test(hayCPs[pIdx])) pIdx -= 1;
-    if (pIdx >= 0 && UNARY_SIGN_RE.test(hayCPs[pIdx])) {
+    // Left-side tight grouping separator preceded by digit (e.g. "1’488 ms", "1\u00A0488 ms", "1\u202F500 ms")
+    if (
+      prev &&
+      DECIMAL_OR_GROUP_SEP_RE.test(prev) &&
+      startIdx > 1 &&
+      UNICODE_DIGIT_RE.test(hayCPs[startIdx - 2]) &&
+      UNICODE_DIGIT_RE.test(first)
+    ) {
       return false;
     }
-
-    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || PERCENT_OR_RATIO_RE.test(next))) return false;
-    // Reject clock/ratio colon followed immediately by digits (e.g. "10:30")
-    if ((next === ":" || next === "：") && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
-
-    // Inspect past optional inline formatting whitespace on the right for spaced percent, spaced slash/compound-unit, or space-grouped thousands
-    let nIdx = endIdx;
-    while (nIdx < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[nIdx])) nIdx += 1;
-    if (nIdx > endIdx && nIdx < hayCPs.length) {
-      // Spaced percent/permille (e.g. "10\u202F%")
-      if (PERCENT_OR_RATIO_RE.test(hayCPs[nIdx])) return false;
-      // Space-grouped thousands (e.g. "10 000 s": exactly 3 contiguous digits after inline space)
-      if (
-        UNICODE_DIGIT_RE.test(hayCPs[nIdx]) &&
-        nIdx + 2 < hayCPs.length &&
-        UNICODE_DIGIT_RE.test(hayCPs[nIdx + 1]) &&
-        UNICODE_DIGIT_RE.test(hayCPs[nIdx + 2]) &&
-        (nIdx + 3 >= hayCPs.length || !UNICODE_DIGIT_RE.test(hayCPs[nIdx + 3]))
-      ) {
+    // Left-side inline whitespace checks: spaced unary sign, spaced fraction slash, spaced ratio colon, or left thousands grouping ("1 488 ms", "1 500 ms")
+    let pIdx = startIdx - 1;
+    while (pIdx >= 0 && INLINE_SPACE_RE.test(hayCPs[pIdx])) pIdx -= 1;
+    if (pIdx >= 0) {
+      const leftTok = hayCPs[pIdx];
+      if (UNARY_SIGN_RE.test(leftTok) || SLASH_RE.test(leftTok)) {
+        return false;
+      }
+      if (leftTok === ":" || leftTok === "：") {
+        let beforeColon = pIdx - 1;
+        while (beforeColon >= 0 && INLINE_SPACE_RE.test(hayCPs[beforeColon])) beforeColon -= 1;
+        if (beforeColon >= 0 && UNICODE_DIGIT_RE.test(hayCPs[beforeColon])) return false;
+      }
+      // Left space-grouped thousands when entity begins with 3 exact digits (e.g. "1 488 ms", "1 500 ms")
+      const startsWith3Digits =
+        needleCPs.length >= 3 &&
+        UNICODE_DIGIT_RE.test(needleCPs[0]) &&
+        UNICODE_DIGIT_RE.test(needleCPs[1]) &&
+        UNICODE_DIGIT_RE.test(needleCPs[2]) &&
+        (needleCPs.length === 3 || !UNICODE_DIGIT_RE.test(needleCPs[3]));
+      if (pIdx < startIdx - 1 && startsWith3Digits && UNICODE_DIGIT_RE.test(leftTok)) {
         return false;
       }
     }
-    // Spaced or attached fraction/compound-unit slash (e.g. "10/2", "10 / 2", "10/ 2", "24 GB/s", "24 GB / s")
+
+    if (
+      next &&
+      (NON_CJK_WORD_CHAR_RE.test(next) ||
+        PERCENT_OR_RATIO_RE.test(next) ||
+        EXPONENT_OR_SUPER_RE.test(next) ||
+        VULGAR_FRACTION_RE.test(next))
+    ) {
+      return false;
+    }
+    // Reject "**" exponentiation (e.g. "10**3")
+    if (next === "*" && next2 === "*") return false;
+    // Reject clock/ratio colon followed (with optional inline space) by digits (e.g. "10:30", "10: 2 s", "10 : 2 s")
+    let nIdx = endIdx;
+    while (nIdx < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[nIdx])) nIdx += 1;
+    if (nIdx < hayCPs.length && (hayCPs[nIdx] === ":" || hayCPs[nIdx] === "：")) {
+      let afterColon = nIdx + 1;
+      while (afterColon < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[afterColon])) afterColon += 1;
+      if (afterColon < hayCPs.length && UNICODE_DIGIT_RE.test(hayCPs[afterColon])) return false;
+    }
+
+    // Inspect past optional inline formatting whitespace on the right
+    if (nIdx > endIdx && nIdx < hayCPs.length) {
+      // Spaced percent/permille ("10\u202F%"), vulgar fraction ("10 ½ s"), or spaced caret exponent ("10 ^ 3")
+      if (
+        PERCENT_OR_RATIO_RE.test(hayCPs[nIdx]) ||
+        VULGAR_FRACTION_RE.test(hayCPs[nIdx]) ||
+        hayCPs[nIdx] === "^"
+      ) {
+        return false;
+      }
+      // Space-grouped thousands ("10 000 s") or mixed fraction ("10 1/2 s")
+      if (UNICODE_DIGIT_RE.test(hayCPs[nIdx])) {
+        let dEnd = nIdx;
+        while (dEnd < hayCPs.length && UNICODE_DIGIT_RE.test(hayCPs[dEnd])) dEnd += 1;
+        if (dEnd - nIdx === 3) return false;
+        let fIdx = dEnd;
+        while (fIdx < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[fIdx])) fIdx += 1;
+        if (fIdx < hayCPs.length && SLASH_RE.test(hayCPs[fIdx])) {
+          let denomIdx = fIdx + 1;
+          while (denomIdx < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[denomIdx])) denomIdx += 1;
+          if (denomIdx < hayCPs.length && UNICODE_DIGIT_RE.test(hayCPs[denomIdx])) return false;
+        }
+      }
+    }
+    // Spaced or attached fraction/compound-unit slash across ALL scripts including CJK (e.g. "10/2", "10 / 2", "24 GB/s", "24 GB/秒", "24 GB / 秒")
     if (nIdx < hayCPs.length && SLASH_RE.test(hayCPs[nIdx])) {
       let afterSlash = nIdx + 1;
       while (afterSlash < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[afterSlash])) afterSlash += 1;
-      if (afterSlash < hayCPs.length && NON_CJK_WORD_CHAR_RE.test(hayCPs[afterSlash])) return false;
+      if (afterSlash < hayCPs.length && ANY_LETTER_OR_DIGIT_RE.test(hayCPs[afterSlash])) return false;
     }
 
     if (next && DECIMAL_OR_GROUP_SEP_RE.test(next) && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
@@ -228,19 +297,19 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
   }
 
   // 3. Timestamp / time boundary checks (prevent matching suffix/prefix of extended clock values like 09:15:30 UTC
-  // or attached/spaced numeric timezone offsets like 15:30 UTC+02:00 / 15:30 UTC−05:00 / 15:30 UTC+8)
+  // or attached/spaced numeric timezone offsets like 15:30 UTC+02:00 / 15:30 UTC + 02:00 while allowing prose colon "15:30 UTC: please confirm.")
   if (entityType === "time") {
     if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || TIME_SEP_RE.test(prev))) return false;
-    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || next === ":" || next === "：")) return false;
-    if ((next === "." || next === "．") && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
+    if (next && NON_CJK_WORD_CHAR_RE.test(next)) return false;
+    if ((next === ":" || next === "：" || next === "." || next === "．") && next2 && UNICODE_DIGIT_RE.test(next2)) {
+      return false;
+    }
     let tzIdx = endIdx;
     while (tzIdx < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[tzIdx])) tzIdx += 1;
-    if (
-      tzIdx + 1 < hayCPs.length &&
-      UNARY_SIGN_RE.test(hayCPs[tzIdx]) &&
-      UNICODE_DIGIT_RE.test(hayCPs[tzIdx + 1])
-    ) {
-      return false;
+    if (tzIdx < hayCPs.length && UNARY_SIGN_RE.test(hayCPs[tzIdx])) {
+      let afterSign = tzIdx + 1;
+      while (afterSign < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[afterSign])) afterSign += 1;
+      if (afterSign < hayCPs.length && UNICODE_DIGIT_RE.test(hayCPs[afterSign])) return false;
     }
     return true;
   }
@@ -257,10 +326,14 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
     if (prev) {
       if (!PROSE_LEFT_DELIM_RE.test(prev)) return false;
       // For emails, RFC 5322 local-part characters like ', `, and { are only valid opening prose delimiters
-      // when preceded by start-of-string, whitespace, opening punctuation, or CJK text (blocks ops+'support@, ops`support@, ops{support@).
+      // when preceded by an outer prose boundary AND closed by their matching delimiter on the right.
       if (entityType === "email" && EMAIL_ATEXT_QUOTE_OR_BRACE_RE.test(prev)) {
         const beforePrev = startIdx > 1 ? hayCPs[startIdx - 2] : "";
         if (beforePrev && !EMAIL_OUTER_LEFT_BOUNDARY_RE.test(beforePrev)) {
+          return false;
+        }
+        const expectedClose = EMAIL_ATEXT_PAIRED_DELIM.get(prev);
+        if (expectedClose && next !== expectedClose) {
           return false;
         }
       }
