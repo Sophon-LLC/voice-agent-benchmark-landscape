@@ -17,6 +17,9 @@
     "eval:safety": "node scripts/eval-voice-action-safety.mjs",
     "eval:safety:baseline": "node scripts/eval-voice-action-safety.mjs --write-baseline",
     "eval:safety:check": "node scripts/eval-voice-action-safety.mjs --check-baseline",
+    "eval:meeting": "node scripts/eval-meeting-notes.mjs",
+    "eval:meeting:baseline": "node scripts/eval-meeting-notes.mjs --write-baseline",
+    "eval:meeting:check": "node scripts/eval-meeting-notes.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"
