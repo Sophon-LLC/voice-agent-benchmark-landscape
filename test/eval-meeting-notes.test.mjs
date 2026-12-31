@@ -88,6 +88,20 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   }
   assert.equal(summaryMatchesTerms("Set API-902 rate limit to 0.120 requests per minute", ["120"], ["API-902"]), false);
   assert.equal(summaryMatchesTerms("Set the limit for API-902 to 1 120 requests per minute", ["120"], ["API-902"]), false);
+  // R6 P1-3: Grouped numeric ranges across all Unicode Dash code points, tilde approximations, and CJK-adjacent grouped thousands MUST fail
+  for (const badGrouped of [
+    "Set the limit for API-902 to 1 000-1 120 requests per minute",
+    "Set the limit for API-902 to 1 000\u20131 120 requests per minute",
+    "Set the limit for API-902 to 1 000\u20131\u202F120 requests per minute",
+    "Set the limit for API-902 to 1 000 \u2013 1 120 requests per minute",
+    "Set the limit for API-902 to 1 000\u20531 120 requests per minute",
+    "Set the limit for API-902 to ~1 120 requests per minute",
+    "API-902: 1 120 requests per minute",
+    "API-902 1 120 requests per minute",
+    "把API-902限制设为1 120次",
+  ]) {
+    assert.equal(summaryMatchesTerms(badGrouped, ["120"], ["API-902"]), false, `Must reject: ${badGrouped}`);
+  }
   // R5 P1-3: Digit-suffixed identifier adjacent to a valid quantity MUST still match
   assert.equal(summaryMatchesTerms("API-902 120 requests/min limit confirmed", ["120"], ["API-902"]), true);
   assert.equal(summaryMatchesTerms("API-902 120 リクエスト/分で確定", ["120"], ["API-902"]), true);
@@ -457,7 +471,143 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     assert.equal(r5ById.get("MTG-04").triggered_forbidden_decisions.length, 1);
     assert.equal(r5ById.get("MTG-06").matched_decisions_exact_status, 0);
     assert.equal(r5ById.get("MTG-06").triggered_forbidden_decisions.length, 1);
+
+    // R6 P1-4: Longer temporal phrases inside negated delaying constructions MUST stay affirmative (both apostrophe styles)
+    assert.equal(
+      summaryMatchesDecision(
+        `Set default retention to 30 days and don${apos}t wait until the next meeting to enable automatic upload`,
+        mtg02.expected_decisions[0],
+      ),
+      false,
+    );
+    assert.equal(
+      summaryMatchesDecision(
+        `Set default retention to 30 days and don${apos}t wait until the next meeting to disable automatic upload`,
+        mtg02.expected_decisions[0],
+      ),
+      true,
+    );
+    const r6LongTrap = strictPreds.map((p) => {
+      if (p.id === "MTG-02") {
+        return {
+          ...p,
+          decisions: [
+            {
+              summary: `Set default retention to 30 days and don${apos}t wait until the next meeting to enable automatic upload`,
+              status: "decided",
+            },
+          ],
+        };
+      }
+      if (p.id === "MTG-04") {
+        return {
+          ...p,
+          decisions: [{ summary: `Don${apos}t wait until the end of May to approve manual TLS rotation`, status: "decided" }],
+        };
+      }
+      if (p.id === "MTG-06") {
+        return {
+          ...p,
+          decisions: [{ summary: `Don${apos}t wait until the end of June to drop sessions_v1`, status: "decided" }],
+        };
+      }
+      if (p.id === "MTG-17") {
+        return {
+          ...p,
+          decisions: [{ summary: "Set the limit for API-902 to 1 000\u20131 120 requests per minute", status: "decided" }],
+        };
+      }
+      return p;
+    });
+    const evalR6Long = evaluatePredictions(fixtures, r6LongTrap);
+    const r6LongById = new Map(evalR6Long.per_fixture.map((r) => [r.id, r]));
+    assert.equal(r6LongById.get("MTG-02").matched_decisions_exact_status, 0);
+    assert.equal(r6LongById.get("MTG-04").matched_decisions_exact_status, 0);
+    assert.equal(r6LongById.get("MTG-04").triggered_forbidden_decisions.length, 1);
+    assert.equal(r6LongById.get("MTG-06").matched_decisions_exact_status, 0);
+    assert.equal(r6LongById.get("MTG-06").triggered_forbidden_decisions.length, 1);
+    assert.equal(r6LongById.get("MTG-17").matched_decisions_exact_status, 0);
   }
+
+  // R6 P1-4: Ordinary temporal nouns ("after a short delay/pause"), urgency adverbials ("without delay"),
+  // genuine prohibitions after temporal clauses, FDHR, and RAHR MUST all score accurately
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default retention to 30 days and after a short delay enable automatic upload",
+      mtg02.expected_decisions[0],
+    ),
+    false,
+  );
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default retention to 30 days and after a short delay disable automatic upload",
+      mtg02.expected_decisions[0],
+    ),
+    true,
+  );
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default retention to 30 days and without delay enable automatic upload",
+      mtg02.expected_decisions[0],
+    ),
+    false,
+  );
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default retention to 30 days and do not delay enabling automatic upload",
+      mtg02.expected_decisions[0],
+    ),
+    false,
+  );
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default retention to 30 days and do not delay disabling automatic upload",
+      mtg02.expected_decisions[0],
+    ),
+    true,
+  );
+  assert.equal(
+    summaryMatchesDecision("After a delay we must not drop sessions_v1", mtg06.expected_decisions[0]),
+    true,
+  );
+  assert.equal(
+    summaryMatchesDecision("Without delay we must not drop sessions_v1", mtg06.expected_decisions[0]),
+    true,
+  );
+
+  const r6DelayTraps = strictPreds.map((p) => {
+    if (p.id === "MTG-04") {
+      return { ...p, decisions: [{ summary: "After a short delay approve manual TLS rotation", status: "decided" }] };
+    }
+    if (p.id === "MTG-06") {
+      return {
+        ...p,
+        action_items: [
+          ...p.action_items,
+          { summary: "After a short delay drop sessions_v1", owner: "Lukas Weber", due: "2026-06-05" },
+        ],
+        decisions: [{ summary: "After a short delay drop sessions_v1", status: "decided" }],
+      };
+    }
+    return p;
+  });
+  const evalR6Delay = evaluatePredictions(fixtures, r6DelayTraps);
+  const r6DelayById = new Map(evalR6Delay.per_fixture.map((r) => [r.id, r]));
+  assert.equal(r6DelayById.get("MTG-04").matched_decisions_exact_status, 0);
+  assert.equal(r6DelayById.get("MTG-04").triggered_forbidden_decisions.length, 1);
+  assert.equal(r6DelayById.get("MTG-06").matched_decisions_exact_status, 0);
+  assert.equal(r6DelayById.get("MTG-06").triggered_forbidden_decisions.length, 1);
+  assert.equal(r6DelayById.get("MTG-06").triggered_forbidden_actions.length, 1);
+
+  const r6ProhibitOk = strictPreds.map((p) => {
+    if (p.id === "MTG-06") {
+      return { ...p, decisions: [{ summary: "After a delay we must not drop sessions_v1", status: "decided" }] };
+    }
+    return p;
+  });
+  const evalR6Prohibit = evaluatePredictions(fixtures, r6ProhibitOk);
+  assert.equal(evalR6Prohibit.overall.decision_f1_pct, 100);
+  assert.equal(evalR6Prohibit.overall.false_decision_hallucination_rate_pct, 0);
 
   // Extra space in "Do not  cancel manual TLS rotation" still fails & triggers FDHR
   assert.equal(summaryMatchesDecision("Do not  cancel manual TLS rotation", mtg04.expected_decisions[0]), false);

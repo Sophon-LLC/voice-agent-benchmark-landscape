@@ -61,6 +61,8 @@ const NEGATION_CUES = new Set([
   "dont",
   "doesn't",
   "doesnt",
+  "didn't",
+  "didnt",
   "won't",
   "wont",
   "cannot",
@@ -72,22 +74,42 @@ const NEGATION_CUES = new Set([
   "mustnt",
   "disable",
   "disabled",
+  "disabling",
   "forget",
   "fail",
   "hesitate",
   "neglect",
   "omit",
-  "wait",
-  "delay",
-  "postpone",
-  "defer",
-  "pause",
 ]);
 const CLAUSE_BREAK_RE = /[,;.:!?()[\]{}—–/]/;
 // Full Unicode Dash property (all 31 Dash code points incl. U+2011, U+2012, U+2053, U+207B, U+208B, U+2212) plus wave/tilde range separators
 const RANGE_DASH_RE = /^(?:\p{Dash}|~|\u301C|\uFF5E)$/u;
+const LATIN_LETTER_RE = /^\p{Script=Latin}$/u;
 const EXPLICIT_NEGATED_PHRASE_RE = /^(?:no|not|do\s+not|don't|never|without|disable|disabled)\b/i;
 const TEMPORAL_NO_PHRASE_RE = /\bno\s+(?:later|earlier|more|less|sooner|fewer)\s+than\b/g;
+const WITHOUT_DELAY_PHRASE_RE =
+  /\b(?:without(?:\s+(?:any|further|additional|more))?|with\s+no(?:\s+(?:further|additional|more))?)\s+(?:delay|delays|hesitation|waiting|pause)\b/g;
+
+// Negated delaying / hesitation urgency constructions (e.g. "don't wait until the next meeting to <verb>",
+// "no need to wait until Friday to <verb>", "do not delay <verb>") carry net affirmative polarity for the
+// governed predicate regardless of temporal modifier length, without turning standalone delaying verbs or
+// temporal nouns ("after a short delay") into negations.
+const NEG_PREFIX_PATTERN =
+  "(?:do\\s+not|don't|dont|does\\s+not|doesn't|doesnt|did\\s+not|didn't|didnt|will\\s+not|won't|wont|should\\s+not|shouldn't|shouldnt|must\\s+not|mustn't|mustnt|cannot|can\\s+not|can't|cant|no\\s+(?:need|reason)\\s+to|never|without|not)";
+const DELAY_VERB_PATTERN =
+  "(?:wait|waiting|delay|delaying|postpone|postponing|defer|deferring|pause|pausing|hesitate|hesitating)";
+const DIRECT_DELAY_VERB_PATTERN =
+  "(?:delay|delaying|postpone|postponing|defer|deferring|pause|pausing)";
+const NON_NEG_MID_WORD =
+  "(?!(?:and|but|instead|while|however|nor|no|not|never|neither|without|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt|disable|disabled|forget|fail|neglect|omit)\\b)[\\p{L}\\p{N}'_-]+";
+const NEGATED_DELAY_TO_RE = new RegExp(
+  `\\b${NEG_PREFIX_PATTERN}\\s+(?:(?:even|ever|just|simply)\\s+)?${DELAY_VERB_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){0,16}\\s+(?:to|before)\\b`,
+  "gu",
+);
+const NEGATED_DELAY_DIRECT_RE = new RegExp(
+  `\\b${NEG_PREFIX_PATTERN}\\s+(?:(?:even|ever|just|simply)\\s+)?${DIRECT_DELAY_VERB_PATTERN}(?:\\s+or\\s+${DIRECT_DELAY_VERB_PATTERN})?(?:\\s+(?:on|in))?\\b`,
+  "gu",
+);
 
 function safeFormatVal(value) {
   if (typeof value === "string") return JSON.stringify(value);
@@ -294,21 +316,31 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
             pos >= 2 &&
             DIGIT_CHAR_RE.test(hayCps[pos - 2])
           ) {
-            // Reject trailing 3-digit group in standalone space-grouped thousands like "1 120",
-            // while allowing digit-suffixed identifiers followed by a quantity like "API-902 120".
+            // Reject trailing 3-digit group in space-grouped thousands or grouped numeric ranges
+            // (e.g. "1 120", "~1 120", "1 000-1 120", "1 000–1 120", "把限制设为1 120次"),
+            // while allowing a genuine Latin-prefixed identifier immediately before a quantity
+            // (e.g. "API-902 120").
             let dStart = pos - 2;
             while (dStart > 0 && DIGIT_CHAR_RE.test(hayCps[dStart - 1])) dStart -= 1;
             const prevGroupLen = pos - 1 - dStart;
-            const beforeGroupChar = dStart > 0 ? hayCps[dStart - 1] : null;
-            const isStandaloneNumericGroup =
-              prevGroupLen >= 1 &&
-              prevGroupLen <= 3 &&
-              (beforeGroupChar === null ||
-                (!IDENT_CHAR_RE.test(beforeGroupChar) &&
-                  !RANGE_DASH_RE.test(beforeGroupChar) &&
-                  beforeGroupChar !== "."));
-            if (isStandaloneNumericGroup) {
-              leftOk = false;
+            if (prevGroupLen >= 1 && prevGroupLen <= 3) {
+              let k = dStart - 1;
+              let hasIdentifierLetter = false;
+              while (k >= 0) {
+                const ch = hayCps[k];
+                if (LATIN_LETTER_RE.test(ch)) {
+                  hasIdentifierLetter = true;
+                  break;
+                }
+                if (DIGIT_CHAR_RE.test(ch) || ch === "-" || ch === "_" || ch === ".") {
+                  k -= 1;
+                  continue;
+                }
+                break;
+              }
+              if (!hasIdentifierLetter) {
+                leftOk = false;
+              }
             }
           } else {
             // Reject whitespace-separated range prefixes like "10 - 30" or "10 – 30"
@@ -404,7 +436,7 @@ export function textContainsTerm(text, term, opts = {}) {
  * - Preserves double-negation polarity ("do not disable", "don't disable", "do not forget to approve").
  */
 function isPositionNegated(hayCps, startIdx) {
-  const winStart = Math.max(0, startIdx - 72);
+  const winStart = Math.max(0, startIdx - 180);
   const preCps = hayCps.slice(winStart, startIdx);
   let cut = 0;
   for (let i = preCps.length - 1; i >= 0; i -= 1) {
@@ -417,7 +449,10 @@ function isPositionNegated(hayCps, startIdx) {
     .slice(cut)
     .join("")
     .toLowerCase()
-    .replace(TEMPORAL_NO_PHRASE_RE, " ");
+    .replace(TEMPORAL_NO_PHRASE_RE, " ")
+    .replace(WITHOUT_DELAY_PHRASE_RE, " ")
+    .replace(NEGATED_DELAY_TO_RE, " ")
+    .replace(NEGATED_DELAY_DIRECT_RE, " ");
   if (/(?:不|不要|勿|禁止|没有|未)\s*$/.test(preStr)) return true;
 
   const words = preStr
@@ -425,7 +460,7 @@ function isPositionNegated(hayCps, startIdx) {
     .split(/\s+/)
     .filter(Boolean);
   const clauseWords = [];
-  for (let i = words.length - 1; i >= 0 && clauseWords.length < 7; i -= 1) {
+  for (let i = words.length - 1; i >= 0 && clauseWords.length < 5; i -= 1) {
     const w = words[i].replace(/^["'`]+|["'`]+$/g, "");
     if (w === "and" || w === "but" || w === "instead" || w === "while" || w === "however") break;
     clauseWords.push(w);
