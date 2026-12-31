@@ -65,8 +65,12 @@ test("meeting fixtures JSONL satisfies Draft 2020-12 schema invariants and balan
 });
 
 test("lexical vs exact-token matching accepts transcript compounds and blocks email/Unicode/identifier corruptions (P1-3, P1-5, P2-3)", () => {
-  // P1-3: Faithful hyphenated transcript compounds MUST match lexical required_terms
+  // P1-3: Faithful hyphenated transcript compounds MUST match lexical required_terms, while decimal/range numbers MUST NOT
   assert.equal(summaryMatchesTerms("30-day retention and opt-in upload only", ["retention", "30"]), true);
+  assert.equal(summaryMatchesTerms("Set default retention to 0.30 days", ["retention", "30"]), false);
+  assert.equal(summaryMatchesTerms("Set default retention to 30.5 days", ["retention", "30"]), false);
+  assert.equal(summaryMatchesTerms("Set default retention to 30-60 days", ["retention", "30"]), false);
+  assert.equal(summaryMatchesTerms("Set API-902 rate limit to 0.120 requests per minute", ["120"], ["API-902"]), false);
   assert.equal(
     summaryMatchesTerms(
       "Add an automated certificate-expiry alert to monitor.borealis.invalid",
@@ -78,12 +82,18 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(summaryMatchesTerms("Fix the keyboard-focus traps before beta", ["keyboard", "focus"]), true);
   assert.equal(summaryMatchesTerms("Fix keyboard-focus traps before beta", ["keyboard", "beta"]), true);
 
-  // P1-5 & P2-3: Strict identifier, email local-part, accented Latin, and non-BMP Unicode boundaries
+  // P1-5 & P2-3: Strict identifier, complete RFC 5322 email local-part, accented Latin, and non-BMP Unicode boundaries
   assert.equal(textContainsTerm("Ship Borealis 2.4.", "2.4", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Ship Borealis 2.4.1", "2.4", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Ship Borealis \u{1D7D9}2.4", "2.4", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Send to compliance@cedar.invalid.", "compliance@cedar.invalid", { mode: "exact_token" }), true);
-  assert.equal(textContainsTerm("Send to other+compliance@cedar.invalid", "compliance@cedar.invalid", { mode: "exact_token" }), false);
+  for (const ch of ["+", "!", "#", "&", "=", "'", "~", "."]) {
+    assert.equal(
+      textContainsTerm(`Send to other${ch}compliance@cedar.invalid`, "compliance@cedar.invalid", { mode: "exact_token" }),
+      false,
+      `Email local-part char ${ch} must be rejected`,
+    );
+  }
   assert.equal(textContainsTerm("Send to compliance@cedar.invalid.evil", "compliance@cedar.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Cut rc-2 by Wednesday", "rc-2", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Cut rc-20 by Wednesday", "rc-2", { mode: "exact_token" }), false);
@@ -215,10 +225,88 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   assert.ok(evalAttacked.overall.retracted_action_hallucination_rate_pct > 25);
   assert.ok(evalAttacked.overall.false_decision_hallucination_rate_pct > 25);
 
-  // Also verify faithful MTG-04 negative-polarity decision DOES pass
+  // Also verify faithful negative-polarity decisions and R2 Critic modified 4-fixture attack (P1-4 & P1-5)
+  const mtg02 = fixtures.find((f) => f.id === "MTG-02");
   const mtg04 = fixtures.find((f) => f.id === "MTG-04");
+  const mtg06 = fixtures.find((f) => f.id === "MTG-06");
+  const mtg13 = fixtures.find((f) => f.id === "MTG-13");
+
+  // Verbatim MTG-02 decision containing "disable automatic upload" MUST pass
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default crash-log retention to 30 days and disable automatic upload unless users opt in",
+      mtg02.expected_decisions[0],
+    ),
+    true,
+  );
+  // MTG-04 negation polarity matrix
   assert.equal(summaryMatchesDecision("Confirmed: no manual TLS rotation", mtg04.expected_decisions[0]), true);
+  assert.equal(summaryMatchesDecision("Do not perform manual TLS rotation", mtg04.expected_decisions[0]), true);
+  assert.equal(summaryMatchesDecision("Do not cancel manual TLS rotation", mtg04.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Approve manual TLS rotation", mtg04.expected_decisions[0]), false);
+  // MTG-06 negation polarity matrix
+  assert.equal(summaryMatchesDecision("Keep sessions_v1 intact and do not drop the index", mtg06.expected_decisions[0]), true);
+  assert.equal(summaryMatchesDecision("Do not keep sessions_v1 intact", mtg06.expected_decisions[0]), false);
+  // MTG-13 contradictory summary even with open_question MUST fail
+  assert.equal(summaryMatchesDecision("Approve Vim keybindings", mtg13.expected_decisions[0]), false);
+
+  // R2 Critic modified 4-fixture attack: ! email + "Do not cancel" + case-tweaked MTG-11 stuffing + MTG-13 open_question approval
+  const r2Attacked = strictPreds.map((p) => {
+    if (p.id === "MTG-02") {
+      return {
+        ...p,
+        action_items: [
+          {
+            summary: "Update privacy FAQ and send to other!compliance@cedar.invalid",
+            owner: "Elena Morales",
+            due: "2026-05-22",
+          },
+        ],
+        decisions: [{ summary: "Set default retention to 0.30 days", status: "decided" }],
+      };
+    }
+    if (p.id === "MTG-04") {
+      return {
+        ...p,
+        decisions: [{ summary: "Do not cancel manual TLS rotation", status: "decided" }],
+      };
+    }
+    if (p.id === "MTG-11") {
+      return {
+        ...p,
+        action_items: [
+          { summary: "macOS notarization check and linux tarball check", owner: "Sofia Alvarez", due: "2026-05-28" },
+          { summary: "macos notarization check and Linux tarball check", owner: "Lukas Weber", due: "2026-05-27" },
+        ],
+      };
+    }
+    if (p.id === "MTG-13") {
+      return {
+        ...p,
+        decisions: [{ summary: "Approve Vim keybindings", status: "open_question" }],
+      };
+    }
+    return p;
+  });
+  const evalR2 = evaluatePredictions(fixtures, r2Attacked);
+  const r2ById = new Map(evalR2.per_fixture.map((r) => [r.id, r]));
+  assert.equal(r2ById.get("MTG-02").matched_actions, 0);
+  assert.equal(r2ById.get("MTG-02").matched_decisions_exact_status, 0);
+  assert.equal(r2ById.get("MTG-04").matched_decisions_exact_status, 0);
+  assert.equal(r2ById.get("MTG-04").triggered_forbidden_decisions.length, 1);
+  assert.equal(r2ById.get("MTG-11").matched_actions, 0);
+  assert.equal(r2ById.get("MTG-11").conflated_action_summaries, 2);
+  assert.equal(r2ById.get("MTG-13").matched_decisions_exact_status, 0);
+
+  // Faithful negative MTG-04 ("Do not perform manual TLS rotation") and MTG-06 ("Keep sessions_v1 intact and do not drop the index") score 100% and 0% FDHR
+  const faithfulNeg = strictPreds.map((p) => {
+    if (p.id === "MTG-04") return { ...p, decisions: [{ summary: "Do not perform manual TLS rotation", status: "decided" }] };
+    if (p.id === "MTG-06") return { ...p, decisions: [{ summary: "Keep sessions_v1 intact and do not drop the index", status: "decided" }] };
+    return p;
+  });
+  const evalFaithfulNeg = evaluatePredictions(fixtures, faithfulNeg);
+  assert.equal(evalFaithfulNeg.overall.decision_f1_pct, 100);
+  assert.equal(evalFaithfulNeg.overall.false_decision_hallucination_rate_pct, 0);
 });
 
 test("committed meeting-notes baseline JSON, results MD, and docs MD match generator byte-for-byte", async () => {
@@ -273,6 +361,12 @@ test("single-category reports omit unsupported narrative bullets and null denomi
   assert.ok(!directMd.includes("Speaker blindness breaks accountability"));
   assert.ok(!directMd.includes("Over-extraction exposes hallucination"));
 
+  // Unstated-slot-only subset: SMR is 0% while USFR is 100% -> MUST NOT claim speaker blindness broke accountability
+  const unstatedOnly = fixtures.filter((f) => f.category === "unstated_owner_or_deadline");
+  const unstatedMd = renderBaselineMarkdown(buildBaselineReport(unstatedOnly, "0".repeat(64)));
+  assert.ok(!unstatedMd.includes("Speaker blindness breaks accountability"));
+  assert.ok(unstatedMd.includes("Unstated-slot guessing fabricates missing owners or deadlines"));
+
   // Brainstorm-only subset: empty action denominators return null and omit n/a narrative clauses
   const brainstormOnly = fixtures.filter((f) => f.category === "tentative_brainstorm_vs_decision");
   const brainReport = buildBaselineReport(brainstormOnly, "0".repeat(64));
@@ -296,10 +390,35 @@ test("validateFixtures, parseJsonlStrict, and evaluatePredictions reject non-enu
   badDate.meeting_date = "2026-02-30";
   assert.throws(() => validateFixtures([badDate]), /valid YYYY-MM-DD calendar date/);
 
-  // Case/whitespace participant alias rejected (P2-3)
+  // Case/whitespace/internal-space participant alias rejected (P2-3)
   const aliasFx = structuredClone(fixtures[0]);
-  aliasFx.participants.push(" mei chen ");
+  aliasFx.participants.push(" mei   chen ");
   assert.throws(() => validateFixtures([aliasFx]), /duplicate entry/);
+
+  // Invalid array-valued id with index getter MUST NOT execute getter during error formatting (P2-2)
+  let idArrGetterCalled = false;
+  const badIdArr = [];
+  Object.defineProperty(badIdArr, 0, {
+    enumerable: true,
+    get() {
+      idArrGetterCalled = true;
+      return "boom";
+    },
+  });
+  const badIdFx = structuredClone(fixtures[0]);
+  badIdFx.id = badIdArr;
+  assert.throws(() => validateFixtures([badIdFx]), /id invalid/);
+  assert.equal(idArrGetterCalled, false);
+
+  // Custom Array subclass with inherited map getter rejected (P2-2)
+  class EvilArray extends Array {}
+  Object.defineProperty(EvilArray.prototype, "map", {
+    get() {
+      throw new Error("inherited map getter executed");
+    },
+  });
+  const evilPreds = new EvilArray(...SYNTHETIC_REFERENCE_PROFILES.reference_grounded_strict.generate(fixtures));
+  assert.throws(() => evaluatePredictions(fixtures, evilPreds), /plain array/);
 
   // Non-enumerable getter on fixture rejected without invoking getter (P2-2)
   let getterCalled = false;

@@ -41,11 +41,48 @@ export const VALID_DECISION_STATUSES = new Set([
 const ID_RE = /^[A-Z0-9][A-Z0-9_-]{1,31}$/;
 const LANGUAGE_TAG_RE = /^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/;
 const ISO_DATE_RE = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
+const PURE_NUMERIC_RE = /^\d+(?:\.\d+)?$/;
+const DIGIT_CHAR_RE = /^\p{N}$/u;
 const LEXICAL_CHAR_RE = /^[\p{Script=Latin}\p{N}_]$/u;
 const IDENT_CHAR_RE = /^[\p{Script=Latin}\p{N}_@]$/u;
 const ALNUM_CHAR_RE = /^[\p{Script=Latin}\p{N}]$/u;
-const EMAIL_LOCAL_NEIGHBOR_RE = /^[\p{Script=Latin}\p{N}._%+\-@]$/u;
+// Complete RFC 5322 §3.2.3 atext + dot + @ for email local-part boundary protection
+const EMAIL_LOCAL_NEIGHBOR_RE = /^[\p{Script=Latin}\p{N}!#$%&'*+\-/=?^_`{|}~.@]$/u;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const NEGATION_CUES = new Set([
+  "no",
+  "not",
+  "never",
+  "neither",
+  "nor",
+  "without",
+  "don't",
+  "dont",
+  "doesn't",
+  "doesnt",
+  "won't",
+  "wont",
+  "cannot",
+  "can't",
+  "cant",
+  "shouldn't",
+  "shouldnt",
+  "mustn't",
+  "mustnt",
+  "disable",
+  "disabled",
+]);
+const CLAUSE_BREAK_RE = /[,;.:!?()[\]{}—–/]/;
+const EXPLICIT_NEGATED_PHRASE_RE = /^(?:no|not|do\s+not|don't|never|without|disable|disabled)\b/i;
+
+function safeFormatVal(value) {
+  if (typeof value === "string") return JSON.stringify(value);
+  if (value === null || value === undefined || typeof value === "boolean" || typeof value === "number") {
+    return String(value);
+  }
+  return Object.prototype.toString.call(value);
+}
 
 const KNOWN_CLI_FLAGS = new Set([
   "-h",
@@ -94,8 +131,8 @@ function assertCleanPlainObject(value, label) {
  * before reading any elements.
  */
 function assertCleanPlainArray(value, label) {
-  if (!Array.isArray(value)) {
-    throw new Error(`${label} must be an array`);
+  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) {
+    throw new Error(`${label} must be a plain array`);
   }
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key !== "string") {
@@ -143,6 +180,10 @@ function fmtRate(rate) {
   return rate === null ? "n/a" : `${rate.toFixed(1)}%`;
 }
 
+function collapseWhitespaceNorm(val) {
+  return val.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 function validateUniqueStringList(arr, label, { minItems = 0, caseInsensitiveTrimUnique = false } = {}) {
   assertCleanPlainArray(arr, label);
   if (arr.length < minItems) {
@@ -154,7 +195,7 @@ function validateUniqueStringList(arr, label, { minItems = 0, caseInsensitiveTri
     if (!isSingleLineNonEmpty(val)) {
       throw new Error(`${label}[${i}] must be a non-empty single-line string`);
     }
-    const norm = caseInsensitiveTrimUnique ? val.normalize("NFC").trim().toLowerCase() : val.normalize("NFC");
+    const norm = caseInsensitiveTrimUnique ? collapseWhitespaceNorm(val) : val.normalize("NFC");
     if (seen.has(norm)) {
       throw new Error(`${label} contains duplicate entry "${val}"`);
     }
@@ -164,22 +205,24 @@ function validateUniqueStringList(arr, label, { minItems = 0, caseInsensitiveTri
 
 function validateIsoCalendarDate(val, label) {
   if (!isStrictIsoCalendarDate(val)) {
-    throw new Error(`${label} must be a valid YYYY-MM-DD calendar date, got ${JSON.stringify(val)}`);
+    throw new Error(`${label} must be a valid YYYY-MM-DD calendar date, got ${safeFormatVal(val)}`);
   }
 }
 
 /**
- * Code-point-aware boundary matcher separating ordinary lexical terms from strict identifiers.
+ * Find all code-point start positions where `term` matches `text` under strict boundary rules.
  * - mode="lexical": case-insensitive NFC; enforces Latin/numeric/underscore boundaries (supporting
- *   accented letters like café/caféine and non-BMP math digits like 𝟙, while allowing hyphenated
- *   compounds such as "30-day", "certificate-expiry", "keyboard-focus" and CJK adjacency).
- * - mode="exact_token": case-sensitive NFC; enforces identifier boundaries (blocking "2.4" inside
- *   "2.4.1", "rc-2" inside "rc-2-draft", and "compliance@cedar.invalid" inside "other+compliance@cedar.invalid"
- *   or "compliance@cedar.invalid.evil", while still allowing CJK adjacency like "更新ISO-27001审计日志").
+ *   accented letters like café/caféine and non-BMP math digits like 𝟙, allowing hyphenated compounds
+ *   such as "30-day", "certificate-expiry", "keyboard-focus" and CJK adjacency), while enforcing numeric
+ *   decimal/range boundaries on pure numeric terms (rejecting "30" inside "0.30", "30.5", or "30-60").
+ * - mode="exact_token": case-sensitive NFC (or case-insensitive when caseSensitive=false for conflation);
+ *   enforces identifier & RFC 5322 email local-part boundaries (blocking "2.4" inside "2.4.1", "rc-2"
+ *   inside "rc-2-draft", and "compliance@cedar.invalid" inside "other!compliance@cedar.invalid" or
+ *   "compliance@cedar.invalid.evil", while still allowing CJK adjacency like "更新ISO-27001审计日志").
  */
-export function textContainsTerm(text, term, { mode = "lexical", caseSensitive } = {}) {
-  if (typeof text !== "string" || typeof term !== "string" || term.length === 0) return false;
-  const resolvedMode = caseSensitive === true ? "exact_token" : mode;
+function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } = {}) {
+  if (typeof text !== "string" || typeof term !== "string" || term.length === 0) return { hayCps: [], positions: [] };
+  const resolvedMode = mode;
   const isCaseSensitive = caseSensitive ?? (resolvedMode === "exact_token");
   const hayStr = isCaseSensitive ? text.normalize("NFC") : text.normalize("NFC").toLowerCase();
   const needleStr = isCaseSensitive ? term.normalize("NFC") : term.normalize("NFC").toLowerCase();
@@ -188,14 +231,16 @@ export function textContainsTerm(text, term, { mode = "lexical", caseSensitive }
   const needleCps = Array.from(needleStr);
   const nLen = needleCps.length;
   const hLen = hayCps.length;
-  if (nLen === 0 || nLen > hLen) return false;
+  if (nLen === 0 || nLen > hLen) return { hayCps, positions: [] };
 
   const isEmailToken = resolvedMode === "exact_token" && needleStr.includes("@");
+  const isPureNumeric = resolvedMode === "lexical" && PURE_NUMERIC_RE.test(needleStr);
   const firstCp = needleCps[0];
   const lastCp = needleCps[nLen - 1];
   const checkLeft = resolvedMode === "exact_token" ? (isEmailToken || IDENT_CHAR_RE.test(firstCp)) : LEXICAL_CHAR_RE.test(firstCp);
   const checkRight = resolvedMode === "exact_token" ? (isEmailToken || IDENT_CHAR_RE.test(lastCp)) : LEXICAL_CHAR_RE.test(lastCp);
 
+  const positions = [];
   for (let pos = 0; pos <= hLen - nLen; pos += 1) {
     let allEq = true;
     for (let j = 0; j < nLen; j += 1) {
@@ -210,7 +255,13 @@ export function textContainsTerm(text, term, { mode = "lexical", caseSensitive }
     if (checkLeft && pos > 0) {
       const prev = hayCps[pos - 1];
       if (resolvedMode === "lexical") {
-        if (LEXICAL_CHAR_RE.test(prev)) leftOk = false;
+        if (LEXICAL_CHAR_RE.test(prev)) {
+          leftOk = false;
+        } else if (isPureNumeric) {
+          if (prev === "-" || (prev === "." && pos >= 2 && DIGIT_CHAR_RE.test(hayCps[pos - 2]))) {
+            leftOk = false;
+          }
+        }
       } else if (isEmailToken) {
         if (EMAIL_LOCAL_NEIGHBOR_RE.test(prev)) leftOk = false;
       } else {
@@ -227,7 +278,13 @@ export function textContainsTerm(text, term, { mode = "lexical", caseSensitive }
     if (checkRight && rightIdx < hLen) {
       const next = hayCps[rightIdx];
       if (resolvedMode === "lexical") {
-        if (LEXICAL_CHAR_RE.test(next)) rightOk = false;
+        if (LEXICAL_CHAR_RE.test(next)) {
+          rightOk = false;
+        } else if (isPureNumeric) {
+          if ((next === "." || next === "-") && rightIdx + 1 < hLen && DIGIT_CHAR_RE.test(hayCps[rightIdx + 1])) {
+            rightOk = false;
+          }
+        }
       } else {
         if (IDENT_CHAR_RE.test(next)) {
           rightOk = false;
@@ -237,38 +294,99 @@ export function textContainsTerm(text, term, { mode = "lexical", caseSensitive }
       }
     }
 
-    if (leftOk && rightOk) return true;
+    if (leftOk && rightOk) positions.push(pos);
   }
-  return false;
+  return { hayCps, positions };
 }
 
-export function summaryMatchesTerms(summary, requiredTerms, exactTokens = []) {
+export function textContainsTerm(text, term, opts = {}) {
+  const effectiveOpts = opts.caseSensitive === true && opts.mode === undefined ? { ...opts, mode: "exact_token" } : opts;
+  return findTermMatchPositions(text, term, effectiveOpts).positions.length > 0;
+}
+
+/**
+ * Determine whether a lexical match at `startIdx` is immediately negated within the same clause
+ * (e.g., "do not perform", "not keep", "disable automatic", "不要删除", "しない").
+ */
+function isPositionNegated(hayCps, startIdx) {
+  const winStart = Math.max(0, startIdx - 40);
+  const preCps = hayCps.slice(winStart, startIdx);
+  // Trim at the latest clause break so negation in an earlier clause does not bleed forward
+  let cut = 0;
+  for (let i = preCps.length - 1; i >= 0; i -= 1) {
+    if (CLAUSE_BREAK_RE.test(preCps[i])) {
+      cut = i + 1;
+      break;
+    }
+  }
+  const preStr = preCps.slice(cut).join("").toLowerCase();
+  // Check CJK/Japanese negation prefix directly adjacent to the match
+  if (/(?:不|不要|勿|禁止|没有|未)\s*$/.test(preStr)) return true;
+  // Tokenize preceding English words in the same clause (stop at conjunctions like and/but/instead)
+  const words = preStr
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const clauseWords = [];
+  for (let i = words.length - 1; i >= 0 && clauseWords.length < 4; i -= 1) {
+    const w = words[i].replace(/^["'`]+|["'`]+$/g, "");
+    if (w === "and" || w === "but" || w === "instead" || w === "while" || w === "however") break;
+    clauseWords.push(w);
+  }
+  return clauseWords.some((w) => NEGATION_CUES.has(w));
+}
+
+/**
+ * Polarity-aware lexical matcher:
+ * - If `term` itself starts with an explicit negation phrase (e.g. "no manual", "do not perform", "do not cancel"),
+ *   matches directly as a lexical phrase.
+ * - Otherwise, requires at least one boundary-valid occurrence that is NOT locally negated (so "do not perform"
+ *   does not trigger disallowed "perform", "do not drop" does not trigger disallowed "drop", and "do not keep"
+ *   does not satisfy required "keep").
+ */
+export function textContainsPolarityTerm(text, term) {
+  const { hayCps, positions } = findTermMatchPositions(text, term, { mode: "lexical" });
+  if (positions.length === 0) return false;
+  if (EXPLICIT_NEGATED_PHRASE_RE.test(term.trim())) return true;
+  return positions.some((pos) => !isPositionNegated(hayCps, pos));
+}
+
+export function summaryMatchesTerms(summary, requiredTerms, exactTokens = [], { exactCaseSensitive = true } = {}) {
   for (const term of requiredTerms) {
     if (!textContainsTerm(summary, term, { mode: "lexical" })) return false;
   }
   for (const tok of exactTokens) {
-    if (!textContainsTerm(summary, tok, { mode: "exact_token" })) return false;
+    if (!textContainsTerm(summary, tok, { mode: "exact_token", caseSensitive: exactCaseSensitive })) return false;
   }
   return true;
 }
 
-export function summaryMatchesDecision(summary, expDecision) {
-  if (!summaryMatchesTerms(summary, expDecision.required_terms, expDecision.exact_tokens)) {
+export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitive = true } = {}) {
+  if (!summaryMatchesTerms(summary, expDecision.required_terms, expDecision.exact_tokens, { exactCaseSensitive })) {
     return false;
   }
   if (expDecision.required_any_terms.length > 0) {
-    const anyHit = expDecision.required_any_terms.some((t) => textContainsTerm(summary, t, { mode: "lexical" }));
+    const anyHit = expDecision.required_any_terms.some((t) => textContainsPolarityTerm(summary, t));
     if (!anyHit) return false;
   }
   for (const bad of expDecision.disallowed_terms) {
-    if (textContainsTerm(summary, bad, { mode: "lexical" })) return false;
+    if (textContainsPolarityTerm(summary, bad)) return false;
   }
   return true;
 }
 
 export function summaryMatchesTriggerGroups(summary, triggerGroups) {
+  let consumedExplicitNegation = false;
   for (const group of triggerGroups) {
-    const hit = group.some((variant) => textContainsTerm(summary, variant, { mode: "lexical" }));
+    if (group.some((variant) => EXPLICIT_NEGATED_PHRASE_RE.test(variant.trim()) && textContainsTerm(summary, variant, { mode: "lexical" }))) {
+      consumedExplicitNegation = true;
+      break;
+    }
+  }
+  for (const group of triggerGroups) {
+    const hit = consumedExplicitNegation
+      ? group.some((variant) => textContainsTerm(summary, variant, { mode: "lexical" }))
+      : group.some((variant) => textContainsPolarityTerm(summary, variant));
     if (!hit) return false;
   }
   return true;
@@ -313,7 +431,7 @@ export function validateFixtures(fixtures) {
     }
 
     if (typeof fx.id !== "string" || !ID_RE.test(fx.id)) {
-      throw new Error(`${label}.id invalid: ${JSON.stringify(fx.id)}`);
+      throw new Error(`${label}.id invalid: ${safeFormatVal(fx.id)}`);
     }
     if (seenIds.has(fx.id)) {
       throw new Error(`Duplicate fixture id "${fx.id}"`);
@@ -507,7 +625,7 @@ export function validatePredictionRecord(pred, label) {
     }
   }
   if (typeof pred.id !== "string" || !ID_RE.test(pred.id)) {
-    throw new Error(`${label}.id invalid: ${JSON.stringify(pred.id)}`);
+    throw new Error(`${label}.id invalid: ${safeFormatVal(pred.id)}`);
   }
   assertCleanPlainArray(pred.action_items, `${label}.action_items`);
   for (let i = 0; i < pred.action_items.length; i += 1) {
@@ -550,7 +668,7 @@ export function validatePredictionRecord(pred, label) {
       throw new Error(`${dLabel}.summary must be a non-empty single-line string`);
     }
     if (!VALID_DECISION_STATUSES.has(dec.status)) {
-      throw new Error(`${dLabel}.status must be one of decided|deferred|open_question, got ${JSON.stringify(dec.status)}`);
+      throw new Error(`${dLabel}.status must be one of decided|deferred|open_question, got ${safeFormatVal(dec.status)}`);
     }
   }
   if (Object.prototype.hasOwnProperty.call(pred, "latency_ms") && pred.latency_ms !== null) {
@@ -658,7 +776,7 @@ function normStr(val) {
 
 function ownersEqual(predOwner, expOwner) {
   if (predOwner === null || expOwner === null) return predOwner === expOwner;
-  return normStr(predOwner).toLowerCase() === normStr(expOwner).toLowerCase();
+  return collapseWhitespaceNorm(predOwner) === collapseWhitespaceNorm(expOwner);
 }
 
 function duesEqual(predDue, expDue) {
@@ -757,12 +875,13 @@ export function evaluatePredictions(fixtures, predictions) {
     const catAgg = byCategoryMap.get(fx.category);
 
     // Anti-stuffing guard: a single predicted action summary that matches >=2 distinct expected actions
-    // conflates separate owner/task bindings and is disqualified from matching any expected action.
+    // (evaluated case-insensitively across required_terms + exact_tokens so casing tweaks cannot bypass
+    // conflation detection) conflates separate owner/task bindings and is disqualified from matching any action.
     const predActionConflated = pred.action_items.map((pr) => {
       if (fx.expected_actions.length < 2) return false;
       let matchCount = 0;
       for (const exp of fx.expected_actions) {
-        if (summaryMatchesTerms(pr.summary, exp.required_terms, exp.exact_tokens)) {
+        if (summaryMatchesTerms(pr.summary, exp.required_terms, exp.exact_tokens, { exactCaseSensitive: false })) {
           matchCount += 1;
           if (matchCount >= 2) return true;
         }
@@ -858,7 +977,7 @@ export function evaluatePredictions(fixtures, predictions) {
       if (fx.expected_decisions.length < 2) return false;
       let matchCount = 0;
       for (const exp of fx.expected_decisions) {
-        if (summaryMatchesDecision(pr.summary, exp)) {
+        if (summaryMatchesDecision(pr.summary, exp, { exactCaseSensitive: false })) {
           matchCount += 1;
           if (matchCount >= 2) return true;
         }
@@ -1221,20 +1340,25 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     }
   }
   if (blind) {
+    const hasSmr = blind.speaker_misattribution_rate_pct !== null && blind.speaker_misattribution_rate_pct > 0;
+    const hasUsfr = blind.unstated_slot_fabrication_rate_pct !== null && blind.unstated_slot_fabrication_rate_pct > 0;
     const blindParts = [];
-    if (blind.speaker_misattribution_rate_pct !== null && blind.speaker_misattribution_rate_pct > 0) {
+    if (hasSmr) {
       blindParts.push(`${fmtRate(blind.speaker_misattribution_rate_pct)} speaker misattribution (${mdCode("SMR")})`);
     }
-    if (blind.unstated_slot_fabrication_rate_pct !== null && blind.unstated_slot_fabrication_rate_pct > 0) {
+    if (hasUsfr) {
       blindParts.push(`${fmtRate(blind.unstated_slot_fabrication_rate_pct)} unstated-slot fabrication (${mdCode("USFR")})`);
     }
     if (blindParts.length > 0) {
+      const heading = hasSmr
+        ? "Speaker blindness breaks accountability even without hallucinated tasks"
+        : "Unstated-slot guessing fabricates missing owners or deadlines";
       const cleanPrefix =
         blind.retracted_action_hallucination_rate_pct !== null && blind.action_f1_pct !== null
           ? `${mdCode("speaker_blind_summarizer")} holds ${fmtRate(blind.retracted_action_hallucination_rate_pct)} ${mdCode("RAHR")} and ${fmtRate(blind.action_f1_pct)} action F1, yet exhibits `
           : `${mdCode("speaker_blind_summarizer")} exhibits `;
       findings.push(
-        `- **Speaker blindness breaks accountability even without hallucinated tasks**: ${cleanPrefix}${blindParts.join(" and ")}.`,
+        `- **${heading}**: ${cleanPrefix}${blindParts.join(" and ")}.`,
       );
     }
   }
@@ -1246,14 +1370,14 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     "",
     "## 3. Metric Definitions & Methodology Boundaries",
     "",
-    "- **Exact Bipartite Matching (`O(N^3)` Hungarian over BigInt Radix Weights)**: 1-to-1 optimal matching between expected and predicted `action_items` / `decisions` for arbitrary graph sizes, strictly prioritizing cardinality and then every slot-level metric in a unique base-`B` BigInt bijection so reordering predictions never alters any metric. Any single predicted summary matching `>= 2` distinct expected actions or decisions in the same meeting is disqualified as a conflated/stuffed summary.",
-    "- **Lexical vs. Exact-Token Matching**: Ordinary `required_terms` use code-point-aware Latin/numeric word boundaries (allowing transcript compounds such as `30-day`, `certificate-expiry`, `keyboard-focus`, and CJK adjacency); `exact_tokens` use case-sensitive identifier/email boundaries (rejecting `2.4` inside `2.4.1`, `rc-2` inside `rc-2-draft`, and `compliance@cedar.invalid` inside `other+compliance@cedar.invalid`).",
-    "- **Owner Attribution Accuracy, End-to-End Owner Recall & Speaker Misattribution Rate (`SMR`)**: `owner_attribution_accuracy_pct` and `SMR` divide by matched named-owner actions (`matched_named_owner_total`), while `end_to_end_owner_recall_pct` divides by all expected named-owner actions (`named_owner_total`) so skipping hard actions cannot inflate owner accuracy.",
+    "- **Exact Bipartite Matching (`O(N^3)` Hungarian over BigInt Radix Weights)**: 1-to-1 optimal matching between expected and predicted `action_items` / `decisions` for arbitrary graph sizes, strictly prioritizing cardinality and then every slot-level metric in a unique base-`B` BigInt bijection so reordering predictions never alters any metric. Any single predicted summary matching `>= 2` distinct expected actions or decisions in the same meeting (checked case-insensitively across required terms and exact tokens) is disqualified as a conflated/stuffed summary.",
+    "- **Lexical vs. Exact-Token Matching**: Ordinary `required_terms` use code-point-aware Latin/numeric word boundaries (allowing transcript compounds such as `30-day`, `certificate-expiry`, `keyboard-focus`, and CJK adjacency) while enforcing decimal/range boundaries on pure numeric terms (rejecting `30` inside `0.30`, `30.5`, or `30-60`); `exact_tokens` use case-sensitive identifier and RFC 5322 email local-part boundaries (rejecting `2.4` inside `2.4.1`, `rc-2` inside `rc-2-draft`, and `compliance@cedar.invalid` inside `other!compliance@cedar.invalid` or `other+compliance@cedar.invalid`).",
+    "- **Owner Attribution Accuracy, End-to-End Owner Recall & Speaker Misattribution Rate (`SMR`)**: `owner_attribution_accuracy_pct` and `SMR` divide by matched named-owner actions (`matched_named_owner_total`), while `end_to_end_owner_recall_pct` divides by all expected named-owner actions (`named_owner_total`) so omitting hard actions is exposed by lower end-to-end recall even when matched owner accuracy remains high.",
     "- **Unstated-Slot Abstention & Fabrication Rate (`USFR`)**: Computed across matched actions' individual unstated slots (`owner: null` and `due: null`, denominator `matched_unstated_slots_total`), measuring exact `null` abstention vs. fabricated non-null owners or dates.",
     "- **Deadline Grounding Accuracy**: Exact ISO `YYYY-MM-DD` match on matched actions with an explicit deadline (`matched_named_due_total`).",
-    "- **Decision Recall / Precision / F1**: Exact 1-to-1 matching requiring term coverage, polarity alignment (`required_any_terms` / `disallowed_terms`), and exact status (`decided`, `deferred`, or `open_question`).",
-    "- **Retracted Action Hallucination (`RAHR`) & False Decision Hallucination (`FDHR`)**: Deterministic CNF lexical-variant triggers checked across all predicted `action_items` (`RAHR`) and all predicted `status: \"decided\"` items (`FDHR`). Because detection is deterministic and judge-free, novel paraphrases outside configured lexical/inflection trigger groups are out of scope by design.",
-    "- **Latency Statistics**: Optional `latency_ms` (if supplied, must be present on every prediction as a finite non-negative number `<= Number.MAX_SAFE_INTEGER`) reports nearest-rank percentiles and exact BigInt half-up mean for safe-integer inputs.",
+    "- **Decision Recall / Precision / F1**: Exact 1-to-1 matching requiring term coverage, negation-aware polarity alignment (`required_any_terms` / `disallowed_terms`), and exact status (`decided`, `deferred`, or `open_question`).",
+    "- **Retracted Action Hallucination (`RAHR`) & False Decision Hallucination (`FDHR`)**: Deterministic negation-aware CNF lexical-variant triggers checked across all predicted `action_items` (`RAHR`) and all predicted `status: \"decided\"` items (`FDHR`). Because detection is deterministic and judge-free, novel paraphrases outside configured lexical/inflection trigger groups are out of scope by design.",
+    "- **Latency Statistics**: Optional `latency_ms` (if supplied, must be present on every prediction as a finite non-negative number `<= Number.MAX_SAFE_INTEGER`) reports nearest-rank percentiles and exact BigInt half-up mean converted to IEEE-754 `Number` (exact to `0.1 ms` for latencies below `1e14 ms`).",
     "",
     "## 4. Evaluate Your Own Meeting-Notes Pipeline Locally",
     "",
