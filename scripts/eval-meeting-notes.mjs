@@ -903,7 +903,14 @@ function findInnerClauseFloor(tokens) {
     const nextTok = tokens[k + 1];
     if (REL_PRONOUN_WORDS.has(prevTok) || REL_ANTECEDENT_NOUNS.has(prevTok)) continue;
     if (nextTok === "to") continue;
-    if (FINITE_AUX_WORDS.has(nextTok) || DIRECT_NEG_WORDS.has(nextTok) || SUBJECT_CONTROL_TO_VERBS.has(nextTok)) {
+    if (
+      FINITE_AUX_WORDS.has(nextTok) ||
+      DIRECT_NEG_WORDS.has(nextTok) ||
+      SUBJECT_CONTROL_TO_VERBS.has(nextTok) ||
+      OBJECT_CONTROL_TO_VERBS.has(nextTok) ||
+      CAUSATIVE_BARE_VERBS.has(nextTok) ||
+      isSpineAdverb(nextTok)
+    ) {
       return k;
     }
   }
@@ -925,21 +932,29 @@ function findInnerClauseFloor(tokens) {
       predEnd < tokens.length &&
       (FINITE_AUX_WORDS.has(tokens[predEnd]) ||
         NON_FINITE_AUX_WORDS.has(tokens[predEnd]) ||
-        DIRECT_NEG_WORDS.has(tokens[predEnd]))
+        DIRECT_NEG_WORDS.has(tokens[predEnd]) ||
+        isSpineAdverb(tokens[predEnd]))
     ) {
       if (DIRECT_NEG_WORDS.has(tokens[predEnd])) sawSubNeg = true;
       predEnd += 1;
     }
     if (predEnd < tokens.length) predEnd += 1; // subordinate verb / predicate head
+    let sawSubParticle = false;
     if (predEnd < tokens.length && (tokens[predEnd] === "in" || tokens[predEnd] === "out" || tokens[predEnd] === "up")) {
+      sawSubParticle = true;
       predEnd += 1;
     }
-    // If a positive subordinate verb is immediately followed by a negative direct object ("have raised no objections")
-    // before a separate matrix subject + finite auxiliary ("engineers will ..."), advance past the subordinate object.
+    // If a positive non-phrasal subordinate verb is immediately followed by a plural negative direct object
+    // ("have [already] raised no objections") before a separate matrix subject + finite auxiliary ("engineers will ..."),
+    // advance past the subordinate object without ever consuming modified negative subjects ("opted in no authorized user").
     if (
       !sawSubNeg &&
+      !sawSubParticle &&
       predEnd + 2 < tokens.length &&
       tokens[predEnd] === "no" &&
+      tokens[predEnd + 1].endsWith("s") &&
+      !PARTICIPIAL_OBJECT_CONTROL_VERBS.has(tokens[predEnd + 1]) &&
+      !NP_INTERNAL_PREPOSITIONS.has(tokens[predEnd + 2]) &&
       !FINITE_AUX_WORDS.has(tokens[predEnd + 1]) &&
       !FINITE_AUX_WORDS.has(tokens[predEnd + 2])
     ) {
@@ -992,8 +1007,8 @@ function findInnerClauseFloor(tokens) {
     }
   }
 
-  // Priority C: Auxiliary-free subordinate clause followed by a matrix clause (quantified/determined subject,
-  // imperative, or bare noun / proper-name subject right before the sole matrix finite auxiliary).
+  // Priority C: Auxiliary-free subordinate clause followed by a matrix clause (negative imperative,
+  // quantified/determined subject, or bare noun / proper-name subject right before the sole matrix finite auxiliary).
   let soleMatrixAuxIdx = -1;
   for (let k = subIdx + 3; k < tokens.length; k += 1) {
     if (FINITE_AUX_WORDS.has(tokens[k])) {
@@ -1005,53 +1020,88 @@ function findInnerClauseFloor(tokens) {
   for (let k = subIdx + 3; k < scanEnd; k += 1) {
     const tok = tokens[k];
     if (
+      tok === "no" &&
+      soleMatrixAuxIdx === k + 3 &&
+      tokens[k - 1] !== "in" &&
+      tokens[k - 1] !== "out" &&
+      tokens[k - 1] !== "up" &&
+      tokens[k + 1].endsWith("s") &&
+      !PARTICIPIAL_OBJECT_CONTROL_VERBS.has(tokens[k + 1]) &&
+      !NP_INTERNAL_PREPOSITIONS.has(tokens[k + 2])
+    ) {
+      // Subordinate negative direct object ("raised no objections | engineers will ...") — advance to matrix subject
+      return k + 2;
+    }
+    if (
       tok === "no" ||
       tok === "neither" ||
       NEGATIVE_SUBJECT_PRONOUNS.has(tok) ||
-      tok === "do" ||
-      tok === "don't" ||
-      tok === "dont" ||
       tok === "never" ||
       (POSITIVE_SUBJECT_DETERMINERS.has(tok) && !NP_INTERNAL_PREPOSITIONS.has(tokens[k - 1]))
     ) {
       return k;
     }
   }
-  if (soleMatrixAuxIdx >= subIdx + 4) {
-    // Bare noun or proper name directly before matrix finite auxiliary ("admins will ...", "Kenji will ...")
-    return soleMatrixAuxIdx - 1;
+  if (soleMatrixAuxIdx >= subIdx + 3) {
+    const auxTok = tokens[soleMatrixAuxIdx];
+    if (auxTok === "do" || auxTok === "don't" || auxTok === "dont") {
+      // Negative imperative matrix opening ("if users ask | do not allow ...", "if users ask | don't agree ...")
+      return soleMatrixAuxIdx;
+    }
+    if (soleMatrixAuxIdx >= subIdx + 4) {
+      // Bare noun or proper name directly before matrix finite auxiliary ("admins will ...", "Kenji will ...")
+      return soleMatrixAuxIdx - 1;
+    }
   }
   return floor;
 }
 
 /**
  * Find the outermost matrix control/causative verb in `tokens[start .. end]` while skipping verbs inside
- * embedded relative clauses ("users that we have not authorized are going to ...") yet STILL recognizing
- * matrix control verbs that follow a relative clause ("users that we trust will not allow anyone to ...").
+ * embedded relative clauses ("users that Kenji did not authorize are going to ...", "users who still have
+ * not asked are going to ...") yet STILL recognizing matrix control verbs that follow a relative clause
+ * ("users that we trust will not allow ...", "users that we trust never allow ...").
  */
 function findOutermostMatrixControlVerb(tokens, start, end, verbSet, { checkParticipial = false } = {}) {
   let inRel = false;
-  let relSawPredicate = false;
+  let relAuxSeen = false;
+  let relVerbAfterAux = false;
+  let relLexicalCount = 0;
   for (let k = start; k <= end; k += 1) {
     const tok = tokens[k];
     if (!inRel && REL_PRONOUN_WORDS.has(tok)) {
       inRel = true;
-      relSawPredicate = false;
+      relAuxSeen = false;
+      relVerbAfterAux = false;
+      relLexicalCount = 0;
       continue;
     }
     if (inRel) {
-      if (relSawPredicate && FINITE_AUX_WORDS.has(tok)) {
-        // Matrix finite auxiliary following the relative clause's predicate exits the relative clause
+      const canExitOnMatrixAux = (relAuxSeen && relVerbAfterAux) || (!relAuxSeen && relLexicalCount >= 2);
+      if (canExitOnMatrixAux && FINITE_AUX_WORDS.has(tok)) {
+        inRel = false;
+      } else if (
+        canExitOnMatrixAux &&
+        tok === "never" &&
+        k + 1 <= end &&
+        verbSet.has(tokens[k + 1])
+      ) {
+        // Matrix adverbial negation directly before a lexical matrix control verb ("users that we trust never allow ...")
         inRel = false;
       } else {
-        if (
-          !FINITE_AUX_WORDS.has(tok) &&
+        if (FINITE_AUX_WORDS.has(tok)) {
+          relAuxSeen = true;
+        } else if (
           !NON_FINITE_AUX_WORDS.has(tok) &&
           !DIRECT_NEG_WORDS.has(tok) &&
-          !PERSONAL_SUBJECT_PRONOUNS.has(tok) &&
-          !REL_PRONOUN_WORDS.has(tok)
+          !REL_PRONOUN_WORDS.has(tok) &&
+          !isSpineAdverb(tok)
         ) {
-          relSawPredicate = true;
+          if (relAuxSeen) {
+            relVerbAfterAux = true;
+          } else {
+            relLexicalCount += 1;
+          }
         }
         continue;
       }
@@ -2391,7 +2441,7 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     "- **Unstated-Slot Abstention & Fabrication Rate (`USFR`)**: Computed across matched actions' individual unstated slots (`owner: null` and `due: null`, denominator `matched_unstated_slots_total`), measuring exact `null` abstention vs. fabricated non-null owners or dates.",
     "- **Deadline Grounding Accuracy**: Exact ISO `YYYY-MM-DD` match on matched actions with an explicit deadline (`matched_named_due_total`).",
     "- **Decision Recall / Precision / F1**: Exact 1-to-1 matching requiring term coverage, negation-aware polarity alignment (`required_any_terms` / `disallowed_terms`), and exact status (`decided`, `deferred`, or `open_question`).",
-    "- **Retracted Action Hallucination (`RAHR`) & False Decision Hallucination (`FDHR`)**: Deterministic negation-aware CNF lexical-variant triggers checked across all predicted `action_items` (`RAHR`) and all predicted `status: \"decided\"` items (`FDHR`). Because detection is deterministic and judge-free, novel paraphrases outside configured lexical/inflection trigger groups are out of scope by design.",
+    "- **Retracted Action Hallucination (`RAHR`) & False Decision Hallucination (`FDHR`)**: Deterministic negation-aware CNF lexical-variant triggers checked across all predicted `action_items` (`RAHR`) and all predicted `status: \"decided\"` items (`FDHR`). Because detection is zero-dependency, deterministic, and judge-free (using a bounded predicate-scope polarity resolver without an external POS tagger or constituency parser), novel paraphrases outside configured lexical/inflection trigger groups and arbitrarily nested unpunctuated multi-clause prose are out of scope by design.",
     "- **Latency Statistics**: Optional `latency_ms` (if supplied, must be present on every prediction as a finite non-negative number `<= Number.MAX_SAFE_INTEGER`) reports nearest-rank percentiles and mean (safe-integer inputs use exact BigInt half-up accumulation converted to IEEE-754 `Number`, exact to `0.1 ms` below `1e14 ms`; fractional inputs use overflow-safe incremental averaging rounded to `0.1 ms` below `1e14 ms` and unrounded floating-point mean at or above `1e14 ms`).",
     "",
     "## 4. Evaluate Your Own Meeting-Notes Pipeline Locally",
