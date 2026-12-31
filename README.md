@@ -49,7 +49,7 @@ The public landscape is strongest in conversational customer service, spoken too
 
 That gap is a useful research direction, not a claim that any existing benchmark is deficient. Each project was designed for a different evaluation question.
 
-![Voice Agent Benchmark Coverage Matrix (17 Source-Audited Benchmarks)](docs/voice-benchmark-coverage-matrix.svg)
+![Voice Agent Benchmark Coverage Matrix](docs/voice-benchmark-coverage-matrix.svg)
 
 See the reproducible quantitative breakdown in [`results/LANDSCAPE-COVERAGE-REPORT.md`](results/LANDSCAPE-COVERAGE-REPORT.md) ([JSON](results/landscape-coverage-report.json)), generated directly from `data/benchmarks.jsonl` via `npm run analyze`.
 
@@ -109,7 +109,7 @@ Versioned releases are permanently archived on [Zenodo](https://doi.org/10.5281/
 
 ## Practical guides
 
-- [Coverage Gap & Open-Access Audit](results/LANDSCAPE-COVERAGE-REPORT.md) quantifies per-dimension coverage, multi-dimensional evaluation white spaces (`0/17` spoken meeting + tool/goal/computer action), and source/license openness directly from `data/benchmarks.jsonl`.
+- [Coverage Gap & Open-Access Audit](results/LANDSCAPE-COVERAGE-REPORT.md) quantifies per-dimension coverage, multi-dimensional evaluation white spaces, and documented source/license openness directly from `data/benchmarks.jsonl`.
 - [Choosing a Voice Agent Benchmark](docs/CHOOSING_A_VOICE_AGENT_BENCHMARK.md) separates evaluation plans for action-taking voice agents, desktop voice typing, and meeting transcription.
 - [Source Audit](docs/SOURCE_AUDIT.md) records the first-party capability and license evidence behind each row.
 

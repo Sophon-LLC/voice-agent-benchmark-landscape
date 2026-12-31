@@ -373,7 +373,7 @@
     "public_data_partial_count": 1
   },
   "license_overview": {
-    "note": "String-pattern classification of documented license metadata only; always inspect upstream LICENSE files before reuse.",
+    "note": "Conservative exact-allowlist classification of documented license metadata only; unrecognized compound expressions are treated as non-permissive. Always inspect upstream LICENSE files before reuse.",
     "code_license": {
       "permissive_osi_count": 11,
       "permissive_osi_ids": [

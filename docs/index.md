@@ -47,7 +47,7 @@ The public landscape is strongest in conversational customer service, spoken too
 
 That gap is a useful research direction, not a claim that any existing benchmark is deficient. Each project was designed for a different evaluation question.
 
-![Voice Agent Benchmark Coverage Matrix (17 Source-Audited Benchmarks)](voice-benchmark-coverage-matrix.svg)
+![Voice Agent Benchmark Coverage Matrix](voice-benchmark-coverage-matrix.svg)
 
 See the reproducible quantitative breakdown in [Coverage Gap & Open-Access Audit](LANDSCAPE_COVERAGE_REPORT.md) ([JSON](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/landscape-coverage-report.json)), generated directly from `data/benchmarks.jsonl` via `npm run analyze`.
 

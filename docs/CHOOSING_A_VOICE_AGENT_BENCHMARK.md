@@ -124,4 +124,4 @@ Record at least:
 - failed, timed-out, and refused runs rather than silently dropping them;
 - license and access constraints for every dataset.
 
-The structured comparison behind this guide is in [`data/benchmarks.jsonl`](../data/benchmarks.jsonl), with field-level interpretation documented in the project [README](../README.md).
+The structured comparison behind this guide is in [`data/benchmarks.jsonl`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/benchmarks.jsonl), with field-level interpretation documented in the [Landscape Overview](index.md).

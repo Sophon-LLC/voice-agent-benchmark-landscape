@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { dataPath, loadRows, loadSchema, schemaFields } from "./data.mjs";
+import { dataPath, loadSchema, schemaFields } from "./data.mjs";
 import { validateRows } from "./validate.mjs";
 
 const rootUrl = new URL("../", import.meta.url);
@@ -28,48 +28,46 @@ const DIMENSION_LABELS = {
   public_data: "Public data",
 };
 
-const PERMISSIVE_CODE_PATTERNS = [
-  /^MIT$/i,
-  /^Apache-2\.0$/i,
-  /^BSD-3-Clause(?:\b|$)/i,
-  /^BSD-2-Clause(?:\b|$)/i,
-  /^ISC$/i,
-];
+// Conservative exact-match allowlists for permissive OSI code and open data licenses,
+// including the two source-audited compound descriptions currently in data/benchmarks.jsonl.
+// Any unrecognized or compound expression is routed to a non-permissive bucket by default.
+const EXACT_PERMISSIVE_CODE_LICENSES = new Set([
+  "mit",
+  "apache-2.0",
+  "bsd-3-clause",
+  "bsd-2-clause",
+  "isc",
+  "bsd-3-clause main code; apache-2.0 notices for specified third-party files",
+]);
 
-const PERMISSIVE_DATA_PATTERNS = [
-  /^MIT$/i,
-  /^Apache-2\.0$/i,
-  /^CC-BY-4\.0$/i,
-  /^CC0-1\.0$/i,
-  /^MIT\b.*Apache-2\.0/i,
-];
+const EXACT_PERMISSIVE_DATA_LICENSES = new Set([
+  "mit",
+  "apache-2.0",
+  "cc-by-4.0",
+  "cc0-1.0",
+  "mit for ported eva and tau2 fixtures; apache-2.0 for original project material",
+]);
 
-const RESTRICTED_LICENSE_RE = /(?:Non-Commercial|\bNC\b|No Claude|Exclusion|Restrict|Community License)/i;
+const RESTRICTED_DATA_LICENSE_RE =
+  /(?:non-?commercial|\bnc\b|no claude|exclusion|research(?:\s+use)?\s+only|proprietary|restrict|community license)/i;
 
 export function classifyCodeLicense(license) {
-  const normalized = String(license || "").trim();
-  if (/^not stated$/i.test(normalized)) return "not_stated";
-  if (RESTRICTED_LICENSE_RE.test(normalized)) return "custom_or_restricted";
-  if (PERMISSIVE_CODE_PATTERNS.some((re) => re.test(normalized))) {
-    return "permissive_osi";
-  }
+  const normalized = String(license || "").trim().toLowerCase();
+  if (normalized === "not stated") return "not_stated";
+  if (EXACT_PERMISSIVE_CODE_LICENSES.has(normalized)) return "permissive_osi";
   return "custom_or_restricted";
 }
 
 export function classifyDataLicense(license) {
-  const normalized = String(license || "").trim();
-  if (RESTRICTED_LICENSE_RE.test(normalized)) {
-    return "non_commercial_or_restricted";
-  }
-  if (PERMISSIVE_DATA_PATTERNS.some((re) => re.test(normalized))) {
-    return "permissive_open";
-  }
+  const normalized = String(license || "").trim().toLowerCase();
+  if (EXACT_PERMISSIVE_DATA_LICENSES.has(normalized)) return "permissive_open";
+  if (RESTRICTED_DATA_LICENSE_RE.test(normalized)) return "non_commercial_or_restricted";
   return "varies_or_other";
 }
 
-function pct(count, total) {
+export function pct(count, total) {
   if (total === 0) return 0;
-  return Number(((count / total) * 100).toFixed(1));
+  return Math.round((count * 1000) / total) / 10;
 }
 
 function escapeXml(value) {
@@ -81,8 +79,28 @@ function escapeXml(value) {
     .replaceAll("'", "&apos;");
 }
 
-function escapeMd(value) {
+function escapeMdText(value) {
   return String(value).replaceAll("\\", "\\\\").replaceAll("|", "\\|").replace(/[\r\n]+/g, " ");
+}
+
+export function mdCode(value) {
+  const safe = String(value).replaceAll("|", "\\|").replace(/[\r\n]+/g, " ");
+  const runs = safe.match(/`+/g);
+  const maxRun = runs ? Math.max(...runs.map((r) => r.length)) : 0;
+  const fence = "`".repeat(maxRun + 1);
+  const needsPad = safe.startsWith("`") || safe.endsWith("`") || (safe.startsWith(" ") && safe.endsWith(" "));
+  return needsPad ? `${fence} ${safe} ${fence}` : `${fence}${safe}${fence}`;
+}
+
+export function parseJsonlRows(rawText) {
+  if (rawText.trim() === "") return [];
+  return rawText.trim().split("\n").map((line, index) => {
+    try {
+      return JSON.parse(line);
+    } catch (error) {
+      throw new Error(`Line ${index + 1} is not valid JSON: ${error.message}`);
+    }
+  });
 }
 
 export function analyzeCoverage(rows, schema, { datasetSha25612 = null, today = new Date().toISOString().slice(0, 10) } = {}) {
@@ -227,7 +245,7 @@ export function analyzeCoverage(rows, schema, { datasetSha25612 = null, today = 
       public_data_partial_count: validated.filter((r) => r.public_data === "partial").length,
     },
     license_overview: {
-      note: "String-pattern classification of documented license metadata only; always inspect upstream LICENSE files before reuse.",
+      note: "Conservative exact-allowlist classification of documented license metadata only; unrecognized compound expressions are treated as non-permissive. Always inspect upstream LICENSE files before reuse.",
       code_license: {
         permissive_osi_count: codeBuckets.permissive_osi.length,
         permissive_osi_ids: codeBuckets.permissive_osi,
@@ -265,11 +283,13 @@ export function renderCoverageMarkdown(
 
   const zeroGapSummary =
     zeroGaps.length > 0
-      ? zeroGaps.map((g) => `**${escapeMd(g.label)}** (\`0/${n}\`)`).join(", ")
+      ? zeroGaps.map((g) => `**${escapeMdText(g.label)}** (${mdCode(`0/${n}`)})`).join(", ")
       : "none";
   const sparseGapSummary =
     sparseGaps.length > 0
-      ? sparseGaps.map((g) => `**${escapeMd(g.label)}** (\`${g.count}/${n}\`: ${g.matched_names.map((x) => `\`${escapeMd(x)}\``).join(", ")})`).join("; ")
+      ? sparseGaps
+          .map((g) => `**${escapeMdText(g.label)}** (${mdCode(`${g.count}/${n}`)}: ${g.matched_names.map((x) => mdCode(x)).join(", ")})`)
+          .join("; ")
       : "none";
 
   const lines = [
@@ -284,7 +304,7 @@ export function renderCoverageMarkdown(
     `- **Zero-coverage intersections (\`0/${n}\`)**: ${zeroGapSummary}.`,
     `- **Sparse intersections (\`1–2/${n}\`)**: ${sparseGapSummary}.`,
     `- **First-party artifact availability**: \`${a.github_url_count}/${n}\` publish a GitHub repository, \`${a.huggingface_url_count}/${n}\` publish a Hugging Face dataset card, \`${a.paper_url_count}/${n}\` link a paper/arXiv preprint, and \`${a.all_three_sources_count}/${n}\` provide all three (\`${a.public_data_yes_count}/${n}\` \`public_data=yes\`, \`${a.public_data_partial_count}/${n}\` \`partial\`).`,
-    `- **Documented license readiness (not legal advice)**: \`${lic.code_license.permissive_osi_count}/${n}\` list standard permissive OSI code licenses (MIT / Apache-2.0 / BSD-3-Clause), while \`${lic.code_license.custom_or_restricted_count}/${n}\` use custom or restricted terms and \`${lic.code_license.not_stated_count}/${n}\` are \`not stated\`. For datasets, \`${lic.data_license.permissive_open_count}/${n}\` list permissive open data licenses, \`${lic.data_license.non_commercial_or_restricted_count}/${n}\` carry non-commercial or model-exclusion terms, and \`${lic.data_license.varies_or_other_count}/${n}\` are \`varies\` / \`other\`.`,
+    `- **Documented license readiness (not legal advice)**: \`${lic.code_license.permissive_osi_count}/${n}\` match recognized permissive OSI code licenses (MIT / Apache-2.0 / BSD-2/3-Clause / ISC), while \`${lic.code_license.custom_or_restricted_count}/${n}\` use custom, compound, or restricted terms and \`${lic.code_license.not_stated_count}/${n}\` are \`not stated\`. For datasets, \`${lic.data_license.permissive_open_count}/${n}\` match recognized permissive open data licenses (MIT / Apache-2.0 / CC-BY-4.0 / CC0-1.0), \`${lic.data_license.non_commercial_or_restricted_count}/${n}\` carry non-commercial, research-only, or model-exclusion terms, and \`${lic.data_license.varies_or_other_count}/${n}\` are \`varies\` / \`other\`.`,
     "",
     `## 1. Per-Dimension Coverage Breakdown (\`${n}\` Benchmarks)`,
     "",
@@ -294,7 +314,7 @@ export function renderCoverageMarkdown(
 
   for (const d of report.dimension_coverage) {
     lines.push(
-      `| ${escapeMd(d.label)} (\`${d.field}\`) | \`${d.yes}/${n}\` | \`${d.partial}\` | \`${d.no}\` | \`${d.unclear}\` | \`${d.yes_pct.toFixed(1)}%\` | \`${d.yes_or_partial_pct.toFixed(1)}%\` |`,
+      `| ${escapeMdText(d.label)} (${mdCode(d.field)}) | \`${d.yes}/${n}\` | \`${d.partial}\` | \`${d.no}\` | \`${d.unclear}\` | \`${d.yes_pct.toFixed(1)}%\` | \`${d.yes_or_partial_pct.toFixed(1)}%\` |`,
     );
   }
 
@@ -307,28 +327,28 @@ export function renderCoverageMarkdown(
   );
 
   for (const g of report.intersection_gaps) {
-    const names = g.matched_names.length > 0 ? g.matched_names.map((x) => `\`${escapeMd(x)}\``).join(", ") : "_None (0 matching benchmarks)_";
+    const names = g.matched_names.length > 0 ? g.matched_names.map((x) => mdCode(x)).join(", ") : "_None (0 matching benchmarks)_";
     const extras = [];
-    if (g.partial_ids?.length) extras.push(`partial: ${g.partial_ids.map((x) => `\`${x}\``).join(", ")}`);
-    if (g.transcript_only_ids?.length) extras.push(`transcript-only: ${g.transcript_only_ids.map((x) => `\`${x}\``).join(", ")}`);
+    if (g.partial_ids?.length) extras.push(`partial: ${g.partial_ids.map((x) => mdCode(x)).join(", ")}`);
+    if (g.transcript_only_ids?.length) extras.push(`transcript-only: ${g.transcript_only_ids.map((x) => mdCode(x)).join(", ")}`);
     const detail = extras.length > 0 ? `${names} (${extras.join("; ")})` : names;
-    lines.push(`| ${escapeMd(g.label)} | **\`${g.count}/${g.total}\`** | \`${g.pct.toFixed(1)}%\` | ${detail} |`);
+    lines.push(`| ${escapeMdText(g.label)} | **\`${g.count}/${g.total}\`** | \`${g.pct.toFixed(1)}%\` | ${detail} |`);
   }
 
   lines.push(
     "",
     "## 3. Source & License Openness Breakdown",
     "",
-    `> ${escapeMd(lic.note)}`,
+    `> ${escapeMdText(lic.note)}`,
     "",
     "| Category | Count | Benchmark IDs |",
     "| --- | :---: | --- |",
-    `| Code: Permissive OSI (\`MIT\` / \`Apache-2.0\` / \`BSD-3-Clause\`) | \`${lic.code_license.permissive_osi_count}/${n}\` | ${lic.code_license.permissive_osi_ids.map((x) => `\`${x}\``).join(", ") || "none"} |`,
-    `| Code: Custom or restricted terms | \`${lic.code_license.custom_or_restricted_count}/${n}\` | ${lic.code_license.custom_or_restricted_ids.map((x) => `\`${x}\``).join(", ") || "none"} |`,
-    `| Code: \`not stated\` | \`${lic.code_license.not_stated_count}/${n}\` | ${lic.code_license.not_stated_ids.map((x) => `\`${x}\``).join(", ") || "none"} |`,
-    `| Data: Permissive open (\`MIT\` / \`Apache-2.0\` / \`CC-BY-4.0\`) | \`${lic.data_license.permissive_open_count}/${n}\` | ${lic.data_license.permissive_open_ids.map((x) => `\`${x}\``).join(", ") || "none"} |`,
-    `| Data: Non-commercial or exclusion clauses | \`${lic.data_license.non_commercial_or_restricted_count}/${n}\` | ${lic.data_license.non_commercial_or_restricted_ids.map((x) => `\`${x}\``).join(", ") || "none"} |`,
-    `| Data: \`varies\` or \`other\` | \`${lic.data_license.varies_or_other_count}/${n}\` | ${lic.data_license.varies_or_other_ids.map((x) => `\`${x}\``).join(", ") || "none"} |`,
+    `| Code: Permissive OSI (\`MIT\` / \`Apache-2.0\` / \`BSD-2/3-Clause\` / \`ISC\`) | \`${lic.code_license.permissive_osi_count}/${n}\` | ${lic.code_license.permissive_osi_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
+    `| Code: Custom, compound, or restricted terms | \`${lic.code_license.custom_or_restricted_count}/${n}\` | ${lic.code_license.custom_or_restricted_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
+    `| Code: \`not stated\` | \`${lic.code_license.not_stated_count}/${n}\` | ${lic.code_license.not_stated_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
+    `| Data: Permissive open (\`MIT\` / \`Apache-2.0\` / \`CC-BY-4.0\` / \`CC0-1.0\`) | \`${lic.data_license.permissive_open_count}/${n}\` | ${lic.data_license.permissive_open_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
+    `| Data: Non-commercial, research-only, or exclusion clauses | \`${lic.data_license.non_commercial_or_restricted_count}/${n}\` | ${lic.data_license.non_commercial_or_restricted_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
+    `| Data: \`varies\` or \`other\` | \`${lic.data_license.varies_or_other_count}/${n}\` | ${lic.data_license.varies_or_other_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
     "",
     "## 4. Reproduce Locally",
     "",
@@ -351,24 +371,33 @@ export function renderCoverageSvg(report) {
   const gaps = report.intersection_gaps;
 
   const width = 1020;
-  const height = 470;
+  const dimRowStep = 31;
+  const gapRowStep = 35;
+  const contentHeight = Math.max(dims.length * dimRowStep, gaps.length * gapRowStep);
+  const panelHeight = Math.max(370, contentHeight + 92);
+  const height = panelHeight + 100;
   const barMaxW = 195;
 
   const dimRowsSvg = dims
     .map((d, idx) => {
-      const y = 148 + idx * 31;
-      const wYes = n > 0 ? Math.round((d.yes / n) * barMaxW) : 0;
-      const wPart = n > 0 ? Math.round((d.partial / n) * barMaxW) : 0;
-      const wUnc = n > 0 ? Math.round((d.unclear / n) * barMaxW) : 0;
-      const wNo = Math.max(0, barMaxW - wYes - wPart - wUnc);
+      const y = 148 + idx * dimRowStep;
+      // Cumulative endpoint rounding guarantees wYes + wPart + wUnc + wNo === barMaxW.
+      const e1 = n > 0 ? Math.round((d.yes / n) * barMaxW) : 0;
+      const e2 = n > 0 ? Math.round(((d.yes + d.partial) / n) * barMaxW) : 0;
+      const e3 = n > 0 ? Math.round(((d.yes + d.partial + d.unclear) / n) * barMaxW) : 0;
+      const e4 = n > 0 ? barMaxW : 0;
+      const wYes = e1;
+      const wPart = e2 - e1;
+      const wUnc = e3 - e2;
+      const wNo = e4 - e3;
       const x0 = 205;
       const stat = d.partial > 0 ? `${d.yes}/${n} (+${d.partial}p)` : `${d.yes}/${n}`;
       return [
         `  <text x="36" y="${y + 12}" fill="#cbd5e1" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="11.5">${escapeXml(d.label)}</text>`,
-        `  <rect x="${x0}" y="${y}" width="${wYes}" height="15" rx="2" fill="#10b981"/>`,
-        wPart > 0 ? `  <rect x="${x0 + wYes}" y="${y}" width="${wPart}" height="15" fill="#f59e0b"/>` : "",
-        wUnc > 0 ? `  <rect x="${x0 + wYes + wPart}" y="${y}" width="${wUnc}" height="15" fill="#a855f7"/>` : "",
-        wNo > 0 ? `  <rect x="${x0 + wYes + wPart + wUnc}" y="${y}" width="${wNo}" height="15" rx="2" fill="#334155"/>` : "",
+        wYes > 0 ? `  <rect x="${x0}" y="${y}" width="${wYes}" height="15" rx="2" fill="#10b981"/>` : "",
+        wPart > 0 ? `  <rect x="${x0 + e1}" y="${y}" width="${wPart}" height="15" fill="#f59e0b"/>` : "",
+        wUnc > 0 ? `  <rect x="${x0 + e2}" y="${y}" width="${wUnc}" height="15" fill="#a855f7"/>` : "",
+        wNo > 0 ? `  <rect x="${x0 + e3}" y="${y}" width="${wNo}" height="15" rx="2" fill="#334155"/>` : "",
         `  <text x="${x0 + barMaxW + 10}" y="${y + 12}" fill="#e2e8f0" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="700">${escapeXml(stat)}</text>`,
       ]
         .filter(Boolean)
@@ -379,7 +408,7 @@ export function renderCoverageSvg(report) {
   const gapBarMaxW = 110;
   const gapRowsSvg = gaps
     .map((g, idx) => {
-      const y = 148 + idx * 35;
+      const y = 148 + idx * gapRowStep;
       const wVal = g.total > 0 ? Math.round((g.count / g.total) * gapBarMaxW) : 0;
       const fill = g.count === 0 ? "#ef4444" : g.count <= 2 ? "#f97316" : "#38bdf8";
       const textFill = g.count === 0 ? "#fca5a5" : g.count <= 2 ? "#fdba74" : "#7dd3fc";
@@ -406,7 +435,7 @@ export function renderCoverageSvg(report) {
   <text x="32" y="58" fill="#94a3b8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">${escapeXml(subtitle)}</text>
 
   <!-- Left Panel: Per-Dimension Coverage -->
-  <rect x="24" y="76" width="474" height="370" rx="10" fill="#1e293b" stroke="#334155"/>
+  <rect x="24" y="76" width="474" height="${panelHeight}" rx="10" fill="#1e293b" stroke="#334155"/>
   <text x="36" y="102" fill="#e2e8f0" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="13.5" font-weight="700">1. Capability Coverage Across ${n} Public Benchmarks</text>
 
   <!-- Legend -->
@@ -422,20 +451,22 @@ export function renderCoverageSvg(report) {
 ${dimRowsSvg}
 
   <!-- Right Panel: Multi-Dimensional Gaps -->
-  <rect x="514" y="76" width="482" height="370" rx="10" fill="#1e293b" stroke="#334155"/>
+  <rect x="514" y="76" width="482" height="${panelHeight}" rx="10" fill="#1e293b" stroke="#334155"/>
   <text x="530" y="102" fill="#e2e8f0" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="13.5" font-weight="700">2. Multi-Dimensional Evaluation Gaps</text>
   <text x="530" y="122" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="10.5">Benchmarks satisfying combined real-world criteria (red = 0/${n})</text>
 
 ${gapRowsSvg}
 
-  <text x="32" y="460" fill="#64748b" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5">Generated by scripts/analyze-coverage.mjs · MIT · Scope map, not a product leaderboard</text>
+  <text x="32" y="${height - 10}" fill="#64748b" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5">Generated by scripts/analyze-coverage.mjs · MIT · Scope map, not a product leaderboard</text>
 </svg>
 `;
 }
 
 export async function buildArtifacts({ today = new Date().toISOString().slice(0, 10) } = {}) {
-  const [rawData, rows, schema] = await Promise.all([readFile(dataPath, "utf8"), loadRows(), loadSchema()]);
+  // Single immutable read guarantees datasetSha25612 and parsed rows come from the exact same bytes.
+  const [rawData, schema] = await Promise.all([readFile(dataPath, "utf8"), loadSchema()]);
   const datasetSha25612 = createHash("sha256").update(rawData, "utf8").digest("hex").slice(0, 12);
+  const rows = parseJsonlRows(rawData);
   const report = analyzeCoverage(rows, schema, { datasetSha25612, today });
   return {
     report,
@@ -484,8 +515,9 @@ async function main() {
       let existing = null;
       try {
         existing = await readFile(url, "utf8");
-      } catch {
-        stale.push(`${fileURLToPath(url)} (missing)`);
+      } catch (error) {
+        const reason = error?.code === "ENOENT" ? "missing" : `unreadable: ${error?.code || error?.message}`;
+        stale.push(`${fileURLToPath(url)} (${reason})`);
         continue;
       }
       if (existing !== artifacts[key]) {

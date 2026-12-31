@@ -33,7 +33,7 @@ The audit confirms what maintainers publicly document. It is not legal advice an
 - Negative classifications mean the capability is outside the published evaluation scope or absent from the inspected public materials; they do not claim that the project could never support it.
 - All referenced URLs were verified against their first-party hosts on each row's `last_verified` date (`2026-09-01` through `2026-12-21`).
 
-Corrections should identify the exact row, field, proposed value, and a first-party source. See [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+Corrections should identify the exact row, field, proposed value, and a first-party source. See [`CONTRIBUTING.md`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/CONTRIBUTING.md).
 
 ## Candidate watchlist
 
