@@ -9,7 +9,7 @@
 - **Zero-coverage intersections (`0/17`)**: **Spoken + meeting / long-form + tool use** (`0/17`), **Spoken + meeting / long-form + goal completion** (`0/17`), **Spoken + meeting / long-form + computer action** (`0/17`).
 - **Sparse intersections (`1–2/17`)**: **Spoken input + meeting / long-form** (`2/17`: `OpenBench`, `NOTSOFAR-1`); **Spoken input + computer / browser action** (`1/17`: `VoiceComputerBench / TalkAct`).
 - **First-party artifact availability**: `14/17` publish a GitHub repository, `9/17` publish a Hugging Face dataset card, `12/17` link a paper/arXiv preprint, and `5/17` provide all three (`16/17` `public_data=yes`, `1/17` `partial`).
-- **Documented license readiness (not legal advice)**: `11/17` match recognized permissive OSI code licenses (MIT / Apache-2.0 / BSD-2/3-Clause / ISC), while `3/17` use custom, compound, or restricted terms and `3/17` are `not stated`. For datasets, `9/17` match recognized permissive open data licenses (MIT / Apache-2.0 / CC-BY-4.0 / CC0-1.0), `3/17` carry non-commercial, research-only, or model-exclusion terms, and `5/17` are `varies` / `other`.
+- **Documented license readiness (not legal advice)**: `11/17` match recognized permissive OSI code licenses (MIT / Apache-2.0 / BSD-2/3-Clause / ISC), while `3/17` use custom, compound, or restricted terms and `3/17` are `not stated`. For datasets, `9/17` match recognized permissive open data licenses (MIT / Apache-2.0 / CC-BY-4.0 / CC0-1.0), `3/17` carry non-commercial, research-only, proprietary, or other restricted terms, and `5/17` are `varies` / `other`.
 
 ## 1. Per-Dimension Coverage Breakdown (`17` Benchmarks)
 
@@ -48,7 +48,7 @@
 | Code: Custom, compound, or restricted terms | `3/17` | `voiceagentbench`, `aicc-bench`, `audiobench` |
 | Code: `not stated` | `3/17` | `audio2tool`, `voiceassistant-eval`, `audio-agent-bench-suite` |
 | Data: Permissive open (`MIT` / `Apache-2.0` / `CC-BY-4.0` / `CC0-1.0`) | `9/17` | `eva`, `voiceassistant-eval`, `voicebench`, `voicecomputerbench-talkact`, `tau2-bench`, `nemo-voice-agent-evaluation`, `openbenchmarks-voice-agent-latency`, `elitr-bench`, `audio-agent-bench-suite` |
-| Data: Non-commercial, research-only, or exclusion clauses | `3/17` | `audio2tool`, `aicc-bench`, `mu-bench` |
+| Data: Non-commercial, research-only, proprietary, or other restricted terms | `3/17` | `audio2tool`, `aicc-bench`, `mu-bench` |
 | Data: `varies` or `other` | `5/17` | `voiceagentbench`, `openbench`, `notsofar-1`, `mmau`, `audiobench` |
 
 ## 4. Reproduce Locally

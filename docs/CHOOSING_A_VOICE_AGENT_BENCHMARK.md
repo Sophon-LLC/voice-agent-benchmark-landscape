@@ -58,7 +58,7 @@ A practical voice-typing scorecard should include:
 7. application compatibility and insertion reliability;
 8. multilingual and code-switching coverage.
 
-No benchmark in this landscape fully measures continuous desktop dictation inside arbitrary applications. A product team should therefore combine a public ASR baseline with a private, consented corpus that reflects its actual microphones, languages, applications, and vocabulary.
+No benchmark in this landscape fully measures continuous desktop dictation inside arbitrary applications. A product team should therefore combine a public ASR baseline with a private, consented corpus that reflects its actual microphones, languages, applications, and vocabulary. To operationalize this scorecard offline without external dependencies, see the repository's [Dictation & Transcript-Polish Evaluation Harness](DICTATION_EVAL_BASELINE.md) (`npm run eval:dictation`).
 
 ## 3. Meeting transcription and understanding
 

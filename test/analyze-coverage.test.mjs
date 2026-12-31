@@ -12,6 +12,7 @@ import {
   classifyCodeLicense,
   classifyDataLicense,
   mdCode,
+  mdTableCode,
   pct,
   renderCoverageMarkdown,
   renderCoverageSvg,
@@ -87,12 +88,15 @@ test("license classification is conservative, mutually exclusive, and excludes r
     "CC-BY-NC-4.0",
     "MIT + No Claude Exclusion",
     "MIT + Apache-2.0; research only",
+    "MIT; research-only",
+    "MIT; non commercial use only",
     "MIT for metadata; Apache-2.0 for scripts; proprietary recordings",
   ]) {
     assert.equal(classifyDataLicense(restrictedData), "non_commercial_or_restricted", `Expected restricted data for: ${restrictedData}`);
   }
   assert.equal(classifyDataLicense("varies"), "varies_or_other");
   assert.equal(classifyDataLicense("MIT with unknown addendum"), "varies_or_other");
+  assert.equal(classifyDataLicense("MIT; unrestricted metadata, terms vary"), "varies_or_other");
 
   // Verify the permissive spoken+tool+goal intersection actually drops when EVA uses any restricted compound license
   const baselinePermissive = report.intersection_gaps.find((g) => g.id === "spoken_tool_goal_permissive_licenses").count;
@@ -113,25 +117,35 @@ test("license classification is conservative, mutually exclusive, and excludes r
   }
 });
 
-test("pct uses exact integer half-up rounding and mdCode escapes backticks safely", () => {
+test("pct uses exact integer half-up rounding and mdCode/mdTableCode escape backticks and pipes properly", () => {
   assert.equal(pct(23, 80), 28.8);
   assert.equal(pct(0, 0), 0);
   assert.equal(mdCode("plain"), "`plain`");
   assert.equal(mdCode("has`tick"), "``has`tick``");
   assert.equal(mdCode("`edge`"), "`` `edge` ``");
-  assert.equal(mdCode("a|b"), "`a\\|b`");
+  // Prose code spans must NOT escape pipes; table cell code spans MUST escape pipes
+  assert.equal(mdCode("a|b"), "`a|b`");
+  assert.equal(mdTableCode("a|b"), "`a\\|b`");
 });
 
 test("mutations propagate dynamically into JSON, Markdown, and SVG (zero hardcoded claims)", async () => {
   const [rows, schema] = await Promise.all([loadRows(), loadSchema()]);
+  const baseline = analyzeCoverage(rows, schema, { datasetSha25612: "000000000000" });
   const mutated = structuredClone(rows);
   const n = mutated.length;
-  const target = mutated.find((r) => r.audio_input === "yes" && r.meeting_or_long_form === "yes");
+  const target = mutated.find(
+    (r) =>
+      r.audio_input === "yes" &&
+      r.meeting_or_long_form === "yes" &&
+      r.tool_use !== "yes" &&
+      r.goal_completion !== "yes" &&
+      r.computer_or_browser_action !== "yes",
+  );
   assert.ok(target);
   target.tool_use = "yes";
   target.goal_completion = "yes";
   target.computer_or_browser_action = "yes";
-  target.name = "Sample `Backtick` <Test & Demo>";
+  target.name = "Sample `Backtick` | Pipe <Test & Demo>";
 
   const report = analyzeCoverage(mutated, schema, { datasetSha25612: "abcdef012345" });
   for (const gapId of [
@@ -139,16 +153,25 @@ test("mutations propagate dynamically into JSON, Markdown, and SVG (zero hardcod
     "spoken_meeting_plus_goal_completion",
     "spoken_meeting_plus_computer_action",
   ]) {
-    assert.equal(report.intersection_gaps.find((g) => g.id === gapId).count, 1);
+    const baseCount = baseline.intersection_gaps.find((g) => g.id === gapId).count;
+    const mutCount = report.intersection_gaps.find((g) => g.id === gapId).count;
+    assert.equal(mutCount, baseCount + 1, `Expected ${gapId} to increment by 1`);
   }
 
   const md = renderCoverageMarkdown(report);
-  assert.ok(md.includes(`Zero-coverage intersections (\`0/${n}\`)**: none`));
-  assert.ok(md.includes("``Sample `Backtick` <Test & Demo>``"));
+  const remainingZero = report.intersection_gaps.filter((g) => g.count === 0);
+  if (remainingZero.length === 0) {
+    assert.ok(md.includes(`Zero-coverage intersections (\`0/${n}\`)**: none`));
+  }
+  // Table cell escapes pipe, prose sparse-summary does NOT escape pipe
+  assert.ok(md.includes("``Sample `Backtick` \\| Pipe <Test & Demo>``"));
+  assert.ok(md.includes("``Sample `Backtick` | Pipe <Test & Demo>``"));
 
   const svg = renderCoverageSvg(report);
   assert.match(svg, /SHA-256 abcdef012345/);
-  assert.ok(!svg.includes(`>0/${n}<`));
+  if (remainingZero.length === 0) {
+    assert.ok(!svg.includes(`>0/${n}<`));
+  }
   assert.ok(svg.startsWith("<svg "));
   assert.ok(svg.trimEnd().endsWith("</svg>"));
 });
@@ -199,6 +222,21 @@ test("analyzeCoverage fails closed on schema-invalid rows", async () => {
   assert.throws(() => analyzeCoverage(bad, schema), /tool_use must be/);
 });
 
+function extractFirstColumnNames(markdown, tableHeaderPrefix) {
+  const lines = markdown.split("\n");
+  const start = lines.findIndex((line) => line.startsWith(tableHeaderPrefix));
+  assert.notEqual(start, -1, `Could not find table header: ${tableHeaderPrefix}`);
+  const names = [];
+  for (let i = start + 2; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (!line.startsWith("|")) break;
+    const firstCell = line.split("|")[1]?.trim() || "";
+    const linkMatch = firstCell.match(/^\[([^\]]+)\]\([^)]+\)$/);
+    names.push(linkMatch ? linkMatch[1] : firstCell);
+  }
+  return names;
+}
+
 test("README, docs/index, SOURCE_AUDIT, and CHOOSING guide stay synchronized with benchmarks.jsonl", async () => {
   const [rows, readme, docsIndex, sourceAudit, choosing] = await Promise.all([
     loadRows(),
@@ -208,11 +246,10 @@ test("README, docs/index, SOURCE_AUDIT, and CHOOSING guide stay synchronized wit
     readFile(new URL("docs/CHOOSING_A_VOICE_AGENT_BENCHMARK.md", root), "utf8"),
   ]);
 
-  for (const row of rows) {
-    assert.ok(readme.includes(row.name), `README.md is missing benchmark: ${row.name}`);
-    assert.ok(docsIndex.includes(row.name), `docs/index.md is missing benchmark: ${row.name}`);
-    assert.ok(sourceAudit.includes(row.name), `docs/SOURCE_AUDIT.md is missing benchmark: ${row.name}`);
-  }
+  const expectedNames = rows.map((r) => r.name);
+  assert.deepEqual(extractFirstColumnNames(readme, "| Benchmark |"), expectedNames, "README table rows must match benchmarks.jsonl exactly");
+  assert.deepEqual(extractFirstColumnNames(docsIndex, "| Benchmark |"), expectedNames, "docs/index.md table rows must match benchmarks.jsonl exactly");
+  assert.deepEqual(extractFirstColumnNames(sourceAudit, "| Record |"), expectedNames, "docs/SOURCE_AUDIT.md rows must match benchmarks.jsonl exactly");
 
   // Verify AICC Bench license strings in SOURCE_AUDIT match benchmarks.jsonl verbatim
   const aicc = rows.find((r) => r.id === "aicc-bench");

@@ -49,7 +49,7 @@ const EXACT_PERMISSIVE_DATA_LICENSES = new Set([
 ]);
 
 const RESTRICTED_DATA_LICENSE_RE =
-  /(?:non-?commercial|\bnc\b|no claude|exclusion|research(?:\s+use)?\s+only|proprietary|restrict|community license)/i;
+  /(?:\bnon[-\s]*commercial\b|\bnc\b|\bno\s+claude\b|\bexclusion\b|\bresearch(?:[-\s]+use)?[-\s]+only\b|\bproprietary\b|\brestrict(?:ed|ion|s)?\b|\bcommunity\s+license\b)/i;
 
 export function classifyCodeLicense(license) {
   const normalized = String(license || "").trim().toLowerCase();
@@ -84,12 +84,16 @@ function escapeMdText(value) {
 }
 
 export function mdCode(value) {
-  const safe = String(value).replaceAll("|", "\\|").replace(/[\r\n]+/g, " ");
+  const safe = String(value).replace(/[\r\n]+/g, " ");
   const runs = safe.match(/`+/g);
   const maxRun = runs ? Math.max(...runs.map((r) => r.length)) : 0;
   const fence = "`".repeat(maxRun + 1);
   const needsPad = safe.startsWith("`") || safe.endsWith("`") || (safe.startsWith(" ") && safe.endsWith(" "));
   return needsPad ? `${fence} ${safe} ${fence}` : `${fence}${safe}${fence}`;
+}
+
+export function mdTableCode(value) {
+  return mdCode(String(value).replaceAll("|", "\\|"));
 }
 
 export function parseJsonlRows(rawText) {
@@ -304,7 +308,7 @@ export function renderCoverageMarkdown(
     `- **Zero-coverage intersections (\`0/${n}\`)**: ${zeroGapSummary}.`,
     `- **Sparse intersections (\`1–2/${n}\`)**: ${sparseGapSummary}.`,
     `- **First-party artifact availability**: \`${a.github_url_count}/${n}\` publish a GitHub repository, \`${a.huggingface_url_count}/${n}\` publish a Hugging Face dataset card, \`${a.paper_url_count}/${n}\` link a paper/arXiv preprint, and \`${a.all_three_sources_count}/${n}\` provide all three (\`${a.public_data_yes_count}/${n}\` \`public_data=yes\`, \`${a.public_data_partial_count}/${n}\` \`partial\`).`,
-    `- **Documented license readiness (not legal advice)**: \`${lic.code_license.permissive_osi_count}/${n}\` match recognized permissive OSI code licenses (MIT / Apache-2.0 / BSD-2/3-Clause / ISC), while \`${lic.code_license.custom_or_restricted_count}/${n}\` use custom, compound, or restricted terms and \`${lic.code_license.not_stated_count}/${n}\` are \`not stated\`. For datasets, \`${lic.data_license.permissive_open_count}/${n}\` match recognized permissive open data licenses (MIT / Apache-2.0 / CC-BY-4.0 / CC0-1.0), \`${lic.data_license.non_commercial_or_restricted_count}/${n}\` carry non-commercial, research-only, or model-exclusion terms, and \`${lic.data_license.varies_or_other_count}/${n}\` are \`varies\` / \`other\`.`,
+    `- **Documented license readiness (not legal advice)**: \`${lic.code_license.permissive_osi_count}/${n}\` match recognized permissive OSI code licenses (MIT / Apache-2.0 / BSD-2/3-Clause / ISC), while \`${lic.code_license.custom_or_restricted_count}/${n}\` use custom, compound, or restricted terms and \`${lic.code_license.not_stated_count}/${n}\` are \`not stated\`. For datasets, \`${lic.data_license.permissive_open_count}/${n}\` match recognized permissive open data licenses (MIT / Apache-2.0 / CC-BY-4.0 / CC0-1.0), \`${lic.data_license.non_commercial_or_restricted_count}/${n}\` carry non-commercial, research-only, proprietary, or other restricted terms, and \`${lic.data_license.varies_or_other_count}/${n}\` are \`varies\` / \`other\`.`,
     "",
     `## 1. Per-Dimension Coverage Breakdown (\`${n}\` Benchmarks)`,
     "",
@@ -314,7 +318,7 @@ export function renderCoverageMarkdown(
 
   for (const d of report.dimension_coverage) {
     lines.push(
-      `| ${escapeMdText(d.label)} (${mdCode(d.field)}) | \`${d.yes}/${n}\` | \`${d.partial}\` | \`${d.no}\` | \`${d.unclear}\` | \`${d.yes_pct.toFixed(1)}%\` | \`${d.yes_or_partial_pct.toFixed(1)}%\` |`,
+      `| ${escapeMdText(d.label)} (${mdTableCode(d.field)}) | \`${d.yes}/${n}\` | \`${d.partial}\` | \`${d.no}\` | \`${d.unclear}\` | \`${d.yes_pct.toFixed(1)}%\` | \`${d.yes_or_partial_pct.toFixed(1)}%\` |`,
     );
   }
 
@@ -327,10 +331,10 @@ export function renderCoverageMarkdown(
   );
 
   for (const g of report.intersection_gaps) {
-    const names = g.matched_names.length > 0 ? g.matched_names.map((x) => mdCode(x)).join(", ") : "_None (0 matching benchmarks)_";
+    const names = g.matched_names.length > 0 ? g.matched_names.map((x) => mdTableCode(x)).join(", ") : "_None (0 matching benchmarks)_";
     const extras = [];
-    if (g.partial_ids?.length) extras.push(`partial: ${g.partial_ids.map((x) => mdCode(x)).join(", ")}`);
-    if (g.transcript_only_ids?.length) extras.push(`transcript-only: ${g.transcript_only_ids.map((x) => mdCode(x)).join(", ")}`);
+    if (g.partial_ids?.length) extras.push(`partial: ${g.partial_ids.map((x) => mdTableCode(x)).join(", ")}`);
+    if (g.transcript_only_ids?.length) extras.push(`transcript-only: ${g.transcript_only_ids.map((x) => mdTableCode(x)).join(", ")}`);
     const detail = extras.length > 0 ? `${names} (${extras.join("; ")})` : names;
     lines.push(`| ${escapeMdText(g.label)} | **\`${g.count}/${g.total}\`** | \`${g.pct.toFixed(1)}%\` | ${detail} |`);
   }
@@ -343,12 +347,12 @@ export function renderCoverageMarkdown(
     "",
     "| Category | Count | Benchmark IDs |",
     "| --- | :---: | --- |",
-    `| Code: Permissive OSI (\`MIT\` / \`Apache-2.0\` / \`BSD-2/3-Clause\` / \`ISC\`) | \`${lic.code_license.permissive_osi_count}/${n}\` | ${lic.code_license.permissive_osi_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
-    `| Code: Custom, compound, or restricted terms | \`${lic.code_license.custom_or_restricted_count}/${n}\` | ${lic.code_license.custom_or_restricted_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
-    `| Code: \`not stated\` | \`${lic.code_license.not_stated_count}/${n}\` | ${lic.code_license.not_stated_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
-    `| Data: Permissive open (\`MIT\` / \`Apache-2.0\` / \`CC-BY-4.0\` / \`CC0-1.0\`) | \`${lic.data_license.permissive_open_count}/${n}\` | ${lic.data_license.permissive_open_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
-    `| Data: Non-commercial, research-only, or exclusion clauses | \`${lic.data_license.non_commercial_or_restricted_count}/${n}\` | ${lic.data_license.non_commercial_or_restricted_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
-    `| Data: \`varies\` or \`other\` | \`${lic.data_license.varies_or_other_count}/${n}\` | ${lic.data_license.varies_or_other_ids.map((x) => mdCode(x)).join(", ") || "none"} |`,
+    `| Code: Permissive OSI (\`MIT\` / \`Apache-2.0\` / \`BSD-2/3-Clause\` / \`ISC\`) | \`${lic.code_license.permissive_osi_count}/${n}\` | ${lic.code_license.permissive_osi_ids.map((x) => mdTableCode(x)).join(", ") || "none"} |`,
+    `| Code: Custom, compound, or restricted terms | \`${lic.code_license.custom_or_restricted_count}/${n}\` | ${lic.code_license.custom_or_restricted_ids.map((x) => mdTableCode(x)).join(", ") || "none"} |`,
+    `| Code: \`not stated\` | \`${lic.code_license.not_stated_count}/${n}\` | ${lic.code_license.not_stated_ids.map((x) => mdTableCode(x)).join(", ") || "none"} |`,
+    `| Data: Permissive open (\`MIT\` / \`Apache-2.0\` / \`CC-BY-4.0\` / \`CC0-1.0\`) | \`${lic.data_license.permissive_open_count}/${n}\` | ${lic.data_license.permissive_open_ids.map((x) => mdTableCode(x)).join(", ") || "none"} |`,
+    `| Data: Non-commercial, research-only, proprietary, or other restricted terms | \`${lic.data_license.non_commercial_or_restricted_count}/${n}\` | ${lic.data_license.non_commercial_or_restricted_ids.map((x) => mdTableCode(x)).join(", ") || "none"} |`,
+    `| Data: \`varies\` or \`other\` | \`${lic.data_license.varies_or_other_count}/${n}\` | ${lic.data_license.varies_or_other_ids.map((x) => mdTableCode(x)).join(", ") || "none"} |`,
     "",
     "## 4. Reproduce Locally",
     "",
