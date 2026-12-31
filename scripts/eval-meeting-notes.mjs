@@ -469,43 +469,67 @@ const TOPIC_NOUN_FALLBACK_TERMS = new Set([
   "確定",
   "合意",
 ]);
-const CLAUSE_BIND_SPLIT_RE =
-  /(?:\.(?=\s|$)|[!?;。！？；\n]|(?:,\s*|\s+)(?:but|however|whereas|while)\s+|,\s*yet\s+|,\s+and\s+|(?:,\s*|\s+)and\s+(?=(?:(?:we|they|it|he|she|you|i)\s+)?(?:do\s+not|don't|dont|never|not|won't|will\s+not|cannot|can't|should\s+not|shouldn't|is\s+not|isn't|are\s+not|aren't)\b))+/i;
-const PASSIVE_DITRANSITIVE_PARTICIPLES = new Set([
+const NEG_CLAUSE_LOOKAHEAD =
+  "(?:(?:we|they|it|he|she|you|i)\\s+)?(?:do\\s+not|don't|dont|does\\s+not|doesn't|doesnt|did\\s+not|didn't|didnt|will\\s+not|won't|wont|would\\s+not|wouldn't|wouldnt|could\\s+not|couldn't|couldnt|should\\s+not|shouldn't|shouldnt|must\\s+not|mustn't|mustnt|cannot|can't|cant|is\\s+not|isn't|isnt|are\\s+not|aren't|arent|was\\s+not|wasn't|wasnt|were\\s+not|weren't|werent|has\\s+not|hasn't|hasnt|have\\s+not|haven't|havent|had\\s+not|hadn't|hadnt|never|not)\\b";
+const CLAUSE_BIND_SPLIT_RE = new RegExp(
+  `(?:\\.(?=\\s|$)|[!?;。！？；\\n]|(?:,\\s*|\\s+)(?:but|however|whereas|while)\\s+|,\\s*(?:yet|and)\\s+|\\s+(?:yet|and)\\s+(?=${NEG_CLAUSE_LOOKAHEAD}))+`,
+  "i",
+);
+const IRREGULAR_PASSIVE_PARTICIPLES = new Set([
   "given",
   "sent",
   "shown",
   "told",
-  "asked",
-  "offered",
-  "granted",
-  "provided",
-  "assigned",
-  "handed",
-  "issued",
   "left",
   "paid",
-  "owed",
-  "denied",
-  "promised",
   "brought",
   "fed",
   "taught",
   "lent",
-  "awarded",
-  "allocated",
-  "delivered",
-  "served",
-  "mailed",
-  "emailed",
-  "forwarded",
-  "passed",
-  "returned",
-  "reported",
-  "logged",
-  "raised",
-  "filed",
-  "submitted",
+  "made",
+  "built",
+  "bought",
+  "found",
+  "read",
+  "set",
+  "written",
+  "chosen",
+  "taken",
+  "kept",
+  "held",
+  "sold",
+  "heard",
+  "seen",
+  "done",
+  "put",
+  "cut",
+  "hit",
+  "got",
+  "gotten",
+  "run",
+]);
+const AFFIRMATIVE_EXEC_LEAD_WORDS = new Set([
+  "perform",
+  "execute",
+  "run",
+  "resume",
+  "restart",
+  "retry",
+  "rerun",
+  "re-run",
+  "schedule",
+  "trigger",
+  "complete",
+  "finish",
+  "start",
+  "initiate",
+  "continue",
+  "keep",
+  "do",
+  "with",
+  "on",
+  "for",
+  "of",
 ]);
 const NOMINAL_CANCEL_TERMS = [
   "cancel",
@@ -558,6 +582,8 @@ const SUBJ_PP_BOUNDARY_PREPS = new Set([
   "within",
   "across",
   "during",
+  "about",
+  "regarding",
 ]);
 const ERGATIVE_SUB_VERBS = new Set([
   "fail",
@@ -1026,9 +1052,11 @@ function checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr) {
   if (schemeSepIdx <= 0) return null;
   const authStart = schemeSepIdx + 3;
   if (authStart > relPos) return null;
-  // Ensure the match is in the authority (before any path "/", query "?", or fragment "#")
+  // If the match lies inside another host's URL path ("/"), query ("?"), or fragment ("#")
+  // (e.g. "https://example.org/alerts/monitor.borealis.invalid/", "https://example.org/?target=monitor.borealis.invalid"),
+  // reject it explicitly rather than falling through to bare-token matching.
   const between = span.slice(authStart, relPos);
-  if (/[/?#]/.test(between)) return null;
+  if (/[/?#]/.test(between)) return false;
   let schemeStart = schemeSepIdx;
   while (schemeStart > 0 && /[A-Za-z0-9+.-]/.test(span[schemeStart - 1])) schemeStart -= 1;
   if (schemeStart === schemeSepIdx || !/[A-Za-z]/.test(span[schemeStart])) return null;
@@ -1041,15 +1069,25 @@ function checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr) {
     }
   }
   let urlSlice = span.slice(schemeStart, authEnd);
-  // Strip balanced prose wrapper/sentence punctuation ONLY at the very end when no path/slash follows
-  // (e.g. "(https://monitor.borealis.invalid)", "'https://monitor.borealis.invalid'", "https://monitor.borealis.invalid,")
+  // Strip outer prose punctuation/wrappers ONLY at the very end when no path/slash follows:
+  // - trailing sentence punctuation (".", ",", ";", "。")
+  // - unmatched closing ")" from parenthetical prose ("(see https://monitor.borealis.invalid).") while
+  //   preserving balanced userinfo parentheses ("https://user(name)@monitor.borealis.invalid")
+  // - outer closing "'" when not inside userinfo
   if (authEnd === span.length) {
     if (/[.,;\u3002]$/.test(urlSlice)) {
       urlSlice = urlSlice.slice(0, -1);
     }
-    if (schemeStart > 0 && span[schemeStart - 1] === "(" && urlSlice.endsWith(")")) {
-      urlSlice = urlSlice.slice(0, -1);
-    } else if (schemeStart > 0 && span[schemeStart - 1] === "'" && urlSlice.endsWith("'")) {
+    while (urlSlice.endsWith(")")) {
+      const openCount = (urlSlice.match(/\(/g) || []).length;
+      const closeCount = (urlSlice.match(/\)/g) || []).length;
+      if (closeCount > openCount) {
+        urlSlice = urlSlice.slice(0, -1);
+      } else {
+        break;
+      }
+    }
+    if (urlSlice.endsWith("'") && ((schemeStart > 0 && span[schemeStart - 1] === "'") || !urlSlice.includes("@"))) {
       urlSlice = urlSlice.slice(0, -1);
     }
   }
@@ -1618,20 +1656,48 @@ function isBarePluralMatrixSubject(word) {
   );
 }
 
-function isSubordinateNegativeObject(tokens, origTokens, noIdx, subVerbTok, sawInOutParticle, nextAuxIdx) {
-  if (sawInOutParticle || noIdx + 2 >= tokens.length || tokens[noIdx] !== "no") return false;
-  if (subVerbTok && INTRANSITIVE_SUB_VERBS.has(subVerbTok)) return false;
+function findMatrixSubjectAfterNegativeObject(tokens, origTokens, noIdx, subVerbTok, sawInOutParticle, nextAuxIdx) {
+  if (sawInOutParticle || noIdx + 2 >= tokens.length || tokens[noIdx] !== "no") return -1;
+  if (subVerbTok && INTRANSITIVE_SUB_VERBS.has(subVerbTok)) return -1;
   const n1 = tokens[noIdx + 1];
   const n2 = tokens[noIdx + 2];
-  // A preposition immediately after "no <n1>" ("no engineers on duty", "no operator without training") is a
-  // post-nominal modifier of ONE negative subject NP, never the start of a separate matrix subject.
-  if (PARTICIPIAL_OBJECT_CONTROL_VERBS.has(n1) || FINITE_AUX_WORDS.has(n1) || SUBJ_PP_BOUNDARY_PREPS.has(n2)) {
-    return false;
+  if (PARTICIPIAL_OBJECT_CONTROL_VERBS.has(n1) || FINITE_AUX_WORDS.has(n1)) {
+    return -1;
+  }
+  // If a preposition immediately follows "no <n1>" ("no engineers on duty should" vs "no instructions on
+  // rollback Lukas Weber will"), consume the PP first and advance ONLY when a distinct matrix subject follows
+  // the PP before nextAuxIdx (never when the PP runs straight into the auxiliary).
+  if (SUBJ_PP_BOUNDARY_PREPS.has(n2)) {
+    if (nextAuxIdx < 0) return -1;
+    let ppEnd = noIdx + 3;
+    if (ppEnd < nextAuxIdx && (DETERMINER_WORDS.has(tokens[ppEnd]) || POSITIVE_SUBJECT_DETERMINERS.has(tokens[ppEnd]))) {
+      ppEnd += 1;
+    }
+    if (ppEnd < nextAuxIdx) ppEnd += 1; // PP object noun
+    if (ppEnd >= nextAuxIdx) return -1;
+    const afterPp = tokens[ppEnd];
+    if (SUBJ_PP_BOUNDARY_PREPS.has(afterPp) || ROLE_HEAD_NOUNS.has(n1) || SUBJECT_MODIFIER_WORDS.has(n1)) {
+      return -1;
+    }
+    const afterIsExplicit =
+      POSITIVE_SUBJECT_DETERMINERS.has(afterPp) ||
+      afterPp === "no" ||
+      NEGATIVE_SUBJECT_PRONOUNS.has(afterPp) ||
+      PERSONAL_SUBJECT_PRONOUNS.has(afterPp) ||
+      isBarePluralMatrixSubject(afterPp);
+    const afterIsCapitalizedName =
+      Boolean(origTokens && origTokens[ppEnd] && /^\p{Lu}/u.test(origTokens[ppEnd])) &&
+      !ROLE_HEAD_NOUNS.has(afterPp) &&
+      !SUBJECT_MODIFIER_WORDS.has(afterPp);
+    if (afterIsExplicit || afterIsCapitalizedName) {
+      return ppEnd;
+    }
+    return -1;
   }
   const n1IsPluralObj = isBarePluralMatrixSubject(n1) && !SUBJECT_MODIFIER_WORDS.has(n1);
-  // 1. Plural non-modifier subordinate object ("no errors", "no objections", "no questions", "no forms")
-  //    cannot modify a following noun; advance whenever a separate matrix subject follows before nextAuxIdx
-  //    (collective "staff will", modified "senior engineers will", named "Kenji will", "Kenji Sato will", etc.).
+  // 1. Plural non-modifier subordinate object ("no errors", "no objections", "no questions", "no forms",
+  //    "no instructions", "no exceptions") cannot modify a following noun; advance whenever a separate matrix
+  //    subject follows before nextAuxIdx.
   if (n1IsPluralObj) {
     if (
       POSITIVE_SUBJECT_DETERMINERS.has(n2) ||
@@ -1642,9 +1708,9 @@ function isSubordinateNegativeObject(tokens, origTokens, noIdx, subVerbTok, sawI
       nextAuxIdx >= noIdx + 3 ||
       (noIdx + 3 < tokens.length && (isSpineAdverb(tokens[noIdx + 3]) || tokens[noIdx + 3] === "never"))
     ) {
-      return true;
+      return noIdx + 2;
     }
-    return false;
+    return -1;
   }
   // 2. Explicit non-role matrix clause opener immediately after singular "no <n1>" ("the team will", "we will", "nobody will")
   if (
@@ -1653,14 +1719,10 @@ function isSubordinateNegativeObject(tokens, origTokens, noIdx, subVerbTok, sawI
     NEGATIVE_SUBJECT_PRONOUNS.has(n2) ||
     PERSONAL_SUBJECT_PRONOUNS.has(n2)
   ) {
-    return true;
+    return noIdx + 2;
   }
   // 2.5. Mid-sentence capitalized proper name (including names ending in "s" like "Lukas", "Lukas Weber",
-  //      "Lukas Weber himself", "Lukas Weber from the team", "Kenji") directly before the matrix predicate —
-  //      evaluated BEFORE plural common-noun modifier exclusions, inspecting ONLY the subject head before any
-  //      post-nominal preposition ("on duty", "from the team") so modified role NPs ("no senior Linux engineers
-  //      on duty") are never mistaken for personal names while proper names with PPs ("Lukas Weber from the team")
-  //      are recognized cleanly.
+  //      "Lukas Weber himself", "Lukas Weber from the team", "Kenji") directly before the matrix predicate.
   const n2IsCapitalizedName =
     Boolean(origTokens && origTokens[noIdx + 2] && /^\p{Lu}/u.test(origTokens[noIdx + 2])) &&
     !ROLE_HEAD_NOUNS.has(n2) &&
@@ -1684,37 +1746,34 @@ function isSubordinateNegativeObject(tokens, origTokens, noIdx, subVerbTok, sawI
         }
       }
       if (!headHasRoleNoun) {
-        return true;
+        return noIdx + 2;
       }
     } else if (noIdx + 3 < tokens.length && (isSpineAdverb(tokens[noIdx + 3]) || tokens[noIdx + 3] === "never")) {
-      return true;
+      return noIdx + 2;
     }
   }
-  // 3. Singular n1 before a lowercase PLURAL noun at n2 (familiar or unfamiliar role nouns like "engineers",
-  //    "operators", "scientists", "members"): apply modifier and ergative guards BEFORE assuming an independent
-  //    subject so "no data scientists", "no data engineers", "no human operators", and "no staff members" stay intact.
+  // 3. Singular n1 before a lowercase PLURAL noun at n2 ("engineers", "operators", "scientists", "members")
   if (isBarePluralMatrixSubject(n2)) {
-    if (SUBJECT_MODIFIER_WORDS.has(n1)) return false;
-    if (subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok)) return false;
-    if (SUBORDINATE_OBJECT_NOUNS.has(n1) || !ADJECTIVE_MODIFIER_SUFFIX_RE.test(n1)) return true;
-    return false;
+    if (SUBJECT_MODIFIER_WORDS.has(n1)) return -1;
+    if (subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok)) return -1;
+    if (SUBORDINATE_OBJECT_NOUNS.has(n1) || !ADJECTIVE_MODIFIER_SUFFIX_RE.test(n1)) return noIdx + 2;
+    return -1;
   }
-  // 4. Singular n1 before a SINGULAR non-role named matrix subject ("log no data Kenji will",
-  //    "return no error Kenji will", "reported no downtime Kenji will"): reject ergative verbs and role heads.
-  if (subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok)) return false;
+  // 4. Singular n1 before a SINGULAR non-role named matrix subject
+  if (subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok)) return -1;
   if (!ROLE_HEAD_NOUNS.has(n2)) {
     if (
       nextAuxIdx >= noIdx + 3 &&
       nextAuxIdx <= noIdx + 4 &&
       (nextAuxIdx === noIdx + 3 || !ROLE_HEAD_NOUNS.has(tokens[noIdx + 3]))
     ) {
-      return true;
+      return noIdx + 2;
     }
     if (noIdx + 3 < tokens.length && (isSpineAdverb(tokens[noIdx + 3]) || tokens[noIdx + 3] === "never")) {
-      return true;
+      return noIdx + 2;
     }
   }
-  return false;
+  return -1;
 }
 
 function findInnerClauseFloor(tokens, origTokens = null) {
@@ -1895,14 +1954,15 @@ function findInnerClauseFloor(tokens, origTokens = null) {
       predEnd += 1;
     }
     // Advance past a subordinate negative direct object ("have raised no objections | Kenji will ...",
-    // "are given no instructions | Lukas Weber will ...", "are logging no errors | staff will ...") while
-    // skipping non-passive copular predicates ("if tests are green no Linux engineers should ...",
+    // "are given no instructions on rollback | Lukas Weber will ...", "are allowed no exceptions | Lukas Weber will ...")
+    // while skipping non-passive copular predicates ("if tests are green no Linux engineers should ...",
     // "if tests are green no engineers on duty should ...").
     const isCopularAdjPredicate =
       COPULA_WORDS.has(tokens[subAuxIdx]) &&
       Boolean(predVerbTok) &&
       !predVerbTok.endsWith("ing") &&
-      !PASSIVE_DITRANSITIVE_PARTICIPLES.has(predVerbTok);
+      !predVerbTok.endsWith("ed") &&
+      !IRREGULAR_PASSIVE_PARTICIPLES.has(predVerbTok);
     if (!sawSubNeg && !isCopularAdjPredicate && predEnd + 2 < tokens.length && tokens[predEnd] === "no") {
       let nextAuxIdx = -1;
       for (let m = predEnd + 2; m < tokens.length; m += 1) {
@@ -1911,11 +1971,18 @@ function findInnerClauseFloor(tokens, origTokens = null) {
           break;
         }
       }
-      if (
-        nextAuxIdx >= 0 &&
-        isSubordinateNegativeObject(tokens, origTokens, predEnd, predVerbTok, sawInOutParticle, nextAuxIdx)
-      ) {
-        predEnd += 2;
+      if (nextAuxIdx >= 0) {
+        const nextSubjIdx = findMatrixSubjectAfterNegativeObject(
+          tokens,
+          origTokens,
+          predEnd,
+          predVerbTok,
+          sawInOutParticle,
+          nextAuxIdx,
+        );
+        if (nextSubjIdx > predEnd) {
+          predEnd = nextSubjIdx;
+        }
       }
     }
 
@@ -1968,13 +2035,19 @@ function findInnerClauseFloor(tokens, origTokens = null) {
   const scanEnd = soleMatrixAuxIdx >= 0 ? soleMatrixAuxIdx : tokens.length;
   for (let k = subVerbEnd; k < scanEnd; k += 1) {
     const tok = tokens[k];
-    if (
-      tok === "no" &&
-      soleMatrixAuxIdx >= k + 3 &&
-      isSubordinateNegativeObject(tokens, origTokens, k, k === subVerbEnd ? subVerbTok : tokens[k - 1], k === subVerbEnd ? subSawInOutParticle : (tokens[k - 1] === "in" || tokens[k - 1] === "out"), soleMatrixAuxIdx)
-    ) {
-      // Subordinate negative direct object ("ask no questions | engineers will ...", "signed no forms | Kenji will ...")
-      return k + 2;
+    if (tok === "no" && soleMatrixAuxIdx >= k + 3) {
+      const nextSubjIdx = findMatrixSubjectAfterNegativeObject(
+        tokens,
+        origTokens,
+        k,
+        k === subVerbEnd ? subVerbTok : tokens[k - 1],
+        k === subVerbEnd ? subSawInOutParticle : (tokens[k - 1] === "in" || tokens[k - 1] === "out"),
+        soleMatrixAuxIdx,
+      );
+      if (nextSubjIdx > k) {
+        // Subordinate negative direct object ("ask no questions | engineers will ...", "signed no forms | Kenji will ...")
+        return nextSubjIdx;
+      }
     }
     if (
       tok === "no" ||
@@ -2423,17 +2496,20 @@ function isNominalPredicativelyCancelled(sent) {
     for (const pos of positions) {
       if (isPositionNegated(hayCps, pos, origCps)) continue;
       if (NOMINAL_CANCEL_PARTICIPLES.has(term)) {
-        // Distinguish attributive NP modifiers ("[DET] cancelled ...", "[DET] [ADV] cancelled ...", e.g.
-        // "the cancelled manual rotation", "the previously cancelled ...", "the now cancelled ...") from
-        // active or passive cancellation predicates ("Manual rotation ... was recently cancelled",
-        // "We recently cancelled manual rotation ...", "The team cancelled manual rotation ...").
+        // Distinguish attributive NP modifiers ("[DET|EXEC_VERB] cancelled ...", "[DET|EXEC_VERB] [ADV] cancelled ...",
+        // e.g. "the cancelled manual rotation", "the previously cancelled ...", "the now cancelled ...",
+        // "Perform previously cancelled ...", "Perform recently cancelled ...") from active or passive cancellation
+        // predicates ("Manual rotation ... was recently cancelled", "We recently cancelled manual rotation ...",
+        // "The team cancelled manual rotation ...").
         const beforeStr = hayCps.slice(Math.max(0, pos - 40), pos).join("");
         const beforeWords = beforeStr.trim().split(/\s+/).filter(Boolean);
         const prev1 = beforeWords.length >= 1 ? beforeWords[beforeWords.length - 1] : null;
         const prev2 = beforeWords.length >= 2 ? beforeWords[beforeWords.length - 2] : null;
-        const isDet = (w) => w !== null && (DETERMINER_WORDS.has(w) || POSITIVE_SUBJECT_DETERMINERS.has(w));
+        const isDetOrExec = (w) =>
+          w !== null &&
+          (DETERMINER_WORDS.has(w) || POSITIVE_SUBJECT_DETERMINERS.has(w) || AFFIRMATIVE_EXEC_LEAD_WORDS.has(w));
         const isCancelAdv = (w) => w !== null && (isSpineAdverb(w) || ATTRIBUTIVE_CANCEL_ADVERBS.has(w));
-        const isAttributiveMod = isDet(prev1) || (isDet(prev2) && isCancelAdv(prev1));
+        const isAttributiveMod = isDetOrExec(prev1) || (isDetOrExec(prev2) && isCancelAdv(prev1));
         if (isAttributiveMod) continue;
       }
       return true;

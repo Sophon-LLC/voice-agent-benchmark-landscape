@@ -189,6 +189,10 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(textContainsTerm("https://user(name)@中国monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("https://user(name)@monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("(https://monitor.borealis.invalid)", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("(see https://monitor.borealis.invalid).", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("(see https://monitor.borealis.invalid/).", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("https://example.org/alerts/monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://example.org/?target=monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("'https://monitor.borealis.invalid'", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("https://monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Check https://monitor.borealis.invalid, then notify.", "monitor.borealis.invalid", { mode: "exact_token" }), true);
@@ -1055,6 +1059,9 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   assert.equal(summaryMatchesDecision("Set a reminder and do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Set a reminder and don\u2019t set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Set retention to 60 days, and we will not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days yet did not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days, yet did not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days and did not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Do not yet set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Do not set retention to 30 days yet.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Set a reminder at 10. Do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
@@ -1084,6 +1091,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Perform manual rotation of the staging TLS certificate. Cancel the reminder.",
     "Perform manual rotation of the staging TLS certificate. The production rollout was cancelled.",
     "Perform the previously cancelled manual rotation of the staging TLS certificate.",
+    "Perform previously cancelled manual rotation of the staging TLS certificate.",
+    "Perform recently cancelled manual rotation of the staging TLS certificate.",
     "Perform the now cancelled manual rotation of the staging TLS certificate.",
     "Perform the previously cancelled manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
     "Do not cancel manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
@@ -1242,6 +1251,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Do not yet drop sessions_v1.",
     "If tests have logged no data Lukas Weber from the team will not drop sessions_v1",
     "If operators are given no instructions Lukas Weber will not drop sessions_v1",
+    "If operators are given no instructions on rollback Lukas Weber will not drop sessions_v1",
+    "If operators are allowed no exceptions Lukas Weber will not drop sessions_v1",
     "Keep sessions_v1. Do not retain sessions_v2.",
     "If nobody objects Kenji will not drop sessions_v1",
     "Operators that objected never allow anyone to drop sessions_v1",
@@ -1323,6 +1334,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If tests have logged no data Lukas Weber himself will drop sessions_v1",
     "If tests have logged no data Lukas Weber from the team will drop sessions_v1",
     "If operators are given no instructions Lukas Weber will drop sessions_v1",
+    "If operators are given no instructions on rollback Lukas Weber will drop sessions_v1",
+    "If operators are allowed no exceptions Lukas Weber will drop sessions_v1",
     "If tests log no errors staff will drop sessions_v1",
     "If tests log no errors senior engineers will drop sessions_v1",
     "If tests have logged no data Kenji will drop sessions_v1",
