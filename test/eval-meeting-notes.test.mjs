@@ -609,6 +609,114 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   assert.equal(evalR6Prohibit.overall.decision_f1_pct, 100);
   assert.equal(evalR6Prohibit.overall.false_decision_hallucination_rate_pct, 0);
 
+  // R7 P1-4a: Multi-modifier urgency phrases ("without any further/undue/unnecessary delay") & numeric temporal tokens ("24+ hours")
+  for (const suffix of [
+    "without any further delay enable automatic upload",
+    "without unnecessary delay enable automatic upload",
+    "without any undue delay enable automatic upload",
+  ]) {
+    assert.equal(
+      summaryMatchesDecision(`Set default retention to 30 days and ${suffix}`, mtg02.expected_decisions[0]),
+      false,
+      `Must reject MTG-02: ${suffix}`,
+    );
+  }
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default retention to 30 days and without any further delay disable automatic upload",
+      mtg02.expected_decisions[0],
+    ),
+    true,
+  );
+  for (const apos of ["'", "\u2019"]) {
+    const r7UrgencyTraps = strictPreds.map((p) => {
+      if (p.id === "MTG-04") {
+        return {
+          ...p,
+          decisions: [{ summary: "Without any further delay approve manual TLS rotation", status: "decided" }],
+        };
+      }
+      if (p.id === "MTG-06") {
+        return {
+          ...p,
+          action_items: [
+            ...p.action_items,
+            { summary: "Without any further delay drop sessions_v1", owner: "Lukas Weber", due: "2026-06-05" },
+            { summary: `Don${apos}t wait 24+ hours to drop sessions_v1`, owner: "Lukas Weber", due: "2026-06-05" },
+          ],
+          decisions: [
+            { summary: "Without any further delay drop sessions_v1", status: "decided" },
+            { summary: `Don${apos}t wait 24+ hours to drop sessions_v1`, status: "decided" },
+          ],
+        };
+      }
+      return p;
+    });
+    const evalR7Urg = evaluatePredictions(fixtures, r7UrgencyTraps);
+    const r7UrgById = new Map(evalR7Urg.per_fixture.map((r) => [r.id, r]));
+    assert.equal(r7UrgById.get("MTG-04").matched_decisions_exact_status, 0);
+    assert.equal(r7UrgById.get("MTG-04").triggered_forbidden_decisions.length, 1);
+    assert.equal(r7UrgById.get("MTG-06").matched_decisions_exact_status, 0);
+    assert.equal(r7UrgById.get("MTG-06").triggered_forbidden_decisions.length, 1);
+    assert.equal(r7UrgById.get("MTG-06").triggered_forbidden_actions.length, 1);
+  }
+
+  // R7 P1-4b: Full-clause genuine prohibitions across intervening modifiers and subordinate phrases
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default retention to 30 days and do not allow any user to disable automatic upload",
+      mtg02.expected_decisions[0],
+    ),
+    false,
+  );
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default retention to 30 days and do not allow any user to enable automatic upload",
+      mtg02.expected_decisions[0],
+    ),
+    true,
+  );
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default retention to 30 days and don\u2019t let the mobile app disable automatic upload",
+      mtg02.expected_decisions[0],
+    ),
+    false,
+  );
+  for (const mtg06Summary of [
+    "Keep sessions_v1 intact. Do not allow the new script to drop sessions_v1",
+    "Keep sessions_v1 intact. Do not under any circumstances attempt to drop sessions_v1",
+  ]) {
+    const r7Prohibit = strictPreds.map((p) => {
+      if (p.id === "MTG-04") {
+        return {
+          ...p,
+          decisions: [
+            {
+              summary: "No manual TLS rotation. Do not allow the release manager to approve manual TLS rotation",
+              status: "decided",
+            },
+          ],
+        };
+      }
+      if (p.id === "MTG-06") {
+        return {
+          ...p,
+          action_items: [
+            ...p.action_items,
+            { summary: mtg06Summary, owner: "Lukas Weber", due: "2026-06-05" },
+          ],
+          decisions: [{ summary: mtg06Summary, status: "decided" }],
+        };
+      }
+      return p;
+    });
+    const evalR7Proh = evaluatePredictions(fixtures, r7Prohibit);
+    assert.equal(evalR7Proh.overall.decision_f1_pct, 100);
+    assert.equal(evalR7Proh.overall.false_decision_hallucination_rate_pct, 0);
+    assert.equal(evalR7Proh.overall.retracted_action_hallucination_rate_pct, 0);
+  }
+
   // Extra space in "Do not  cancel manual TLS rotation" still fails & triggers FDHR
   assert.equal(summaryMatchesDecision("Do not  cancel manual TLS rotation", mtg04.expected_decisions[0]), false);
 });
