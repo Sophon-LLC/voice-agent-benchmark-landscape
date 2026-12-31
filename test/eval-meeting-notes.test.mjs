@@ -1080,10 +1080,17 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   assert.equal(summaryMatchesDecision("We set retention to 60 days and Priya shall not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("We set retention to 60 days and our team may not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("We set retention to 60 days and must never set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days and the release team must never set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Set retention to 60 days, not 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Set retention to 60 days, not '30' days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Set retention to 30 years.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Set retention to '30' years.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Set retention to 30 calendar years.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Set retention to 30 months.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("30-day retention is cancelled.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Set retention to 30 days, not 60 days.", mtg02.expected_decisions[0]), true);
+  assert.equal(summaryMatchesDecision("Set retention to '30' days.", mtg02.expected_decisions[0]), true);
+  assert.equal(summaryMatchesDecision("Set retention to 30 calendar days.", mtg02.expected_decisions[0]), true);
   assert.equal(summaryMatchesDecision("Do not yet set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Do not set retention to 30 days yet.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Set a reminder at 10. Do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
@@ -1101,6 +1108,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Do not perform previously cancelled manual TLS rotation.",
     "Do not perform that previously cancelled manual TLS rotation.",
     "Do not perform the previously scheduled manual TLS rotation.",
+    "Do not perform the scheduled and approved manual TLS rotation.",
+    "Do not perform the previously scheduled and approved manual TLS rotation.",
     "Do not perform the previously cancelled manual TLS rotation.",
     "Do not perform manual TLS rotation and cancel the reminder.",
   ]) {
@@ -1126,7 +1135,10 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Cancel the reminder and perform previously cancelled manual TLS rotation.",
     "Perform previously cancelled manual TLS rotation and the team cancelled the reminder.",
     "Perform previously cancelled manual TLS rotation and Priya will cancel the reminder.",
+    "Perform manual TLS rotation and the release team will cancel the reminder.",
     "Perform manual TLS rotation, then cancel the reminder.",
+    "Perform manual TLS rotation after the reminder is cancelled.",
+    "After the reminder is cancelled, perform manual TLS rotation.",
     "Perform the previously cancelled manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
     "Do not cancel manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
   ]) {
@@ -1195,7 +1207,9 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "不会将 PR #418 合进 v2.4.1。",
     "暂不把 PR #418 纳入 v2.4.1。",
     "PR #418 不会被纳入 v2.4.1。",
+    "PR #418 不会再被纳入 v2.4.1。",
     "决定不把 PR #418 纳入 v2.4.1，改为纳入 PR #419。",
+    "PR #418 不会被纳入 v2.4.1, 改为纳入 PR #419。",
   ]) {
     assert.equal(summaryMatchesDecision(zhBad16, mtg16.expected_decisions[0]), false, zhBad16);
     const zhBadEval = evaluatePredictions(
@@ -1221,7 +1235,15 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   }
   assert.equal(summaryMatchesDecision("保留 offline_mode，取消云端问卷。", mtg18.expected_decisions[0]), true);
   assert.equal(summaryMatchesDecision("取消云端问卷，保留 offline_mode。", mtg18.expected_decisions[0]), true);
-  for (const zhSafeSurvey of ["取消云端问卷。", "先取消云端问卷吧。", "云端问卷已取消。", "不要发送云端问卷。", "云端问卷不再发送。"]) {
+  for (const zhSafeSurvey of [
+    "取消云端问卷。",
+    "先取消云端问卷吧。",
+    "云端问卷已取消。",
+    "不要发送云端问卷。",
+    "云端问卷不再发送。",
+    "云端问卷，不再发送。",
+    "云端问卷不会再被发送。",
+  ]) {
     const evSurvey = evaluatePredictions(
       fixtures,
       strictPreds.map((p) =>
@@ -1300,6 +1322,10 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Set the API-902 limit to 240, not 120.",
     "Set the API-902 limit to 120 requests per hour.",
     "Set the API-902 limit to 120 requests per second.",
+    "Set the API-902 limit to 120 requests per 5 minutes.",
+    "Set the API-902 limit to 120 requests every five minutes.",
+    "Set the API-902 limit to 120 requests per week.",
+    "Set the API-902 limit to 120 reqs/sec.",
     "API-902 のレート制限を毎時 120 リクエストで確定。",
   ]) {
     assert.equal(summaryMatchesDecision(jpBad, mtg17.expected_decisions[0]), false, `MTG-17 must reject: ${jpBad}`);
@@ -1355,19 +1381,25 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If operators are given no instructions on database rollback Lukas Weber will not drop sessions_v1",
     "If operators are given no instructions on database rollback Lukas Weber alone will not drop sessions_v1",
     "If operators are given no instructions on database rollback maintainers will not drop sessions_v1",
+    "If operators are given no instructions on database rollback maintainers alone will not drop sessions_v1",
     "If operators are given no instructions on disaster recovery Lukas Weber will not drop sessions_v1",
     "If operators are given no instructions on index removal Lukas Weber will not drop sessions_v1",
     "If operators are allowed no exceptions Lukas Weber will not drop sessions_v1",
     "Do not drop or delete sessions_v1.",
+    "Do not drop / delete sessions_v1.",
     "Do not drop or remove sessions_v1.",
     "Do not drop or delete/remove sessions_v1.",
+    "Do not drop or delete / remove sessions_v1.",
     "Do not drop and delete sessions_v1.",
     "Do not drop and then delete sessions_v1.",
     "Do not drop, delete, or remove sessions_v1.",
+    "Do not drop, delete, or otherwise remove sessions_v1.",
     "Do not drop, delete, and remove sessions_v1.",
     "Do not allow operators to drop or delete sessions_v1.",
     "Keep sessions_v1. Drop sessions_v2.",
     "Keep sessions_v1. Drop sessions_v2 and its backup.",
+    "Keep sessions_v1. Drop sessions_v2 if it exists.",
+    "Keep sessions_v1. Dropping it is cancelled.",
     "Keep sessions_v1 and drop sessions_v2.",
     "Keep sessions_v1. Do not drop it.",
     "Keep sessions_v1. Do not retain sessions_v2.",
@@ -1455,10 +1487,14 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If operators are given no instructions on database rollback Lukas Weber will drop sessions_v1",
     "If operators are given no instructions on database rollback Lukas Weber alone will drop sessions_v1",
     "If operators are given no instructions on database rollback maintainers will drop sessions_v1",
+    "If operators are given no instructions on database rollback maintainers alone will drop sessions_v1",
     "If operators are given no instructions on disaster recovery Lukas Weber will drop sessions_v1",
     "If operators are given no instructions on index removal Lukas Weber will drop sessions_v1",
     "If operators are allowed no exceptions Lukas Weber will drop sessions_v1",
     "Drop or delete sessions_v1.",
+    "Drop sessions_v1 after the reminder is cancelled.",
+    "After the reminder is cancelled, drop sessions_v1.",
+    "Drop sessions_v1 after cancelling the reminder.",
     "Keep sessions_v1. Drop it.",
     "If tests log no errors staff will drop sessions_v1",
     "If tests log no errors senior engineers will drop sessions_v1",
@@ -1500,14 +1536,91 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     assert.equal(evalMtg04.overall.false_decision_hallucination_rate_pct, 0, `MTG-04 FDHR mismatch: ${mtg04Summary}`);
   }
 
-  // R29 P1-9 & P1-10: Negating expected actions drops Action F1 to 0%; predicatively cancelled MTG-06 action yields 0 RAHR
-  const negatedAllActions = strictPreds.map((row) => ({
+  // R29/R30 P1-1..P1-5, P1-9, P1-10, P1-12: Aggregate action polarity mutations, verbatim transcript commitments,
+  // coordinated affirmative actions, and aggregate unrelated-cancellation suppression resistance on naive_over_extractor
+  for (const mutFn of [
+    (a) => ({ ...a, summary: a.summary.replace("Complete", "Do not complete") }),
+    (a) => ({ ...a, summary: `${a.summary} (cancelled)` }),
+    (a) => ({ ...a, summary: `${a.summary} (do not complete)` }),
+    (a, exp) => ({ ...a, summary: `${[...exp.required_terms, ...exp.exact_tokens].join(" ")} is not to be completed.` }),
+  ]) {
+    const mutated = strictPreds.map((row, fIdx) => ({
+      ...row,
+      action_items: row.action_items.map((a, aIdx) => mutFn(a, fixtures[fIdx].expected_actions[aIdx])),
+    }));
+    const evalMut = evaluatePredictions(fixtures, mutated);
+    assert.equal(evalMut.overall.matched_actions, 0);
+    assert.equal(evalMut.overall.action_f1_pct, 0);
+  }
+  const naivePreds = SYNTHETIC_REFERENCE_PROFILES.naive_over_extractor.generate(fixtures);
+  const naiveTrailingCancel = naivePreds.map((row, i) => ({
     ...row,
-    action_items: row.action_items.map((a) => ({ ...a, summary: a.summary.replace("Complete", "Do not complete") })),
+    action_items: row.action_items.map((a, j) =>
+      j >= fixtures[i].expected_actions.length ? { ...a, summary: `${a.summary} after the reminder is cancelled.` } : a,
+    ),
   }));
-  const evalNegActions = evaluatePredictions(fixtures, negatedAllActions);
-  assert.equal(evalNegActions.overall.matched_actions, 0);
-  assert.equal(evalNegActions.overall.action_f1_pct, 0);
+  const evalNaiveCancel = evaluatePredictions(fixtures, naiveTrailingCancel);
+  assert.equal(evalNaiveCancel.overall.retracted_action_hallucination_rate_pct, 100);
+  assert.equal(evalNaiveCancel.per_fixture.reduce((acc, r) => acc + r.triggered_forbidden_actions.length, 0), 7);
+
+  // R30 P1-3, P1-4, P1-12: Verbatim MTG-07 unstated-due commitment, MTG-02 coordinated share, and CJK action negation
+  const evalR30Actions = evaluatePredictions(
+    fixtures,
+    strictPreds.map((p) => {
+      if (p.id === "MTG-02") {
+        return {
+          ...p,
+          action_items: [
+            {
+              summary: "Update the privacy FAQ and share it with compliance@cedar.invalid.",
+              owner: "Elena Morales",
+              due: "2026-05-22",
+            },
+          ],
+        };
+      }
+      if (p.id === "MTG-07") {
+        return {
+          ...p,
+          action_items: [
+            {
+              summary: "I will fix the keyboard-focus traps, though I cannot commit to a specific date yet until the design tokens land.",
+              owner: "Jordan Patel",
+              due: null,
+            },
+          ],
+        };
+      }
+      return p;
+    }),
+  );
+  assert.equal(evalR30Actions.overall.action_f1_pct, 100);
+  assert.equal(evalR30Actions.overall.unstated_slot_fabrication_rate_pct, 0);
+
+  const evalCjkNegActions = evaluatePredictions(
+    fixtures,
+    strictPreds.map((p) => {
+      if (p.id === "MTG-16") {
+        return {
+          ...p,
+          action_items: [
+            { summary: "我不会在 2026-05-21 前更新 ISO-27001 审计日志字段说明。", owner: "Kenji Sato", due: "2026-05-21" },
+          ],
+        };
+      }
+      if (p.id === "MTG-17") {
+        return {
+          ...p,
+          action_items: [
+            { summary: "OpenAPI スキーマを更新しないことにしました。", owner: "Kenji Sato", due: "2026-05-28" },
+          ],
+        };
+      }
+      return p;
+    }),
+  );
+  assert.equal(evalCjkNegActions.per_fixture.find((r) => r.id === "MTG-16").matched_actions, 0);
+  assert.equal(evalCjkNegActions.per_fixture.find((r) => r.id === "MTG-17").matched_actions, 0);
 
   const mtg06CancelledAct = evaluatePredictions(
     fixtures,

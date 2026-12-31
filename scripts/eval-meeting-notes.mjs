@@ -445,7 +445,7 @@ const TITLE_CASE_NAME_RE = /^[A-Z][a-z]+$/;
 const LATIN_LETTER_RE = /^\p{Script=Latin}$/u;
 const NUMERIC_MAGNITUDE_PREFIX_RE = /[十百千万萬亿億兆]\s*$/;
 const NUMERIC_LEFT_NEG_RE =
-  /(?:不是|而非|不再是|不再为|非|除了)\s*$|\b(?:not(?:\s+(?:to|at|for|as|by|every|per))?|no\s+longer|never|instead\s+of|rather\s+than|other\s+than|except(?:\s+for)?|excluding|without)\s+(?:the\s+|a\s+|an\s+|every\s+|per\s+)?$/i;
+  /(?:不是|而非|不再是|不再为|非|除了)\s*['"`\u2018\u201C\u300C\u300E]?$|\b(?:not(?:\s+(?:to|at|for|as|by|every|per))?|no\s+longer|never|instead\s+of|rather\s+than|other\s+than|except(?:\s+for)?|excluding|without)\s+(?:the\s+|a\s+|an\s+|every\s+|per\s+)?['"`\u2018\u201C\u300C\u300E]?$/i;
 const NUMERIC_MAGNITUDE_SUFFIX_RE = /^\s*(?:[十百千万萬亿億兆倍]|(?:thousand|million|billion|trillion)\b)/i;
 const NUMERIC_CJK_UNIT =
   "(?:(?:件|回|次|条|个|日|天|秒|分钟|分|小时|時間|時|リクエスト)(?:\\s*[\\/\\uFF0F]\\s*(?:秒|分钟|分|小时|時間|時|日|天|s|sec|min|hr|h|d))?|[\\/\\uFF0F]\\s*(?:分钟|分|秒|小时|時間|時|日|天)|req\\s*[\\/\\uFF0F]\\s*min|rpm)";
@@ -492,13 +492,22 @@ const TOPIC_NOUN_FALLBACK_TERMS = new Set([
   "合意",
 ]);
 const NEG_CLAUSE_LOOKAHEAD =
-  "(?:(?:we|they|it|he|she|you|i|(?:the|our|their|my|your|this|that)\\s+[a-z0-9_-]+|[a-z][a-z0-9_-]+(?:\\s+[a-z][a-z0-9_-]+)?)\\s+)?(?:(?:do|does|did|will|would|shall|should|must|can|could|may|might|is|are|was|were|am|has|have|had|need|ought|dare)\\s+(?:not|never)|(?:don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|shan't|shant|shouldn't|shouldnt|mustn't|mustnt|cannot|can't|cant|couldn't|couldnt|mayn't|mightn't|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|needn't|oughtn't|daren't)|never|not|no\\s+longer)\\b";
+  "(?:(?:we|they|it|he|she|you|i|(?:the|our|their|my|your|this|that)\\s+[a-z0-9_-]+(?:\\s+[a-z0-9_-]+){0,2}|[a-z][a-z0-9_-]+(?:\\s+[a-z][a-z0-9_-]+)?)\\s+)?(?:(?:do|does|did|will|would|shall|should|must|can|could|may|might|is|are|was|were|am|has|have|had|need|ought|dare)\\s+(?:not|never)|(?:don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|shan't|shant|shouldn't|shouldnt|mustn't|mustnt|cannot|can't|cant|couldn't|couldnt|mayn't|mightn't|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|needn't|oughtn't|daren't)|never|not|no\\s+longer)\\b";
 const CLAUSE_BIND_SPLIT_RE = new RegExp(
-  `(?:\\.(?=\\s|$)|[!?;。！？；\\n]|，(?!\\d)|(?:,\\s*|\\s+)(?:but|however|whereas|while)\\s+|,\\s*(?:yet|then)\\s+|\\s+(?:yet|and)\\s+(?=${NEG_CLAUSE_LOOKAHEAD}))+`,
+  `(?:\\.(?=\\s|$)|[!?;。！？；\\n]|(?:,\\s*|\\s+)(?:but|however|whereas|while|even\\s+though|although|though)\\s+|,\\s*(?:yet|then)\\s+|\\s+(?:yet|and)\\s+(?=${NEG_CLAUSE_LOOKAHEAD}))+`,
   "i",
 );
 const IND_AND_VERB_CLAUSE_RE =
-  /(?:,\s*|\s+)and\s+(?=(?:(?:we|they|it|he|she|you|i|(?:the|our|their|my|your)\s+[a-z0-9_-]+|[a-z][a-z0-9_-]+(?:\s+[a-z][a-z0-9_-]+)?)\s+)?(?:(?:will|would|should|shall|must|can|could|may|might|did|do|does|have|has|had|are|is|was|were)\s+)?(?:(?:recently|already|also|then|now|immediately|just|still)\s+)?(?:cancel|cancelled|canceled|abort|aborted|halt|halted|skip|skipped|retract|retracted|scratch|scratched|perform|execute|run|resume|restart|retry|rerun|re-run|schedule|trigger|rotate|export|push|publish|drop|delete|remove|keep|retain|preserve|set|enable|disable|approve|reject|adopt|ship|launch|complete|update|add|finalize|fix|record|draft|profile|share|write|document|archive|open)\b)/gi;
+  /(?:,\s*|\s+)and\s+(?=(?:(?:we|they|it|he|she|you|i|(?:the|our|their|my|your)\s+[a-z0-9_-]+(?:\s+[a-z0-9_-]+){0,2}|[a-z][a-z0-9_-]+(?:\s+[a-z][a-z0-9_-]+)?)\s+)?(?:(?:will|would|should|shall|must|can|could|may|might|did|do|does|have|has|had|are|is|was|were)\s+)?(?:(?:recently|already|also|then|now|immediately|just|still)\s+)?(?:cancel|cancelled|canceled|abort|aborted|halt|halted|skip|skipped|retract|retracted|scratch|scratched|perform|execute|run|resume|restart|retry|rerun|re-run|schedule|trigger|rotate|export|push|publish|drop|delete|remove|keep|retain|preserve|set|enable|disable|approve|reject|adopt|ship|launch|complete|update|add|finalize|fix|record|draft|profile|share|write|document|archive|open)\b)/gi;
+const TRAILING_SUB_CLAUSE_SPLIT_RE =
+  /(?:,\s*|\s+)(?:after|before|once|when|whenever|until|because|since|unless|as\s+soon\s+as)\s+(?=(?:(?:cancelling|canceling|aborting|halting|skipping|retracting|scratching)\b|(?:(?:the|a|an|this|that|our|their|my|your)\s+[a-z0-9_-]+(?:\s+[a-z0-9_-]+){0,2}|we|they|it|he|she|you|i|[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+(?:is|are|was|were|has|have|had|will|would|shall|should|can|could|may|might|did|do|does|cancel|cancels|cancelled|canceled|abort|aborts|aborted|halt|halts|halted|skip|skips|skipped|retract|retracts|retracted|scratch|scratches|scratched)\b))/gi;
+const INITIAL_TEMPORAL_SUB_CLAUSE_RE =
+  /^(?:after|once|when|whenever|because|since|before)\s+[^,]{3,80},\s+/i;
+const CJK_COMMA_SPLIT_RE = /(?:，(?!\d)|,\s*(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]))/gu;
+const ZH_SHORT_SUBJECTLESS_NEG_RE =
+  /^(?:已|已经|将|会|决定|暂|先|都|均|均已)?(?:不再|不要|不会|不能|不可|不应|不得|不必|不用|暂不|先不|没有|没|未|不|取消|撤销|撤回|中止|终止|放弃|暂缓|搁置)[^，,；;。！？!?\n]{0,8}[。！？!?]?$/;
+const ZH_HAS_AFFIRM_EXEC_VERB_RE =
+  /(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|完成|取消|撤销|撤回|中止|终止|放弃|暂缓|搁置)/;
 const SHARED_OBJ_COORD_LEFT_VERBS = new Set([
   "cancel",
   "cancelled",
@@ -747,39 +756,47 @@ const NP_GOVERNING_CANCEL_VERBS = new Set([
 const POLICY_ADJECTIVE_DISALLOWED = new Set(["indefinite", "unlimited", "automatic"]);
 const DIRECT_ANAPHORA_RE =
   /\b(?:it|them)\b|(?:它|それ|これ)|\b(?:this|that)\b(?=\s*(?:$|[.,;!?]|immediately|now|today|soon|too|also|instead|anyway))/i;
+const TRAILING_CONDITIONAL_TAIL_RE =
+  /\s+(?:if|when|whenever|unless|because|since|after|before|until|while|where)\b.*$/i;
 const ZH_NEG_HEAD =
   "(?:不再|不要|不会|不能|不可|不可以|不应|不应该|不得|不必|不用|不需|不需要|不打算|不准备|不计划|不考虑|不建议|不支持|不同意|不批准|不决定|暂不|先不|决不|绝不|永不|拒不|并不|并未|并没有|没有|没|未|未能|未曾|尚未|切勿|勿|禁止|严禁|不)";
 const ZH_DOUBLE_NEG_RE = /(?:不能不|不会不|不得不|并非不|并不是不|不是不|无不|不敢不)\s*$/;
-const ZH_PRE_VERB_NEG_RE = new RegExp(`${ZH_NEG_HEAD}\\s*(?:再|继续|去|予|予以|被|遭|受|获)?\\s*$`);
-const ZH_BA_DISPOSAL_NEG_RE = new RegExp(`${ZH_NEG_HEAD}\\s*(?:再|继续)?\\s*(?:把|将|被|让|由)[^，,；;。！？!?\\n]{1,40}$`);
+const ZH_PRE_VERB_NEG_RE = new RegExp(`${ZH_NEG_HEAD}\\s*(?:再|继续|去|予|予以)?\\s*(?:被|遭|受|获)?\\s*$`);
+const ZH_BA_DISPOSAL_NEG_RE = new RegExp(
+  `${ZH_NEG_HEAD}\\s*(?:再|继续)?\\s*(?:把|将|被|让|由|在|于|向|对|给|替|为|按|从)[^，,；;。！？!?\\n]{1,40}$`,
+);
 const ZH_EXEC_NOUN_NEG_RE = new RegExp(
-  `${ZH_NEG_HEAD}\\s*(?:再|继续|被)?\\s*(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|完成|记录|编写|归档|修复)[^，,；;。！？!?\\n]{0,18}$`,
+  `${ZH_NEG_HEAD}\\s*(?:再|继续)?\\s*(?:被)?\\s*(?:(?:在|于|向|对|给|替|为|按|从)[^，,；;。！？!?\\n]{1,28})?(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|跑|完成|记录|编写|归档|修复)[^，,；;。！？!?\\n]{0,18}$`,
 );
 const ZH_POST_TOPIC_NEG_RE = new RegExp(
-  `^[\\s\\u3000]*(?:已|已经|将|会|决定|暂|先|都|均|均已|全部)?${ZH_NEG_HEAD}\\s*(?:再|继续|被|予|予以)?\\s*(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|跑|完成|写|做|改|查|测|修|建|录|旋转|轮换)`,
+  `^[\\s\\u3000，,]*(?:已|已经|将|会|决定|暂|先|都|均|均已|全部)?${ZH_NEG_HEAD}\\s*(?:再|继续|予|予以)?\\s*(?:被|遭|受|获)?\\s*(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|跑|完成|写|做|改|查|测|修|建|录|旋转|轮换)`,
 );
 const ZH_CLAUSE_ACTION_NEG_RE = new RegExp(
-  `(?:^|[\\s，,；;。！？!?])(?:(?:我们|团队|大家|[A-Za-z][A-Za-z0-9_-]*(?:\\s+[A-Za-z][A-Za-z0-9_-]*)?)\\s*)?(?:决定|确认|同意|已|已经)?${ZH_NEG_HEAD}\\s*(?:再|继续|把|将|被)?\\s*(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|跑|完成|记录|编写|写|做|改|查|测|修|建|录|归档|修复|共享|共有)`,
+  `(?:^|[\\s，,；;。！？!?])(?:(?:我们|我|团队|大家|[A-Za-z][A-Za-z0-9_-]*(?:\\s+[A-Za-z][A-Za-z0-9_-]*)?)\\s*)?(?:决定|确认|同意|已|已经)?${ZH_NEG_HEAD}\\s*(?:再|继续)?\\s*(?:把|将|被)?\\s*(?:(?:在|于|向|对|给|替|为|按|从)[^，,；;。！？!?\\n]{1,28})?(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|跑|完成|记录|编写|写|做|改|查|测|修|建|录|归档|修复|共享|共有)`,
 );
 const JA_POST_VERB_NEG_RE =
   /^[\s\u3000]*(?:(?:は|も|とは|と|には|に)?(?:し(?:ない|ません|なかった|ませんでした|ないで|ていない|ていません|ていなかった|てない|たくない|たくありません|てはならない|てはいけない|てはなりません|てはいけません|てはだめ|てはダメ|ちゃいけない|ちゃだめ)|せず|でき(?:ない|ません|なかった|ませんでした)|され(?:ない|ません|なかった|ませんでした|ないで)|するな)|(?:するべき|すべき|べき|済み)?(?:では|で|じゃ)(?:ない|なく|ありません|なかった))/;
 const JA_CLAUSE_END_NEG_RE =
-  /(?:し(?:ない|ません|なかった|ませんでした|ないで|ていない|ていません|てない|てはならない|てはいけない|てはなりません|てはいけません)|せず|でき(?:ない|ません|なかった)|され(?:ない|ません|なかった)|するな|(?:すべき|べき|では|じゃ)ない)(?:ください|下さい|こと|方針|ように)?[\s\u3000。！？!?]*$/;
+  /(?:し(?:ない|ません|なかった|ませんでした|ないで|ていない|ていません|てない|てはならない|てはいけない|てはなりません|てはいけません)|せず|でき(?:ない|ません|なかった)|され(?:ない|ません|なかった)|するな|(?:すべき|べき|では|じゃ)ない)(?:ください|下さい|こと(?:にした|にしました|にする|にします|になった|になりました)?|方針(?:です|だ)?|予定(?:です|だ)?|つもり(?:です|だ)?|ように|と(?:決めた|決めました|決定した|決定しました|合意した|合意しました))?[\s\u3000。！？!?]*$/;
 const JA_DOUBLE_NEG_SUFFIX_RE =
   /^[\s\u3000]*(?:は|も)?し(?:ない|ません)(?:わけ|こと)(?:では|で|じゃ|は)(?:ない|ありません)/;
 const SERIAL_VERB_LIST_NEG_RE =
-  /\b(?:not|never|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|shan't|shant|shouldn't|shouldnt|mustn't|mustnt|cannot|can't|cant|couldn't|couldnt|mayn't|mightn't|needn't|oughtn't|to)\s+[a-z]+(?:(?:,\s*[a-z]+)+(?:\s*,?\s*(?:or|and))?|,\s*(?:or|and)?)\s*$/i;
+  /\b(?:not|never|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|shan't|shant|shouldn't|shouldnt|mustn't|mustnt|cannot|can't|cant|couldn't|couldnt|mayn't|mightn't|needn't|oughtn't|to)\s+[a-z]+(?:(?:,\s*[a-z]+)+(?:\s*,?\s*(?:or|and))?|,\s*(?:or|and)?)(?:\s+(?:[a-z]+ly|then|ever|also|still|just|simply|even|later|otherwise))*\s*$/i;
 
 const DURATION_UNIT_AFTER_NUM_RE =
-  /^[\s\u3000\p{Dash}]*(?:(years?|yrs?|y|年)|(months?|mos?|个月|ヶ月|か月|カ月)|(weeks?|wks?|w|周|週)|(days?|d|天|日間|日)(?!\s*[\/／])|(hours?|hrs?|hr|h|小时|時間)|(minutes?|mins?|min|m|分钟|分)|(seconds?|secs?|sec|s|秒)|(milliseconds?|ms))\b/iu;
+  /^[\s\u3000\p{Dash}]*(?:(?:calendar|business|working|full|consecutive|rolling|total|fiscal|standard|whole)\s+)?(?:(years?|yrs?|y|年)|(months?|mos?|个月|ヶ月|か月|カ月)|(weeks?|wks?|w|周|週)|(days?|d|天|日間|日)(?!\s*[\/／])|(hours?|hrs?|hr|h|小时|時間)|(minutes?|mins?|min|m|分钟|分)|(seconds?|secs?|sec|s|秒)|(milliseconds?|ms))\b/iu;
 const DURATION_UNIT_CJK_AFTER_NUM_RE =
   /^[\s\u3000]*(?:(年)|(个月|ヶ月|か月|カ月)|(周|週)|(天|日間|日)|(小时|時間)|(分钟|分)|(秒))/u;
 const RATE_PERIOD_AFTER_NUM_RE =
-  /^[\s\u3000]*(?:(?:requests?|req|queries|calls|events|ops|件|回|次|条|リクエスト)[\s\u3000]*)?(?:(?:(?:per|every|an?|[\/／])[\s\u3000]*(?:(seconds?|secs?|sec|s(?![a-z])|秒)|(minutes?|mins?|min|m(?![a-z])|分钟|分)|(hours?|hrs?|hr|h(?![a-z])|小时|時間|時)|(days?|d(?![a-z])|天|日)))|(rps|qps)\b|(rpm)\b|(rph)\b)/iu;
+  /^[\s\u3000]*(?:(?:requests?|reqs?|queries|calls|events|ops|件|回|次|条|リクエスト)[\s\u3000]*)?(?:(?:(?:per|every|an?|[\/／])[\s\u3000]*(?:(\d+(?:\.\d+)?|two|three|four|five|six|seven|eight|nine|ten|fifteen|thirty|sixty)[\s\u3000]*)?(?:(seconds?|secs?|sec|s(?![a-z])|秒)|(minutes?|mins?|min|m(?![a-z])|分钟|分)|(hours?|hrs?|hr|h(?![a-z])|小时|時間|時)|(days?|d(?![a-z])|天|日)|(weeks?|wks?|wk|w(?![a-z])|周|週)|(months?|mos?|mo(?![a-z])|个月|ヶ月|か月)|(years?|yrs?|yr|y(?![a-z])|年)))|(rps|qps)\b|(rpm)\b|(rph)\b)/iu;
 const RATE_PERIOD_BEFORE_NUM_RE =
-  /(?:(毎秒|每秒)|(毎分|每分钟|每分)|(毎時|毎時間|每小时)|(毎日|每天))[\s\u3000]*$/u;
+  /(?:(\d+(?:\.\d+)?)[\s\u3000]*(?:(秒)|(分間?)|(時間|時|小时)|(日|天)|(週|周)|(ヶ月|か月|个月)|(年))(?:ごと|毎|あたり|当たり)|(?:(毎秒|每秒)|(毎分|每分钟|每分)|(毎時|毎時間|每小时)|(毎日|每天)|(毎週|每周)|(毎月|每月)|(毎年|每年)))[\s\u3000]*$/u;
 const ENGLISH_ACTION_NEG_CUE_RE =
-  /\b(?:do\s+not|don't|dont|does\s+not|doesn't|doesnt|did\s+not|didn't|didnt|will\s+not|won't|wont|would\s+not|wouldn't|wouldnt|shall\s+not|shan't|shant|should\s+not|shouldn't|shouldnt|must\s+not|mustn't|mustnt|cannot|can\s+not|can't|cant|could\s+not|couldn't|couldnt|may\s+not|might\s+not|need\s+not|needn't|ought\s+not|oughtn't|never|no\s+need\s+to|refuse\s+to|decline\s+to|decided\s+not\s+to|agreed\s+not\s+to|(?:nobody|no\s+(?:one|[a-z0-9_-]+(?:\s+[a-z0-9_-]+)?))\s+(?:will|would|shall|should|must|can|could|may|might))\s+(?:[a-z]+\s+){0,2}([a-z][a-z0-9_-]*)/i;
+  /\b(?:do\s+not|don't|dont|does\s+not|doesn't|doesnt|did\s+not|didn't|didnt|will\s+not|won't|wont|would\s+not|wouldn't|wouldnt|shall\s+not|shan't|shant|should\s+not|shouldn't|shouldnt|must\s+not|mustn't|mustnt|cannot|can\s+not|can't|cant|could\s+not|couldn't|couldnt|may\s+not|might\s+not|need\s+not|needn't|ought\s+not|oughtn't|is\s+not|isn't|isnt|are\s+not|aren't|arent|was\s+not|wasn't|wasnt|were\s+not|weren't|werent|am\s+not|has\s+not|hasn't|hasnt|have\s+not|haven't|havent|had\s+not|hadn't|hadnt|no\s+longer|never|no\s+need\s+to|refuse\s+to|decline\s+to|decided\s+not\s+to|agreed\s+not\s+to|(?:nobody|no\s+(?:one|[a-z0-9_-]+(?:\s+[a-z0-9_-]+)?))\s+(?:will|would|shall|should|must|can|could|may|might))\s+(?:[a-z]+\s+){0,4}([a-z][a-z0-9_-]*)/i;
+const SLOT_META_PAREN_RE =
+  /\b(?:owner|assignee|unassigned|due|deadline|date|tbd|unstated|unspecified|no\s+owner|no\s+due|no\s+deadline|not\s+yet\s+committed)\b|(?:负责人|截止|未定|待定|未指定)/i;
+const ACTION_CANCEL_OR_NEG_PAREN_RE =
+  /\b(?:cancel|cancelled|canceled|abort|aborted|halt|halted|skip|skipped|retract|retracted|scratch|scratched|do\s+not|don't|dont|never|not\s+to\s+be)\b|(?:取消|撤销|撤回|中止|终止|放弃|暂缓|不要|不再|しない|しません)/i;
 const IRREGULAR_PASSIVE_PARTICIPLES = new Set([
   "given",
   "sent",
@@ -2150,11 +2167,33 @@ function findMatrixSubjectAfterNegativeObject(tokens, origTokens, noIdx, subVerb
           return cand;
         }
       }
-      if (
-        (ROLE_HEAD_NOUNS.has(w) || (SUBORDINATE_OBJECT_NOUNS.has(n1) && isBarePluralMatrixSubject(w))) &&
-        (cand === nextAuxIdx - 1 || SUBJ_PP_BOUNDARY_PREPS.has(tokens[cand + 1]))
-      ) {
-        return cand;
+      if (ROLE_HEAD_NOUNS.has(w) || (SUBORDINATE_OBJECT_NOUNS.has(n1) && isBarePluralMatrixSubject(w))) {
+        let subjHeadEnd = nextAuxIdx;
+        for (let m = cand + 1; m < nextAuxIdx; m += 1) {
+          if (SUBJ_PP_BOUNDARY_PREPS.has(tokens[m])) {
+            subjHeadEnd = m;
+            break;
+          }
+        }
+        let allFocusAfter = true;
+        for (let m = cand + 1; m < subjHeadEnd; m += 1) {
+          const mt = tokens[m];
+          if (
+            mt !== "alone" &&
+            mt !== "only" &&
+            mt !== "too" &&
+            mt !== "himself" &&
+            mt !== "herself" &&
+            mt !== "themselves" &&
+            !isSpineAdverb(mt)
+          ) {
+            allFocusAfter = false;
+            break;
+          }
+        }
+        if (allFocusAfter) {
+          return cand;
+        }
       }
       if (
         SUBJECT_MODIFIER_WORDS.has(w) &&
@@ -2727,11 +2766,18 @@ function isAttributiveParticiple(tokens, idx, floor) {
     t !== null &&
     (DETERMINER_WORDS.has(t) || POSITIVE_SUBJECT_DETERMINERS.has(t) || AFFIRMATIVE_EXEC_LEAD_WORDS.has(t));
   const isCancelAdv = (t) => t !== null && (isSpineAdverb(t) || ATTRIBUTIVE_CANCEL_ADVERBS.has(t));
-  return (
+  if (
     isDetOrExec(prev1) ||
     (isDetOrExec(prev2) && isCancelAdv(prev1)) ||
     (isDetOrExec(prev3) && isCancelAdv(prev2) && isCancelAdv(prev1))
-  );
+  ) {
+    return true;
+  }
+  // Coordinated attributive participle ("the [previously] scheduled and approved manual TLS rotation")
+  if ((prev1 === "and" || prev1 === "or") && idx - 2 >= floor) {
+    return isAttributiveParticiple(tokens, idx - 2, floor);
+  }
+  return false;
 }
 
 function isPositionNegated(hayCps, startIdx, origCps = null, needleLen = 0) {
@@ -2755,8 +2801,17 @@ function isPositionNegated(hayCps, startIdx, origCps = null, needleLen = 0) {
   const serialMatch = SERIAL_VERB_LIST_NEG_RE.exec(rawPreJoined);
   const isBareVerbSlash = (idx) => {
     if (preCps[idx] !== "/") return false;
-    const prevCh = idx > 0 ? preCps[idx - 1] : "";
-    const nextCh = idx + 1 < preCps.length ? preCps[idx + 1] : (startIdx < hayCps.length ? hayCps[startIdx] : "");
+    let l = idx - 1;
+    while (l >= 0 && /\s/.test(preCps[l])) l -= 1;
+    let r = idx + 1;
+    let nextCh = "";
+    while (r < preCps.length && /\s/.test(preCps[r])) r += 1;
+    if (r < preCps.length) {
+      nextCh = preCps[r];
+    } else if (startIdx < hayCps.length) {
+      nextCh = hayCps[startIdx];
+    }
+    const prevCh = l >= 0 ? preCps[l] : "";
     return /[a-z]/i.test(prevCh) && /[a-z]/i.test(nextCh);
   };
   let cut = 0;
@@ -2816,11 +2871,21 @@ function isPositionNegated(hayCps, startIdx, origCps = null, needleLen = 0) {
   }
 
   // Isolate the current coordinated clause tail (after last coordinator, or from "nor" inclusive), while preserving
-  // bare coordinated verbs under a shared left spine ("Do not drop and delete sessions_v1").
+  // bare coordinated verbs ("Do not drop and delete sessions_v1") and coordinated attributive participles inside an NP
+  // ("Do not perform the [previously] scheduled and approved manual TLS rotation").
   let clauseStart = 0;
   for (let k = rawWords.length - 1; k >= 0; k -= 1) {
     if (CLAUSE_COORD_WORDS.has(rawWords[k])) {
       if (rawWords[k] === "and") {
+        if (
+          k >= 1 &&
+          isAttributiveParticiple(rawWords, k - 1, 0) &&
+          (k === rawWords.length - 1 ||
+            rawWords[k + 1].endsWith("ed") ||
+            NOMINAL_CANCEL_PARTICIPLES.has(rawWords[k + 1]))
+        ) {
+          continue;
+        }
         let onlyAdverbsAfter = true;
         for (let m = k + 1; m < rawWords.length; m += 1) {
           if (!isSpineAdverb(rawWords[m])) {
@@ -2881,7 +2946,7 @@ function isPositionNegated(hayCps, startIdx, origCps = null, needleLen = 0) {
     //    (e.g. "Do not drop or delete sessions_v1", "Do not drop or remove sessions_v1",
     //    "Do not drop and delete sessions_v1", "Do not drop, delete, or remove sessions_v1",
     //    "Do not allow operators to drop or delete sessions_v1", "Do not drop sessions_v1 or delete sessions_v1").
-    if (cur === "or" || cur === "and") {
+    if ((cur === "or" || cur === "and") && !(i - 1 >= clauseFloor && isAttributiveParticiple(tokens, i - 1, clauseFloor))) {
       let j = i - 1;
       // Step across optional shared-verb list (e.g. "drop delete" from "drop, delete, or")
       let steppedCoord = false;
@@ -3035,17 +3100,20 @@ function isPositionNegated(hayCps, startIdx, origCps = null, needleLen = 0) {
 
     // 5. Nominal direct-object NP climb & determiner negation:
     //    Scan left across bounded NP modifiers ("Do not perform [previously cancelled manual TLS] rotation",
-    //    "We did not cancel [manual TLS] rotation", "no [manual TLS] rotation") to reach either a determiner
-    //    negator ("no"/"without") or a governing execution/cancellation verb whose own verbal spine then climbs.
+    //    "Do not perform [the previously scheduled and approved manual TLS] rotation", "no [manual TLS] rotation")
+    //    to reach either a determiner negator ("no"/"without") or a governing execution/cancellation verb.
     if (!steppedVerb && steps === 1) {
       let climbedNpVerb = false;
-      for (let k = i; k >= Math.max(clauseFloor, i - 7); k -= 1) {
+      for (let k = i; k >= Math.max(clauseFloor, i - 9); k -= 1) {
         const tok = tokens[k];
         if (tok === "no" || tok === "without") {
           const nextTok = k + 1 < tokens.length ? tokens[k + 1] : null;
           if (nextTok && FINITE_AUX_WORDS.has(nextTok)) break;
           negCount += 1;
           break;
+        }
+        if ((tok === "and" || tok === "or") && k - 1 >= clauseFloor && isAttributiveParticiple(tokens, k - 1, clauseFloor)) {
+          continue;
         }
         if (
           FINITE_AUX_WORDS.has(tok) ||
@@ -3127,19 +3195,43 @@ function detectDurationUnitAfter(tail) {
 }
 
 function detectRatePeriodAround(leftTail, rightTail) {
-  const mr = RATE_PERIOD_AFTER_NUM_RE.exec(rightTail);
+  const cleanRight = rightTail.replace(/^['"`\u2019\u201D\u300D\u300F]+/, "");
+  const cleanLeft = leftTail.replace(/['"`\u2018\u201C\u300C\u300E]+$/, "");
+  const mr = RATE_PERIOD_AFTER_NUM_RE.exec(cleanRight);
   if (mr) {
-    if (mr[1] || mr[5]) return "second";
-    if (mr[2] || mr[6]) return "minute";
-    if (mr[3] || mr[7]) return "hour";
-    if (mr[4]) return "day";
+    const rawMult = mr[1];
+    const mult = rawMult !== undefined ? (Number.isFinite(Number(rawMult)) ? Number(rawMult) : rawMult.toLowerCase()) : 1;
+    let base = null;
+    if (mr[2] || mr[9]) base = "second";
+    else if (mr[3] || mr[10]) base = "minute";
+    else if (mr[4] || mr[11]) base = "hour";
+    else if (mr[5]) base = "day";
+    else if (mr[6]) base = "week";
+    else if (mr[7]) base = "month";
+    else if (mr[8]) base = "year";
+    if (base) return mult === 1 ? base : `${mult}:${base}`;
   }
-  const ml = RATE_PERIOD_BEFORE_NUM_RE.exec(leftTail);
+  const ml = RATE_PERIOD_BEFORE_NUM_RE.exec(cleanLeft);
   if (ml) {
-    if (ml[1]) return "second";
-    if (ml[2]) return "minute";
-    if (ml[3]) return "hour";
-    if (ml[4]) return "day";
+    if (ml[1] !== undefined) {
+      const mult = Number(ml[1]);
+      let base = null;
+      if (ml[2]) base = "second";
+      else if (ml[3]) base = "minute";
+      else if (ml[4]) base = "hour";
+      else if (ml[5]) base = "day";
+      else if (ml[6]) base = "week";
+      else if (ml[7]) base = "month";
+      else if (ml[8]) base = "year";
+      if (base) return mult === 1 ? base : `${mult}:${base}`;
+    }
+    if (ml[9]) return "second";
+    if (ml[10]) return "minute";
+    if (ml[11]) return "hour";
+    if (ml[12]) return "day";
+    if (ml[13]) return "week";
+    if (ml[14]) return "month";
+    if (ml[15]) return "year";
   }
   return null;
 }
@@ -3190,8 +3282,11 @@ function numericTermMatchesWithUnit(summary, term, expectedUnit) {
   if (positions.length === 0) return false;
   if (!expectedUnit) return true;
   return positions.some((pos) => {
-    const leftTail = hayCps.slice(Math.max(0, pos - 16), pos).join("");
-    const rightTail = hayCps.slice(pos + needleLen, Math.min(hayCps.length, pos + needleLen + 40)).join("");
+    const leftTail = hayCps.slice(Math.max(0, pos - 24), pos).join("");
+    const rightTail = hayCps
+      .slice(pos + needleLen, Math.min(hayCps.length, pos + needleLen + 48))
+      .join("")
+      .replace(/^['"`\u2019\u201D\u300D\u300F]+/, "");
     if (expectedUnit.ratePeriod) {
       const rp = detectRatePeriodAround(leftTail, rightTail);
       if (rp && rp !== expectedUnit.ratePeriod) return false;
@@ -3224,9 +3319,23 @@ export function summaryMatchesTerms(
   return true;
 }
 
+function stripSlotMetadataParens(clause) {
+  return clause
+    .replace(/\(([^)]*)\)|（([^）]*)）/g, (full, innerEn, innerCjk) => {
+      const inner = (innerEn ?? innerCjk ?? "").trim();
+      if (SLOT_META_PAREN_RE.test(inner) && !ACTION_CANCEL_OR_NEG_PAREN_RE.test(inner)) {
+        return " ";
+      }
+      return ` ${inner} `;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function isActionClauseNegated(clause, requiredTerms) {
-  // Strip parenthetical metadata notes like "(due date not yet committed)" before checking main action commitment polarity.
-  const mainText = clause.replace(/\([^)]*\)|（[^）]*）/g, " ").trim();
+  // Strip ONLY recognized slot-metadata parentheticals (e.g. "(due date not yet committed)", "(owner unassigned)")
+  // while preserving cancellation or prohibition parentheticals ("(cancelled)", "(do not complete)").
+  const mainText = stripSlotMetadataParens(clause);
   if (!mainText) return false;
   if (isNominalPredicativelyCancelled(mainText)) return true;
 
@@ -3239,13 +3348,13 @@ function isActionClauseNegated(clause, requiredTerms) {
     }
   }
 
-  // 2. CJK clause-level action negation ("不要更新 ISO-27001 审计日志", "OpenAPI スキーマを更新しない").
+  // 2. CJK clause-level action negation ("不要更新 ISO-27001 审计日志", "我不会在 2026-05-21 前更新...", "OpenAPI スキーマを更新しないことにしました").
   if (!ZH_DOUBLE_NEG_RE.test(mainText) && ZH_CLAUSE_ACTION_NEG_RE.test(mainText)) return true;
   if (JA_CLAUSE_END_NEG_RE.test(mainText) && !JA_DOUBLE_NEG_SUFFIX_RE.test(mainText)) return true;
 
-  // 3. English leading/main-clause negative commitment cue ("Do not complete ...", "Kenji will not publish ...",
-  //    "No need to ...", "Never cut ..."), evaluated through the syntactic polarity spine so double negations and
-  //    negated delay urgencies ("Do not delay publishing ...", "Do not forget to publish ...") remain affirmative.
+  // 3. English leading/main-clause negative commitment cue ("Do not complete ...", "Migration runbook is not to be
+  //    completed.", "Kenji will not publish ..."), evaluated through the syntactic polarity spine so double negations
+  //    and negated delay urgencies ("Do not delay publishing ...", "Do not forget to publish ...") remain affirmative.
   const cueMatch = ENGLISH_ACTION_NEG_CUE_RE.exec(mainText);
   if (cueMatch) {
     const targetWord = cueMatch[1];
@@ -3269,6 +3378,11 @@ export function summaryMatchesAction(summary, expAction, { exactCaseSensitive = 
   const clauses = splitBindClauses(summary);
   if (clauses.length <= 1) {
     return !isActionClauseNegated(summary, expAction.required_terms);
+  }
+  // If EVERY coordinated clause is affirmative (neither negated nor cancelled), allow an action's required terms and
+  // recipient/exact tokens to span coordinated verbs ("Update the privacy FAQ and share it with compliance@cedar.invalid.").
+  if (clauses.every((clause) => !isActionClauseNegated(clause, expAction.required_terms))) {
+    return true;
   }
   for (const clause of clauses) {
     if (
@@ -3325,8 +3439,61 @@ function splitBindClauses(summary) {
     .split(CLAUSE_BIND_SPLIT_RE)
     .map((s) => s.trim())
     .filter(Boolean);
-  const out = [];
+
+  // Split CJK commas (fullwidth "，" or ASCII ", " before CJK) while keeping topic-comment negative clauses together
+  // ("云端问卷，不再发送。" stays intact, whereas "决定不把 PR #418 纳入 v2.4.1，改为纳入 PR #419。" and "取消云端问卷，保留 offline_mode。" split).
+  const cjkSplit = [];
   for (const seg of primary) {
+    const parts = seg
+      .split(CJK_COMMA_SPLIT_RE)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i];
+      if (
+        cjkSplit.length > 0 &&
+        i > 0 &&
+        ZH_SHORT_SUBJECTLESS_NEG_RE.test(part) &&
+        !ZH_HAS_AFFIRM_EXEC_VERB_RE.test(cjkSplit[cjkSplit.length - 1])
+      ) {
+        cjkSplit[cjkSplit.length - 1] = `${cjkSplit[cjkSplit.length - 1]}，${part}`;
+      } else {
+        cjkSplit.push(part);
+      }
+    }
+  }
+
+  // Split initial comma-terminated temporal/causal subordinate clauses ("After the reminder is cancelled, drop sessions_v1.")
+  // and trailing finite subordinate clauses ("Drop sessions_v1 after the reminder is cancelled.").
+  const subSplit = [];
+  for (const rawSeg of cjkSplit) {
+    const initMatch = INITIAL_TEMPORAL_SUB_CLAUSE_RE.exec(rawSeg);
+    const pieces = [];
+    if (initMatch) {
+      const lead = rawSeg.slice(0, initMatch[0].length).replace(/,\s*$/, "").trim();
+      const rest = rawSeg.slice(initMatch[0].length).trim();
+      if (lead) pieces.push(lead);
+      if (rest) pieces.push(rest);
+    } else {
+      pieces.push(rawSeg);
+    }
+    for (const seg of pieces) {
+      TRAILING_SUB_CLAUSE_SPLIT_RE.lastIndex = 0;
+      let lastCut = 0;
+      let m;
+      while ((m = TRAILING_SUB_CLAUSE_SPLIT_RE.exec(seg)) !== null) {
+        const leftChunk = seg.slice(lastCut, m.index).trim();
+        if (leftChunk.split(/\s+/).length < 2) continue;
+        subSplit.push(leftChunk);
+        lastCut = m.index + m[0].length;
+      }
+      const tail = seg.slice(lastCut).trim();
+      if (tail) subSplit.push(tail);
+    }
+  }
+
+  const out = [];
+  for (const seg of subSplit) {
     IND_AND_VERB_CLAUSE_RE.lastIndex = 0;
     let lastCut = 0;
     let m;
@@ -3338,9 +3505,19 @@ function splitBindClauses(summary) {
         .map((w) => w.replace(/^["'`.,:;()]+|["'`.,:;()]+$/g, ""))
         .filter(Boolean);
       const lastLeft = leftWords.length > 0 ? leftWords[leftWords.length - 1] : "";
-      // Do NOT split bare coordinated verbs sharing a single object ("Do not drop and delete sessions_v1").
+      const leftHasDetBeforeEd =
+        lastLeft.endsWith("ed") &&
+        ((leftWords.length >= 2 &&
+          (DETERMINER_WORDS.has(leftWords[leftWords.length - 2]) ||
+            POSITIVE_SUBJECT_DETERMINERS.has(leftWords[leftWords.length - 2]))) ||
+          (leftWords.length >= 3 &&
+            (DETERMINER_WORDS.has(leftWords[leftWords.length - 3]) ||
+              POSITIVE_SUBJECT_DETERMINERS.has(leftWords[leftWords.length - 3]))));
+      // Do NOT split bare coordinated verbs ("Do not drop and delete sessions_v1") or coordinated attributive
+      // participles inside an NP ("Do not perform the [previously] scheduled and approved manual TLS rotation").
       if (
         leftWords.length < 2 ||
+        leftHasDetBeforeEd ||
         SHARED_OBJ_COORD_LEFT_VERBS.has(lastLeft) ||
         DIRECT_NEG_WORDS.has(lastLeft) ||
         FINITE_AUX_WORDS.has(lastLeft)
@@ -3354,6 +3531,14 @@ function splitBindClauses(summary) {
     if (tail) out.push(tail);
   }
   return out;
+}
+
+function clauseHasDirectAnaphora(clause) {
+  // Inspect only the main clause (before any trailing conditional/temporal sub-clause like "if it exists")
+  // so local conditional pronouns referring to a different explicit object ("Drop sessions_v2 if it exists.")
+  // never falsely bind back to a prior sentence's target ("Keep sessions_v1.").
+  const mainPart = clause.replace(TRAILING_CONDITIONAL_TAIL_RE, "").trim();
+  return DIRECT_ANAPHORA_RE.test(mainPart);
 }
 
 function groupMatchesPolarity(summary, terms, { bindSentence = null, checkNominalCancellation = false } = {}) {
@@ -3417,17 +3602,26 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
   ) {
     return false;
   }
+  const decisionRequiresCancellation = expDecision.required_any_terms.some((t) =>
+    NOMINAL_CANCEL_TERMS.includes(t.trim().toLowerCase()),
+  );
   if (expDecision.required_any_terms.length > 0) {
     // For decided items, required_any_terms carry polarity; for deferred / open_question items,
     // required_any_terms are topic synonyms (e.g. "No decision on Vim keybindings").
     if (expDecision.status === "decided") {
       if (
         !groupMatchesPolarity(summary, expDecision.required_any_terms, {
+          checkNominalCancellation: !decisionRequiresCancellation,
           bindSentence: (sent) =>
             summaryMatchesTerms(sent, expDecision.required_terms, expDecision.exact_tokens, {
               exactCaseSensitive,
               expectedUnits: unitExpectations,
-            }) && !expDecision.disallowed_terms.some((bad) => textContainsPolarityTerm(sent, bad)),
+            }) &&
+            !expDecision.disallowed_terms.some((bad) => {
+              const badIsCancel = NOMINAL_CANCEL_TERMS.includes(bad.trim().toLowerCase());
+              if (!badIsCancel && isNominalPredicativelyCancelled(sent)) return false;
+              return textContainsPolarityTerm(sent, bad);
+            }),
         })
       ) {
         return false;
@@ -3439,14 +3633,16 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
   const clauses = splitBindClauses(summary);
   if (clauses.length <= 1) {
     for (const bad of expDecision.disallowed_terms) {
+      const badIsCancel = NOMINAL_CANCEL_TERMS.includes(bad.trim().toLowerCase());
+      if (!badIsCancel && isNominalPredicativelyCancelled(summary)) continue;
       if (textContainsPolarityTerm(summary, bad)) return false;
     }
     return true;
   }
   // In multi-clause summaries, a disallowed term in another clause rejects the decision iff that clause
-  // targets this decision's required/exact terms, uses direct pronoun anaphora referring back to a prior
-  // target-bearing clause ("Keep sessions_v1. Drop it.", while ignoring local possessives like "Drop sessions_v2
-  // and its backup."), or asserts a global policy adjective ("indefinite"/"unlimited"/"automatic").
+  // targets this decision's required/exact terms, uses direct main-clause pronoun anaphora referring back to a prior
+  // target-bearing clause ("Keep sessions_v1. Drop it."), or asserts a global policy adjective, AND is not itself
+  // predicatively cancelling that disallowed action ("Keep sessions_v1. Dropping it is cancelled.").
   let sawTargetInPriorClause = false;
   for (const clause of clauses) {
     const clauseHasExplicitTarget =
@@ -3455,9 +3651,12 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
         textContainsTerm(clause, tok, { mode: "exact_token", caseSensitive: exactCaseSensitive }),
       );
     const clauseTargetsDecision =
-      clauseHasExplicitTarget || (sawTargetInPriorClause && DIRECT_ANAPHORA_RE.test(clause));
+      clauseHasExplicitTarget || (sawTargetInPriorClause && clauseHasDirectAnaphora(clause));
+    const clauseCancelled = isNominalPredicativelyCancelled(clause);
     for (const bad of expDecision.disallowed_terms) {
-      if (!clauseTargetsDecision && !POLICY_ADJECTIVE_DISALLOWED.has(bad.trim().toLowerCase())) continue;
+      const badLow = bad.trim().toLowerCase();
+      if (!clauseTargetsDecision && !POLICY_ADJECTIVE_DISALLOWED.has(badLow)) continue;
+      if (clauseCancelled && !NOMINAL_CANCEL_TERMS.includes(badLow)) continue;
       if (textContainsPolarityTerm(clause, bad)) return false;
     }
     if (clauseHasExplicitTarget) sawTargetInPriorClause = true;
@@ -3478,7 +3677,7 @@ export function summaryMatchesTriggerGroups(summary, triggerGroups) {
             if (restGroups.every((rg) => rg.some((variant) => textContainsTerm(sent, variant, { mode: "lexical" })))) {
               return true;
             }
-            if (restGroups.length > 0 && cIdx > 0 && DIRECT_ANAPHORA_RE.test(sent)) {
+            if (restGroups.length > 0 && cIdx > 0 && clauseHasDirectAnaphora(sent)) {
               const priorJoined = clauses.slice(0, cIdx).join(" ");
               if (
                 restGroups.every((rg) =>
