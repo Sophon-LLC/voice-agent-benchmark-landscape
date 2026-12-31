@@ -434,8 +434,9 @@ const NUMERIC_CJK_UNIT =
   "(?:(?:件|回|次|条|个|日|天|秒|分钟|分|小时|時間|時|リクエスト)(?:\\s*[\\/\\uFF0F]\\s*(?:秒|分钟|分|小时|時間|時|日|天|s|sec|min|hr|h|d))?|[\\/\\uFF0F]\\s*(?:分钟|分|秒|小时|時間|時|日|天)|req\\s*[\\/\\uFF0F]\\s*min|rpm)";
 const NUMERIC_EN_UNIT = "(?:(?:\\p{Dash})?[a-z]+(?:\\s*[\\/\\uFF0F]\\s*[a-z]+)?(?:\\s+per\\s+[a-z]+)?)";
 const NUMERIC_SHARED_UNIT = `(?:${NUMERIC_CJK_UNIT}|${NUMERIC_EN_UNIT})`;
+const NUMERIC_DEST_NUM = "\\p{Nd}+(?:[,，\\uFE50\\u066C'_\\u2019.\\uFF0E\\uFE52\\u066B]\\p{Nd}+)*";
 const NUMERIC_JA_FROM_RANGE_RE = new RegExp(
-  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:から[^。！？!?\\n,;]*?\\p{Nd}|を[^。！？!?\\n,;]{0,8}\\p{Nd}+(?:[\\s\\u3000]*${NUMERIC_SHARED_UNIT}|[^。！？!?\\n,;]{0,12})?[\\s\\u3000]*(?:に変更|に引き上げ|に引き下げ|に増|に減|に改|へ変更|へ))`,
+  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:から[^。！？!?\\n,;]*?\\p{Nd}|を[^。！？!?\\n,;]{0,8}${NUMERIC_DEST_NUM}(?:[\\s\\u3000]*${NUMERIC_SHARED_UNIT})?(?:[^。！？!?\\n,;]{0,12})?[\\s\\u3000]*(?:に変更|に引き上げ|に引き下げ|に増|に減|に改|へ変更|へ))`,
   "iu",
 );
 const NUMERIC_JA_NEG_REPLACE_RE = new RegExp(
@@ -469,8 +470,47 @@ const TOPIC_NOUN_FALLBACK_TERMS = new Set([
   "合意",
 ]);
 const SENTENCE_SPLIT_RE = /(?:(?<!\d)\.(?!\d)|[!?;。！？；\n])+/;
-const NOMINAL_CANCELLED_RE =
-  /\b(?:cancel|cancelled|canceled|abort|aborted|halt|halted|skip|skipped|retract|retracted|scratch|scratched)\b/i;
+const NOMINAL_CANCEL_TERMS = [
+  "cancel",
+  "cancelled",
+  "canceled",
+  "abort",
+  "aborted",
+  "halt",
+  "halted",
+  "skip",
+  "skipped",
+  "retract",
+  "retracted",
+  "scratch",
+  "scratched",
+];
+const NOMINAL_CANCEL_PARTICIPLES = new Set([
+  "cancelled",
+  "canceled",
+  "aborted",
+  "halted",
+  "skipped",
+  "retracted",
+  "scratched",
+]);
+const COPULA_WORDS = new Set(["is", "are", "was", "were", "be", "been", "being", "remains", "remained", "stays", "stayed"]);
+const SUBJ_PP_BOUNDARY_PREPS = new Set([
+  "on",
+  "from",
+  "in",
+  "at",
+  "with",
+  "of",
+  "for",
+  "by",
+  "without",
+  "under",
+  "to",
+  "within",
+  "across",
+  "during",
+]);
 const ERGATIVE_SUB_VERBS = new Set([
   "fail",
   "fails",
@@ -914,6 +954,56 @@ function validateIsoCalendarDate(val, label) {
  *   inside "rc-2-draft", and "compliance@cedar.invalid" inside "other!compliance@cedar.invalid" or
  *   "compliance@cedar.invalid.evil", while still allowing CJK adjacency like "更新ISO-27001审计日志").
  */
+/**
+ * When a domain-like exact token occurs inside an explicit URL authority (e.g. "https://..."), validate
+ * the complete URL hostname using Node's built-in WHATWG URL parser so percent-encoded continuations
+ * ("%2Eexample.org", "%E4%B8%AD%E5%9B%BD"), userinfo ("user@中国monitor.borealis.invalid"), Unicode
+ * separators ("monitor.borealis.invalid。中国"), and direct CJK adjacency are all judged identically to
+ * standard URL resolution. Returns `null` if the match is NOT inside an explicit URL authority, `true`
+ * if the parsed URL hostname matches `needleStr`, or `false` if it resolves to a distinct/invalid host.
+ */
+function checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr) {
+  const hLen = hayCps.length;
+  const isUrlDelim = (ch) => /[\s"'`<>()[\]{},;]/.test(ch);
+  let tokStart = pos;
+  while (tokStart > 0 && !isUrlDelim(hayCps[tokStart - 1])) tokStart -= 1;
+  let tokEnd = rightIdx;
+  while (tokEnd < hLen && !isUrlDelim(hayCps[tokEnd])) tokEnd += 1;
+  const span = hayCps.slice(tokStart, tokEnd).join("");
+  const relPos = pos - tokStart;
+  const schemeSepIdx = span.lastIndexOf("://", relPos);
+  if (schemeSepIdx <= 0) return null;
+  const authStart = schemeSepIdx + 3;
+  if (authStart > relPos) return null;
+  // Ensure the match is in the authority (before any path "/", query "?", or fragment "#")
+  const between = span.slice(authStart, relPos);
+  if (/[/?#]/.test(between)) return null;
+  let schemeStart = schemeSepIdx;
+  while (schemeStart > 0 && /[A-Za-z0-9+.-]/.test(span[schemeStart - 1])) schemeStart -= 1;
+  if (schemeStart === schemeSepIdx || !/[A-Za-z]/.test(span[schemeStart])) return null;
+  // Find end of the authority component
+  let authEnd = span.length;
+  for (let i = authStart; i < span.length; i += 1) {
+    if (span[i] === "/" || span[i] === "?" || span[i] === "#") {
+      authEnd = i;
+      break;
+    }
+  }
+  let urlSlice = span.slice(schemeStart, authEnd);
+  // Allow a single trailing sentence stop at the very end of the token when no path/slash follows
+  // (e.g. "Visit https://monitor.borealis.invalid." or "访问https://monitor.borealis.invalid。")
+  if (authEnd === span.length && (urlSlice.endsWith(".") || urlSlice.endsWith("\u3002"))) {
+    urlSlice = urlSlice.slice(0, -1);
+  }
+  try {
+    const parsedHost = new URL(urlSlice).hostname;
+    const expectedHost = new URL(`http://${needleStr}`).hostname;
+    return parsedHost === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
 function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } = {}) {
   if (typeof text !== "string" || typeof term !== "string" || term.length === 0) return { hayCps: [], positions: [] };
   const resolvedMode = mode;
@@ -958,18 +1048,15 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
     if (!allEq) continue;
 
     const rightIdx = pos + nLen;
-    // Detect explicit URL authority context ("://" immediately before the contiguous hostname span)
-    // symmetrically for both left and right domain boundary checks.
-    let inUrlContext = false;
-    if (isDomainLikeToken) {
-      let u = pos - 1;
-      while (u >= 0 && (DOMAIN_LABEL_CHAR_RE.test(hayCps[u]) || DOMAIN_SEP_RE.test(hayCps[u]) || hayCps[u] === "-")) {
-        u -= 1;
-      }
-      if (u >= 2 && hayCps[u] === "/" && hayCps[u - 1] === "/" && hayCps[u - 2] === ":") {
-        inUrlContext = true;
+    // Validate explicit URL authorities using Node's built-in WHATWG URL parser (zero dependencies)
+    if (isDomainLikeToken && !isEmailToken) {
+      const urlAuthorityMatch = checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr);
+      if (urlAuthorityMatch !== null) {
+        if (urlAuthorityMatch) positions.push(pos);
+        continue;
       }
     }
+    const inUrlContext = false;
     let leftOk = true;
     if (checkLeft && pos > 0) {
       const prev = hayCps[pos - 1];
@@ -1206,7 +1293,13 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
         }
       } else {
         const sepRe = isDomainLikeToken ? DOMAIN_SEP_RE : IDENT_SEP_RE;
-        if (IDENT_CHAR_RE.test(next) || (inUrlContext && DOMAIN_LABEL_CHAR_RE.test(next))) {
+        if (
+          IDENT_CHAR_RE.test(next) ||
+          (isDomainLikeToken &&
+            next === "%" &&
+            rightIdx + 2 < hLen &&
+            /^[0-9a-f]{2}$/i.test(`${hayCps[rightIdx + 1]}${hayCps[rightIdx + 2]}`))
+        ) {
           rightOk = false;
         } else if (sepRe.test(next)) {
           let k = rightIdx;
@@ -1503,18 +1596,35 @@ function isSubordinateNegativeObject(tokens, origTokens, noIdx, subVerbTok, sawI
     return true;
   }
   // 2.5. Mid-sentence capitalized proper name (including names ending in "s" like "Lukas", "Lukas Weber",
-  //      "Lukas Weber himself", "Carlos", "Thomas", "Kenji") directly before the matrix predicate — evaluated
-  //      BEFORE plural common-noun modifier exclusions so "log no data Lukas [Weber himself] will" is never
-  //      confused with "no data scientists".
+  //      "Lukas Weber himself", "Lukas Weber from the team", "Kenji") directly before the matrix predicate —
+  //      evaluated BEFORE plural common-noun modifier exclusions, inspecting ONLY the subject head before any
+  //      post-nominal preposition ("on duty", "from the team") so modified role NPs ("no senior Linux engineers
+  //      on duty") are never mistaken for personal names while proper names with PPs ("Lukas Weber from the team")
+  //      are recognized cleanly.
   const n2IsCapitalizedName =
     Boolean(origTokens && origTokens[noIdx + 2] && /^\p{Lu}/u.test(origTokens[noIdx + 2])) &&
     !ROLE_HEAD_NOUNS.has(n2) &&
     !SUBJECT_MODIFIER_WORDS.has(n2);
   if (n2IsCapitalizedName && !(subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok))) {
-    if (
-      (nextAuxIdx >= noIdx + 3 && !ROLE_HEAD_NOUNS.has(tokens[nextAuxIdx - 1])) ||
-      (noIdx + 3 < tokens.length && (isSpineAdverb(tokens[noIdx + 3]) || tokens[noIdx + 3] === "never"))
-    ) {
+    if (nextAuxIdx >= noIdx + 3) {
+      let subjHeadEnd = nextAuxIdx;
+      for (let m = noIdx + 2; m < nextAuxIdx; m += 1) {
+        if (SUBJ_PP_BOUNDARY_PREPS.has(tokens[m])) {
+          subjHeadEnd = m;
+          break;
+        }
+      }
+      let headHasRoleNoun = false;
+      for (let m = noIdx + 2; m < subjHeadEnd; m += 1) {
+        if (ROLE_HEAD_NOUNS.has(tokens[m])) {
+          headHasRoleNoun = true;
+          break;
+        }
+      }
+      if (!headHasRoleNoun) {
+        return true;
+      }
+    } else if (noIdx + 3 < tokens.length && (isSpineAdverb(tokens[noIdx + 3]) || tokens[noIdx + 3] === "never")) {
       return true;
     }
   }
@@ -1724,8 +1834,11 @@ function findInnerClauseFloor(tokens, origTokens = null) {
     }
     // Advance past a subordinate negative direct object ("have raised no objections | Kenji will ...",
     // "have raised no objection | engineers will ...", "have given no consent | the team will ...") while
+    // skipping copular predicates ("if tests are green no senior Linux engineers on duty should ...") and
     // preserving modified singular and plural negative matrix subjects ("no staff members should", "no staff member").
-    if (!sawSubNeg && predEnd + 2 < tokens.length && tokens[predEnd] === "no") {
+    const isCopularPredicate =
+      COPULA_WORDS.has(tokens[subAuxIdx]) && Boolean(predVerbTok) && !predVerbTok.endsWith("ing");
+    if (!sawSubNeg && !isCopularPredicate && predEnd + 2 < tokens.length && tokens[predEnd] === "no") {
       let nextAuxIdx = -1;
       for (let m = predEnd + 2; m < tokens.length; m += 1) {
         if (FINITE_AUX_WORDS.has(tokens[m])) {
@@ -2232,14 +2345,45 @@ export function summaryMatchesTerms(summary, requiredTerms, exactTokens = [], { 
   return true;
 }
 
-function isPositiveTermExplicitlyNegated(text, term) {
+function hasAnyNegatedOccurrence(text, term) {
   const trimmed = term.trim();
   if (NEGATED_VERB_PHRASE_RE.test(trimmed) || EXPLICIT_NEGATED_PHRASE_RE.test(trimmed)) return false;
   const { hayCps, origCps, positions } = findTermMatchPositions(text, term, { mode: "lexical" });
-  return positions.length > 0 && positions.every((pos) => isPositionNegated(hayCps, pos, origCps));
+  return positions.some((pos) => isPositionNegated(hayCps, pos, origCps));
 }
 
-function groupMatchesPolarity(summary, terms, { bindSentence = null } = {}) {
+function isNominalPredicativelyCancelled(sent) {
+  for (const term of NOMINAL_CANCEL_TERMS) {
+    const { hayCps, origCps, positions } = findTermMatchPositions(sent, term, { mode: "lexical" });
+    for (const pos of positions) {
+      if (isPositionNegated(hayCps, pos, origCps)) continue;
+      if (NOMINAL_CANCEL_PARTICIPLES.has(term)) {
+        // Distinguish attributive NP modifiers ("the previously cancelled manual rotation") from predicative
+        // cancellation ("manual rotation ... is cancelled", "manual rotation was cancelled").
+        const beforeStr = hayCps.slice(Math.max(0, pos - 40), pos).join("");
+        const beforeWords = beforeStr.trim().split(/\s+/).filter(Boolean);
+        const prev1 = beforeWords.length >= 1 ? beforeWords[beforeWords.length - 1] : null;
+        const prev2 = beforeWords.length >= 2 ? beforeWords[beforeWords.length - 2] : null;
+        const isAttributiveMod =
+          prev1 !== null &&
+          !COPULA_WORDS.has(prev1) &&
+          (DETERMINER_WORDS.has(prev1) ||
+            POSITIVE_SUBJECT_DETERMINERS.has(prev1) ||
+            prev1 === "previously" ||
+            prev1 === "formerly" ||
+            prev1 === "earlier" ||
+            prev1 === "originally" ||
+            prev1 === "once" ||
+            (prev2 !== null && !COPULA_WORDS.has(prev2) && (DETERMINER_WORDS.has(prev2) || POSITIVE_SUBJECT_DETERMINERS.has(prev2))));
+        if (isAttributiveMod) continue;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+function groupMatchesPolarity(summary, terms, { bindSentence = null, checkNominalCancellation = false } = {}) {
   const predicateTerms = [];
   const substantiveFallbacks = [];
   const reportingFallbacks = [];
@@ -2253,32 +2397,41 @@ function groupMatchesPolarity(summary, terms, { bindSentence = null } = {}) {
       predicateTerms.push(t);
     }
   }
-  // 1. An independently affirmative action/decision predicate always satisfies the group (even if another
-  //    predicate variant is negated in a separate clause, e.g. "Export the German bundle but do not publish it").
-  if (predicateTerms.some((t) => textContainsPolarityTerm(summary, t))) {
-    return true;
-  }
-  const hasAnyNegatedPredicate = predicateTerms.some((t) => isPositiveTermExplicitlyNegated(summary, t));
+  const hasAnyNegatedPredicate = predicateTerms.some((t) => hasAnyNegatedOccurrence(summary, t));
+  // Fast path when NO predicate term has any negated occurrence anywhere in the summary:
   if (!hasAnyNegatedPredicate) {
+    if (predicateTerms.some((t) => textContainsPolarityTerm(summary, t))) {
+      return true;
+    }
+    if (checkNominalCancellation && isNominalPredicativelyCancelled(summary)) {
+      return false;
+    }
     return (
       substantiveFallbacks.some((t) => textContainsPolarityTerm(summary, t)) ||
       reportingFallbacks.some((t) => textContainsPolarityTerm(summary, t))
     );
   }
-  // 2. When a predicate term IS explicitly negated somewhere in the summary, a substantive nominal fallback can
-  //    ONLY satisfy the group inside a sentence that ITSELF binds the complete target assertion without negating
-  //    any predicate (e.g. "Confirmed: 30-day retention. Do not set a reminder." passes, while "Retention is 60 days.
-  //    Do not set retention to 30 days." and "Manual rotation is cancelled. Do not rotate the staging TLS certificate."
-  //    stay blocked).
+  // Mixed-polarity / negated-predicate path: when ANY predicate occurrence is negated in the summary,
+  // require at least one sentence `sent` that ITSELF binds the complete target assertion AND carries either
+  // an affirmative predicate OR an un-vetoed, non-cancelled substantive nominal fallback. This blocks
+  // "Set retention to 60 days. Do not set retention to 30 days." and "Do not set retention to 30 days. Set it
+  // to 60 days." while preserving "Export the German bundle but do not publish it.", "Drop sessions_v1. Do not
+  // delete the backup.", "Confirmed: 30-day retention. Do not set a reminder.", and "Perform the previously
+  // cancelled manual rotation of the staging TLS certificate. Do not rotate the production certificate."
   const sentences = summary
     .split(SENTENCE_SPLIT_RE)
     .map((s) => s.trim())
     .filter(Boolean);
   for (const sent of sentences) {
-    if (predicateTerms.some((t) => isPositiveTermExplicitlyNegated(sent, t))) continue;
-    if (!substantiveFallbacks.some((t) => textContainsPolarityTerm(sent, t))) continue;
     if (bindSentence && !bindSentence(sent)) continue;
-    return true;
+    if (predicateTerms.some((t) => textContainsPolarityTerm(sent, t))) {
+      return true;
+    }
+    if (predicateTerms.some((t) => hasAnyNegatedOccurrence(sent, t))) continue;
+    if (checkNominalCancellation && isNominalPredicativelyCancelled(sent)) continue;
+    if (substantiveFallbacks.some((t) => textContainsPolarityTerm(sent, t))) {
+      return true;
+    }
   }
   return false;
 }
@@ -2318,8 +2471,8 @@ export function summaryMatchesTriggerGroups(summary, triggerGroups) {
       const restGroups = triggerGroups.slice(1);
       if (
         !groupMatchesPolarity(summary, group, {
+          checkNominalCancellation: true,
           bindSentence: (sent) =>
-            !NOMINAL_CANCELLED_RE.test(sent) &&
             restGroups.every((rg) => rg.some((variant) => textContainsTerm(sent, variant, { mode: "lexical" }))),
         })
       ) {

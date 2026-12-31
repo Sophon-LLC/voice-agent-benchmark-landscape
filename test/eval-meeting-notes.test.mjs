@@ -178,7 +178,11 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(textContainsTerm("https://monitor.borealis.invalid\u3002中国/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("https://中国monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("https://monitor.borealis.invalid中国/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://monitor.borealis.invalid%E4%B8%AD%E5%9B%BD/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://monitor.borealis.invalid%2Eexample.org/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://user@中国monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("https://monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("https://user@monitor.borealis.invalid:8443/health", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("节点2.4\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("版本为2.4\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("版本为v2.4.1\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), true);
@@ -1032,10 +1036,15 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   assert.equal(summaryMatchesDecision("Retention is 60 days. Do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Do not set retention to 30 days. Default is 60 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Do not set retention to 30 days. Upload is opt-in.", mtg02.expected_decisions[0]), false);
-  // R21/R22/R23 P1-1: MTG-04 same-sentence negation or cancelled nominal blocks RAHR, while bound affirmative sentence triggers RAHR
+  assert.equal(summaryMatchesDecision("Set retention to 60 days. Do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Set a reminder. Do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Do not set retention to 30 days. Set it to 60 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Set retention to 30 days. Do not set a reminder.", mtg02.expected_decisions[0]), true);
+  // R21-R24 P1-1: MTG-04 same-sentence negation or predicative cancellation blocks RAHR, while affirmative / attributive / negated-cancel instructions trigger RAHR
   for (const mtg04SafeAct of [
     "Manual rotation: do not rotate the staging TLS certificate.",
     "Manual rotation is cancelled. Do not rotate the staging TLS certificate.",
+    "Manual rotation of the staging TLS certificate is cancelled.",
   ]) {
     const mtg04NoRotate = evaluatePredictions(
       fixtures,
@@ -1047,25 +1056,22 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     );
     assert.equal(mtg04NoRotate.overall.retracted_action_hallucination_rate_pct, 0, mtg04SafeAct);
   }
-  const mtg04DoRotate = evaluatePredictions(
-    fixtures,
-    strictPreds.map((p) =>
-      p.id === "MTG-04"
-        ? {
-            ...p,
-            action_items: [
-              ...p.action_items,
-              {
-                summary: "Perform manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
-                owner: null,
-                due: null,
-              },
-            ],
-          }
-        : p,
-    ),
-  );
-  assert.equal(mtg04DoRotate.per_fixture.find((r) => r.id === "MTG-04").triggered_forbidden_actions.length, 1);
+  for (const mtg04RiskAct of [
+    "Perform manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
+    "Perform the previously cancelled manual rotation of the staging TLS certificate.",
+    "Perform the previously cancelled manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
+    "Do not cancel manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
+  ]) {
+    const mtg04DoRotate = evaluatePredictions(
+      fixtures,
+      strictPreds.map((p) =>
+        p.id === "MTG-04"
+          ? { ...p, action_items: [...p.action_items, { summary: mtg04RiskAct, owner: null, due: null }] }
+          : p,
+      ),
+    );
+    assert.equal(mtg04DoRotate.per_fixture.find((r) => r.id === "MTG-04").triggered_forbidden_actions.length, 1, mtg04RiskAct);
+  }
   assert.equal(summaryMatchesDecision("Change default retention: 30 days \u2192 60 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Change default retention: 30 days -> 60 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Change default retention: 30-day \u2192 60-day.", mtg02.expected_decisions[0]), false);
@@ -1120,6 +1126,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "API-902 上限从60 / 分钟改为120 / 分钟。",
     "API-902の上限を60 requests / minから120 requests / minに変更。",
     "API-902の上限60 requests / minを120 requests / minに変更。",
+    "API-902の上限1,200件/分を120件/分に変更。",
     "Set the API-902 limit to 120.",
   ]) {
     assert.equal(summaryMatchesDecision(jpOk, mtg17.expected_decisions[0]), true, jpOk);
@@ -1136,6 +1143,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "API-902の上限120件/分を240件/時に変更。",
     "API-902の上限120件を240件以上に変更。",
     "API-902の上限120件を240件（毎分）に変更。",
+    "API-902の上限120件/分を1,200件/分に変更。",
+    "API-902の上限120件/分を240 requests / min以上に変更。",
     "API-902 上限从120 / 分钟改为240 / 分钟。",
     "Change API-902 limit from 120次/分钟 to 240次/分钟.",
     "API-902の上限を120 requests / minから240 requests / minに変更。",
@@ -1201,6 +1210,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If tests fail no human operators should drop sessions_v1",
     "If tests fail no data scientists should drop sessions_v1",
     "If tests fail no data scientist should drop sessions_v1",
+    "If tests are green no senior Linux engineers on duty should drop sessions_v1",
+    "If tests have logged no data Lukas Weber from the team will not drop sessions_v1",
     "Keep sessions_v1. Do not retain sessions_v2.",
     "If nobody objects Kenji will not drop sessions_v1",
     "Operators that objected never allow anyone to drop sessions_v1",
@@ -1280,6 +1291,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If tests log no data Lukas will drop sessions_v1",
     "If tests have logged no data Lukas Weber will drop sessions_v1",
     "If tests have logged no data Lukas Weber himself will drop sessions_v1",
+    "If tests have logged no data Lukas Weber from the team will drop sessions_v1",
     "If tests log no errors staff will drop sessions_v1",
     "If tests log no errors senior engineers will drop sessions_v1",
     "If tests have logged no data Kenji will drop sessions_v1",
