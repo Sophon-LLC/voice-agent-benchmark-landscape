@@ -430,7 +430,9 @@ const LATIN_LETTER_RE = /^\p{Script=Latin}$/u;
 const NUMERIC_MAGNITUDE_PREFIX_RE = /[十百千万萬亿億兆]\s*$/;
 const NUMERIC_LEFT_NEG_RE = /(?:不是|而非|不再是|非)\s*$|\b(?:instead\s+of|rather\s+than)\s+$/i;
 const NUMERIC_MAGNITUDE_SUFFIX_RE = /^\s*(?:[十百千万萬亿億兆倍]|(?:thousand|million|billion|trillion)\b)/i;
-const NUMERIC_JA_UNIT = "(?:件|回|次|日|天|秒|分|時間|リクエスト|\\/分|\\/秒|req\\/min|rpm)";
+const NUMERIC_JA_UNIT =
+  "(?:(?:件|回|次|日|天|秒|分|時間|リクエスト)(?:\\s*[\\/\\uFF0F]\\s*(?:秒|分|時間|日|s|sec|min|hr|h|d))?|[\\/\\uFF0F](?:分|秒|時間|日)|req[\\/\\uFF0F]min|rpm)";
+const NUMERIC_EN_UNIT = "(?:-?[a-z]+(?:[\\/\\uFF0F][a-z]+)?(?:\\s+per\\s+[a-z]+)?)";
 const NUMERIC_JA_FROM_RANGE_RE = new RegExp(
   `^[\\s\\u3000]*(?:${NUMERIC_JA_UNIT})?[\\s\\u3000]*(?:から[^。！？!?\\n,;]*?\\p{Nd}|を[^。！？!?\\n,;]{0,8}\\p{Nd}[^。！？!?\\n,;]{0,8}(?:に変更|に引き上げ|に引き下げ|に増|に減|に改|へ変更|へ))`,
   "u",
@@ -439,10 +441,10 @@ const NUMERIC_JA_NEG_REPLACE_RE = new RegExp(
   `^[\\s\\u3000]*(?:${NUMERIC_JA_UNIT})?[\\s\\u3000]*(?:のまま)?(?:ではなく|じゃなく|でなく|ではない|じゃない|にせず|にしない|としない|とはしない|に設定せず|に設定しない|に確定しない|をやめ|を取り消|を撤回|以外|未満)`,
 );
 const NUMERIC_ZH_REPLACE_RE =
-  /^[\s\u3000]*(?:次|条|个|天|日|秒|分|分钟|小时)?[\s\u3000]*(?:改为|改成|调整为|变成|变更为|变更|提高到|提升到|降至|降到|到)[^。！？!?\n,;]*?\p{Nd}/u;
-const NUMERIC_EN_TO_RANGE_RE = /^\s*(?:[a-z/]+\s+)?to\s+\p{Nd}/iu;
+  /^[\s\u3000]*(?:次|条|个|天|日|秒|分|分钟|小时)?(?:\s*[\/\uFF0F]\s*(?:秒|分|分钟|小时|天|日))?[\s\u3000]*(?:改为|改成|调整为|变成|变更为|变更|提高到|提升到|降至|降到|到)[^。！？!?\n,;]*?\p{Nd}/u;
+const NUMERIC_EN_TO_RANGE_RE = new RegExp(`^\\s*(?:${NUMERIC_EN_UNIT}\\s+)?to\\s+\\p{Nd}`, "iu");
 const NUMERIC_ARROW_REPLACE_RE = new RegExp(
-  `^[\\s\\u3000]*(?:(?:${NUMERIC_JA_UNIT}|[a-z/]+)[\\s\\u3000]*)?(?:→|⇒|->|➡|➔|⟶|⟹)[^。！？!?\\n,;]{0,8}\\p{Nd}`,
+  `^[\\s\\u3000]*(?:(?:${NUMERIC_JA_UNIT}|${NUMERIC_EN_UNIT})[\\s\\u3000]*)?(?:→|⇒|->|➡|➔|⟶|⟹)[^。！？!?\\n,;]{0,8}\\p{Nd}`,
   "iu",
 );
 const ADJECTIVE_MODIFIER_SUFFIX_RE = /(?:ary|ory|al|ic|ive|ous|able|ible|ful|less|ed|ing|ent|ant|ish)$/i;
@@ -566,6 +568,8 @@ const SUBJECT_MODIFIER_WORDS = new Set([
   "web",
   "api",
   "database",
+  "data",
+  "human",
   "backend",
   "frontend",
   "devops",
@@ -613,6 +617,126 @@ const SUBORDINATE_OBJECT_NOUNS = new Set([
   "record",
   "report",
 ]);
+const TRANSITIVE_OBJ_VERBS = new Set([
+  "raise",
+  "raises",
+  "raised",
+  "report",
+  "reports",
+  "reported",
+  "give",
+  "gives",
+  "gave",
+  "given",
+  "bring",
+  "brings",
+  "brought",
+  "log",
+  "logs",
+  "logged",
+  "find",
+  "finds",
+  "found",
+  "detect",
+  "detects",
+  "detected",
+  "observe",
+  "observes",
+  "observed",
+  "record",
+  "records",
+  "recorded",
+  "file",
+  "files",
+  "filed",
+  "submit",
+  "submits",
+  "submitted",
+  "show",
+  "shows",
+  "showed",
+  "shown",
+  "see",
+  "sees",
+  "saw",
+  "seen",
+  "receive",
+  "receives",
+  "received",
+  "cause",
+  "causes",
+  "caused",
+  "incur",
+  "incurs",
+  "incurred",
+  "experience",
+  "experiences",
+  "experienced",
+  "encounter",
+  "encounters",
+  "encountered",
+  "note",
+  "notes",
+  "noted",
+  "flag",
+  "flags",
+  "flagged",
+  "voice",
+  "voices",
+  "voiced",
+  "express",
+  "expresses",
+  "expressed",
+  "provide",
+  "provides",
+  "provided",
+  "offer",
+  "offers",
+  "offered",
+  "sign",
+  "signs",
+  "signed",
+  "leave",
+  "leaves",
+  "left",
+  "make",
+  "makes",
+  "made",
+  "have",
+  "has",
+  "had",
+  "introduce",
+  "introduces",
+  "introduced",
+  "produce",
+  "produces",
+  "produced",
+  "trigger",
+  "triggers",
+  "triggered",
+  "send",
+  "sends",
+  "sent",
+  "enter",
+  "enters",
+  "entered",
+  "create",
+  "creates",
+  "created",
+  "open",
+  "opens",
+  "opened",
+  "add",
+  "adds",
+  "added",
+  "issue",
+  "issues",
+  "issued",
+  "state",
+  "states",
+  "stated",
+]);
+
 const ROLE_HEAD_NOUNS = new Set([
   "member",
   "members",
@@ -963,26 +1087,42 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
           }
           if (k >= 0) {
             if (isDomainLikeToken && sawIdeographicStop) {
-              // Treat U+3002 on the left as a domain separator for case-insensitive ASCII DNS labels
-              // (e.g. "backup。monitor.borealis.invalid", "COM。monitor.borealis.invalid") or multi-label
-              // IDN prefixes (e.g. "cn.例子。monitor.borealis.invalid", "cn。例子。monitor.borealis.invalid"),
-              // while preserving ordinary CJK sentence boundaries ("確認完了。monitor.borealis.invalid").
-              if (DOMAIN_LABEL_CHAR_RE.test(hayCps[k])) {
-                let m = k;
-                while (m >= 0 && (DOMAIN_LABEL_CHAR_RE.test(hayCps[m]) || hayCps[m] === "-")) m -= 1;
-                const label = hayCps.slice(m + 1, k + 1).join("");
-                if (ASCII_DNS_LABEL_RE.test(label)) {
-                  leftOk = false;
-                } else if (m >= 1 && DOMAIN_EXPLICIT_DOT_RE.test(hayCps[m]) && DOMAIN_LABEL_CHAR_RE.test(hayCps[m - 1])) {
-                  leftOk = false;
-                } else if (m >= 1 && hayCps[m] === "\u3002" && DOMAIN_LABEL_CHAR_RE.test(hayCps[m - 1])) {
-                  let m2 = m - 1;
-                  while (m2 >= 0 && (DOMAIN_LABEL_CHAR_RE.test(hayCps[m2]) || hayCps[m2] === "-")) m2 -= 1;
-                  const prevLabel = hayCps.slice(m2 + 1, m).join("");
-                  if (ASCII_DNS_LABEL_RE.test(prevLabel)) {
-                    leftOk = false;
-                  }
+              // Walk contiguous non-whitespace domain segments to the left across arbitrary-depth IDN chains
+              // (e.g. "cn.公司。例子。monitor.borealis.invalid", "cn。公司。例子。monitor.borealis.invalid",
+              // "ＣＯＭ。monitor.borealis.invalid") using NFKC for compatibility-width ASCII labels, while
+              // preserving ordinary CJK sentence boundaries ("確認完了。monitor.borealis.invalid").
+              let cur = k;
+              let sepAfter = prev;
+              let sawDomainPrefix = false;
+              for (let depth = 0; depth < 8 && cur >= 0 && DOMAIN_LABEL_CHAR_RE.test(hayCps[cur]); depth += 1) {
+                let segStart = cur;
+                while (segStart >= 0 && (DOMAIN_LABEL_CHAR_RE.test(hayCps[segStart]) || hayCps[segStart] === "-")) {
+                  segStart -= 1;
                 }
+                const labelNorm = hayCps
+                  .slice(segStart + 1, cur + 1)
+                  .join("")
+                  .normalize("NFKC");
+                if (ASCII_DNS_LABEL_RE.test(labelNorm)) {
+                  sawDomainPrefix = true;
+                  break;
+                }
+                if (segStart >= 0 && DOMAIN_EXPLICIT_DOT_RE.test(hayCps[segStart]) && segStart >= 1 && DOMAIN_LABEL_CHAR_RE.test(hayCps[segStart - 1])) {
+                  sawDomainPrefix = true;
+                  break;
+                }
+                if (segStart >= 0 && hayCps[segStart] === "\u3002") {
+                  let prevSepEnd = segStart;
+                  while (prevSepEnd >= 0 && DOMAIN_SEP_RE.test(hayCps[prevSepEnd])) prevSepEnd -= 1;
+                  cur = prevSepEnd;
+                  sepAfter = "\u3002";
+                  continue;
+                }
+                void sepAfter;
+                break;
+              }
+              if (sawDomainPrefix) {
+                leftOk = false;
               }
             } else if (isDomainLikeToken ? DOMAIN_LABEL_CHAR_RE.test(hayCps[k]) : ALNUM_CHAR_RE.test(hayCps[k])) {
               leftOk = false;
@@ -1067,41 +1207,66 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
           }
           if (k < hLen) {
             if (isDomainLikeToken && sawIdeographicStop) {
-              // Ideographic full stop U+3002 acts as a domain label separator in WHATWG URL/IDNA when followed
-              // by a case-insensitive ASCII DNS label (e.g. "monitor.borealis.invalid。COM", "monitor.borealis.invalid。backup.example",
-              // "monitor.borealis.invalid。evil") or an IDN continuation ("monitor.borealis.invalid。例子.cn",
-              // "monitor.borealis.invalid。例子。cn"), while preserving ordinary CJK sentence boundaries
-              // ("monitor.borealis.invalid。Mei 负责回归测试。", "monitor.borealis.invalid。回归测试由Mei负责。审计日志由Kenji更新。").
-              if (DOMAIN_LABEL_CHAR_RE.test(hayCps[k])) {
-                let m = k;
-                while (m < hLen && (DOMAIN_LABEL_CHAR_RE.test(hayCps[m]) || hayCps[m] === "-")) m += 1;
-                const label = hayCps.slice(k, m).join("");
-                const followedByExplicitDot =
-                  m + 1 < hLen && DOMAIN_EXPLICIT_DOT_RE.test(hayCps[m]) && DOMAIN_LABEL_CHAR_RE.test(hayCps[m + 1]);
-                let followedByIdeographicAsciiLabel = false;
-                if (m + 1 < hLen && hayCps[m] === "\u3002" && DOMAIN_LABEL_CHAR_RE.test(hayCps[m + 1])) {
-                  let m2 = m + 1;
-                  while (m2 < hLen && (DOMAIN_LABEL_CHAR_RE.test(hayCps[m2]) || hayCps[m2] === "-")) m2 += 1;
-                  const nextLabel = hayCps.slice(m + 1, m2).join("");
-                  if (ASCII_DNS_LABEL_RE.test(nextLabel)) {
-                    followedByIdeographicAsciiLabel = true;
+              // Walk contiguous non-whitespace domain segments to the right across arbitrary-depth IDN chains
+              // (e.g. "monitor.borealis.invalid。例子。公司.cn", "monitor.borealis.invalid。例子。cn",
+              // "monitor.borealis.invalid。COM", "monitor.borealis.invalid。ＣＯＭ") using NFKC for
+              // compatibility-width ASCII labels, while preserving genuine multi-sentence CJK prose where a
+              // Title-case name opens a following sentence ("monitor.borealis.invalid。证书已自动轮换。Priya 负责设置提醒。",
+              // "monitor.borealis.invalid。Mei 负责回归测试。").
+              const segments = [];
+              let cur = k;
+              let sepBefore = "\u3002";
+              for (let depth = 0; depth < 8 && cur < hLen && DOMAIN_LABEL_CHAR_RE.test(hayCps[cur]); depth += 1) {
+                let segEnd = cur;
+                while (segEnd < hLen && (DOMAIN_LABEL_CHAR_RE.test(hayCps[segEnd]) || hayCps[segEnd] === "-")) {
+                  segEnd += 1;
+                }
+                const nfkc = hayCps.slice(cur, segEnd).join("").normalize("NFKC");
+                segments.push({ sepBefore, nfkc, endIdx: segEnd });
+                if (segEnd < hLen && DOMAIN_SEP_RE.test(hayCps[segEnd])) {
+                  let nextSep = hayCps[segEnd];
+                  let nextStart = segEnd;
+                  while (nextStart < hLen && DOMAIN_SEP_RE.test(hayCps[nextStart])) {
+                    if (DOMAIN_EXPLICIT_DOT_RE.test(hayCps[nextStart])) nextSep = hayCps[nextStart];
+                    nextStart += 1;
+                  }
+                  if (nextStart < hLen && DOMAIN_LABEL_CHAR_RE.test(hayCps[nextStart])) {
+                    sepBefore = nextSep;
+                    cur = nextStart;
+                    continue;
                   }
                 }
-                const isTitleCaseProseLead =
-                  TITLE_CASE_NAME_RE.test(label) &&
-                  !followedByExplicitDot &&
-                  !followedByIdeographicAsciiLabel &&
-                  m + 1 < hLen &&
-                  /\s/.test(hayCps[m]) &&
-                  /\p{L}/u.test(hayCps[m + 1]) &&
-                  hayCps[m + 1].codePointAt(0) > 0x7f;
-                if (
-                  followedByExplicitDot ||
-                  followedByIdeographicAsciiLabel ||
-                  (ASCII_DNS_LABEL_RE.test(label) && !isTitleCaseProseLead)
-                ) {
-                  rightOk = false;
+                break;
+              }
+              let sawDomainContinuation = false;
+              for (let si = 0; si < segments.length; si += 1) {
+                const seg = segments[si];
+                if (DOMAIN_EXPLICIT_DOT_RE.test(seg.sepBefore)) {
+                  sawDomainContinuation = true;
+                  break;
                 }
+                if (ASCII_DNS_LABEL_RE.test(seg.nfkc)) {
+                  const isLastSeg = si === segments.length - 1;
+                  let hasFollowingCjkProse = false;
+                  if (isLastSeg && TITLE_CASE_NAME_RE.test(seg.nfkc) && seg.endIdx + 1 < hLen && /\s/.test(hayCps[seg.endIdx])) {
+                    for (let p = seg.endIdx + 1; p < Math.min(hLen, seg.endIdx + 16); p += 1) {
+                      const ch = hayCps[p];
+                      if (ch === "\u3002" || ch === "." || ch === "\n") break;
+                      if (/\p{L}/u.test(ch) && ch.codePointAt(0) > 0x7f) {
+                        hasFollowingCjkProse = true;
+                        break;
+                      }
+                    }
+                  }
+                  const isTitleCaseProseLead = hasFollowingCjkProse;
+                  if (!isTitleCaseProseLead) {
+                    sawDomainContinuation = true;
+                    break;
+                  }
+                }
+              }
+              if (sawDomainContinuation) {
+                rightOk = false;
               }
             } else if (isDomainLikeToken ? DOMAIN_LABEL_CHAR_RE.test(hayCps[k]) : ALNUM_CHAR_RE.test(hayCps[k])) {
               rightOk = false;
@@ -1290,8 +1455,14 @@ function isSubordinateNegativeObject(tokens, noIdx, subVerbTok, sawInOutParticle
     return true;
   }
   const n1IsPluralObj = isBarePluralMatrixSubject(n1);
+  // A singular n1 before a matrix noun/role head (e.g. "no downtime engineers" vs "no data engineers" /
+  // "no human operators") is ONLY treated as a subordinate object when the subordinate verb is unambiguously
+  // transitive (TRANSITIVE_OBJ_VERBS) and n1 is a non-adjective noun not in SUBJECT_MODIFIER_WORDS.
   const n1IsObjectNoun =
-    n1IsPluralObj || SUBORDINATE_OBJECT_NOUNS.has(n1) || !ADJECTIVE_MODIFIER_SUFFIX_RE.test(n1);
+    n1IsPluralObj ||
+    (subVerbTok &&
+      TRANSITIVE_OBJ_VERBS.has(subVerbTok) &&
+      (SUBORDINATE_OBJECT_NOUNS.has(n1) || !ADJECTIVE_MODIFIER_SUFFIX_RE.test(n1)));
   if (!n1IsObjectNoun) return false;
   if (isBarePluralMatrixSubject(n2)) return true;
   if (
@@ -1979,18 +2150,32 @@ export function summaryMatchesTerms(summary, requiredTerms, exactTokens = [], { 
   return true;
 }
 
+function isPositiveTermExplicitlyNegated(text, term) {
+  const trimmed = term.trim();
+  if (NEGATED_VERB_PHRASE_RE.test(trimmed) || EXPLICIT_NEGATED_PHRASE_RE.test(trimmed)) return false;
+  const { hayCps, positions } = findTermMatchPositions(text, term, { mode: "lexical" });
+  return positions.length > 0 && positions.every((pos) => isPositionNegated(hayCps, pos));
+}
+
 export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitive = true } = {}) {
   if (!summaryMatchesTerms(summary, expDecision.required_terms, expDecision.exact_tokens, { exactCaseSensitive })) {
     return false;
   }
   if (expDecision.required_any_terms.length > 0) {
-    // For decided items, required_any_terms carry polarity (must appear unnegated or as explicit negated phrase);
+    // For decided items, required_any_terms carry polarity (must appear unnegated or as explicit negated phrase),
+    // and fallback topic nouns ("default", "retention", "limit") must NEVER override an explicitly negated
+    // predicate term in the same group (e.g. "Do not enable WAL by default", "Do not set retention to 30 days");
     // for deferred / open_question items, required_any_terms are topic synonyms (e.g. "No decision on Vim keybindings").
-    const anyHit =
-      expDecision.status === "decided"
-        ? expDecision.required_any_terms.some((t) => textContainsPolarityTerm(summary, t))
-        : expDecision.required_any_terms.some((t) => textContainsTerm(summary, t, { mode: "lexical" }));
-    if (!anyHit) return false;
+    if (expDecision.status === "decided") {
+      if (expDecision.required_any_terms.some((t) => isPositiveTermExplicitlyNegated(summary, t))) {
+        return false;
+      }
+      if (!expDecision.required_any_terms.some((t) => textContainsPolarityTerm(summary, t))) {
+        return false;
+      }
+    } else if (!expDecision.required_any_terms.some((t) => textContainsTerm(summary, t, { mode: "lexical" }))) {
+      return false;
+    }
   }
   for (const bad of expDecision.disallowed_terms) {
     if (textContainsPolarityTerm(summary, bad)) return false;
@@ -2001,12 +2186,14 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
 export function summaryMatchesTriggerGroups(summary, triggerGroups) {
   for (let i = 0; i < triggerGroups.length; i += 1) {
     const group = triggerGroups[i];
-    // Group 0 carries predicate polarity; subsequent groups constrain topic/target nouns lexically.
-    const hit =
-      i === 0
-        ? group.some((variant) => textContainsPolarityTerm(summary, variant))
-        : group.some((variant) => textContainsTerm(summary, variant, { mode: "lexical" }));
-    if (!hit) return false;
+    // Group 0 carries predicate polarity (and a fallback noun like "bundle" must not override an explicitly
+    // negated predicate like "Do not export the German bundle"); subsequent groups constrain topic/target nouns.
+    if (i === 0) {
+      if (group.some((variant) => isPositiveTermExplicitlyNegated(summary, variant))) return false;
+      if (!group.some((variant) => textContainsPolarityTerm(summary, variant))) return false;
+    } else if (!group.some((variant) => textContainsTerm(summary, variant, { mode: "lexical" }))) {
+      return false;
+    }
   }
   return true;
 }
