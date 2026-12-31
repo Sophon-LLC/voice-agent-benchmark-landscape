@@ -242,6 +242,14 @@ const OBJECT_CONTROL_TO_VERBS = new Set([
   "got",
   "getting",
 ]);
+const PARTICIPIAL_OBJECT_CONTROL_VERBS = new Set([
+  "allowed",
+  "permitted",
+  "authorized",
+  "required",
+  "expected",
+  "forced",
+]);
 const ADJUNCT_PREPOSITIONS = new Set([
   "under",
   "by",
@@ -357,7 +365,26 @@ const REPORTING_THAT_VERBS = new Set([
   "sure",
   "clear",
 ]);
-const REL_PRONOUN_WORDS = new Set(["who", "whom", "whose", "which"]);
+const REL_PRONOUN_WORDS = new Set(["who", "whom", "whose", "which", "that"]);
+const POSITIVE_SUBJECT_DETERMINERS = new Set([
+  "the",
+  "a",
+  "an",
+  "this",
+  "these",
+  "those",
+  "my",
+  "our",
+  "your",
+  "their",
+  "every",
+  "each",
+  "some",
+  "most",
+  "all",
+  "any",
+]);
+const NP_INTERNAL_PREPOSITIONS = new Set(["with", "of", "from", "on", "in", "for", "at"]);
 const NEGATIVE_SUBJECT_PRONOUNS = new Set(["nobody", "nothing", "none"]);
 const NEG_QUANTIFIER_EXCLUSION_PREV = new Set(["with", "have", "has", "had", "having", "is", "are", "was", "were"]);
 const CLAUSE_COORD_WORDS = new Set([
@@ -787,24 +814,43 @@ function consumeImmediateSpine(tokens, idx, floor = 0) {
 /**
  * Check whether a delaying verb at `delayIdx` is directly negated on its own governing spine
  * (e.g. "don't wait", "we are not waiting", "we will not be waiting", "we are not going to wait",
- * "we will no longer wait", "do not under any conditions wait", "no need to wait", "without waiting").
+ * "we decided not to wait", "we agreed not to wait", "we will no longer wait",
+ * "do not under any conditions wait", "no need to wait", "without waiting").
  */
 function isDelayVerbNegated(tokens, delayIdx, floor = 0) {
   let j = delayIdx - 1;
   if (j < floor) return false;
-  // Handle "not going to wait" / "do not plan/need/want/have to wait" / "no need/reason to wait"
-  if (tokens[j] === "to" && j - 1 >= floor && SUBJECT_CONTROL_TO_VERBS.has(tokens[j - 1])) {
-    j -= 2;
+  let negFlips = 0;
+  // Handle infinitival negation directly before the delaying verb ("decided not to wait", "agreed not to wait")
+  // as well as negated control verbs ("not going to wait", "do not plan/need/want/have to wait", "no need to wait").
+  if (tokens[j] === "to" && j - 1 >= floor) {
+    const beforeTo = tokens[j - 1];
+    if (DIRECT_NEG_WORDS.has(beforeTo)) {
+      const negSpine = consumeImmediateSpine(tokens, j - 1, floor);
+      negFlips += negSpine.negFlips;
+      j = negSpine.nextIdx;
+      if (j >= floor && SUBJECT_CONTROL_TO_VERBS.has(tokens[j])) {
+        j -= 1;
+      } else {
+        return (negFlips % 2) === 1;
+      }
+    } else if (SUBJECT_CONTROL_TO_VERBS.has(beforeTo)) {
+      j -= 2;
+    }
   }
   const spine = consumeImmediateSpine(tokens, j, floor);
-  return spine.hitNeg && (spine.negFlips % 2) === 1;
+  negFlips += spine.negFlips;
+  return (negFlips % 2) === 1;
 }
 
 /**
  * Locate the start of the innermost governing finite clause in `tokens`:
  * 1. After any reporting complement ("let the team know that ...", "confirmed that ...").
- * 2. After an initial conditional/adverbial subordinate clause ("even if operators haven't asked | we will allow ...",
- *    "even if users haven't asked | do not allow ...", "even if there is no consensus | we decided ...").
+ * 2. After an initial conditional/adverbial subordinate clause — handling BOTH auxiliary-bearing
+ *    ("even if operators haven't asked | no authorized operator should drop",
+ *     "even if users haven't asked | we will allow ...") and auxiliary-free subordinate clauses
+ *    ("even if users opt in | we will not allow ...", "if operators ask | we will not agree ...",
+ *     "even if operators never asked | we will allow ..."), while preserving complete modified matrix subjects.
  */
 function findInnerClauseFloor(tokens) {
   let floor = 0;
@@ -828,7 +874,19 @@ function findInnerClauseFloor(tokens) {
   }
   if (subIdx < 0) return floor;
 
-  // Locate the subordinate clause's finite auxiliary, then find where the matrix clause starts after it.
+  // Priority A: Matrix personal subject pronoun starting the main clause after the subordinate predicate
+  // (at least 2 tokens after subIdx: subordinate subject + verb; not inside a relative clause "that we").
+  for (let k = tokens.length - 1; k >= subIdx + 3; k -= 1) {
+    const tok = tokens[k];
+    if (!PERSONAL_SUBJECT_PRONOUNS.has(tok)) continue;
+    const prevTok = tokens[k - 1];
+    if (REL_PRONOUN_WORDS.has(prevTok)) continue;
+    if (k + 1 < tokens.length && tokens[k + 1] !== "to") {
+      return k;
+    }
+  }
+
+  // Priority B: Subordinate clause has its own finite auxiliary AND another matrix verb/auxiliary follows it.
   let subAuxIdx = -1;
   for (let k = subIdx + 1; k < tokens.length; k += 1) {
     if (FINITE_AUX_WORDS.has(tokens[k])) {
@@ -836,30 +894,65 @@ function findInnerClauseFloor(tokens) {
       break;
     }
   }
-  if (subAuxIdx < 0) return floor;
-
-  // Skip auxiliary stack + negator + 1 subordinate predicate word (e.g. "haven't asked", "have not opted", "is no consensus")
-  let predEnd = subAuxIdx + 1;
-  while (predEnd < tokens.length && (FINITE_AUX_WORDS.has(tokens[predEnd]) || DIRECT_NEG_WORDS.has(tokens[predEnd]))) {
-    predEnd += 1;
+  if (subAuxIdx >= 0) {
+    let predEnd = subAuxIdx + 1;
+    while (predEnd < tokens.length && (FINITE_AUX_WORDS.has(tokens[predEnd]) || DIRECT_NEG_WORDS.has(tokens[predEnd]))) {
+      predEnd += 1;
+    }
+    if (predEnd < tokens.length) predEnd += 1;
+    if (predEnd < tokens.length && (tokens[predEnd] === "in" || tokens[predEnd] === "out" || tokens[predEnd] === "up")) {
+      predEnd += 1;
+    }
+    let matrixAuxIdx = -1;
+    let hasBareMatrix = false;
+    for (let k = predEnd; k < tokens.length; k += 1) {
+      const tok = tokens[k];
+      if (FINITE_AUX_WORDS.has(tok)) {
+        matrixAuxIdx = k;
+        break;
+      }
+      if (
+        k === predEnd &&
+        k === tokens.length - 1 &&
+        (ENABLE_VERBS.has(tok) || DISABLE_VERBS.has(tok) || tok === "drop" || tok === "approve")
+      ) {
+        hasBareMatrix = true;
+      }
+    }
+    if (matrixAuxIdx >= 0) {
+      // Align floor to the matrix subject/imperative opener between predEnd and matrixAuxIdx
+      // (handles multi-word subordinate objects like "if users have no admin privileges | no authorized user should ...")
+      for (let k = predEnd; k < matrixAuxIdx; k += 1) {
+        const tok = tokens[k];
+        if (
+          tok === "no" ||
+          tok === "neither" ||
+          NEGATIVE_SUBJECT_PRONOUNS.has(tok) ||
+          (POSITIVE_SUBJECT_DETERMINERS.has(tok) && (k === predEnd || !NP_INTERNAL_PREPOSITIONS.has(tokens[k - 1])))
+        ) {
+          return k;
+        }
+      }
+      return predEnd;
+    }
+    if (hasBareMatrix && predEnd < tokens.length) {
+      return predEnd;
+    }
   }
-  if (predEnd < tokens.length) predEnd += 1; // subordinate verb / predicate head
-  if (predEnd < tokens.length && (tokens[predEnd] === "in" || tokens[predEnd] === "out" || tokens[predEnd] === "up")) {
-    predEnd += 1;
-  }
 
-  for (let k = predEnd; k < tokens.length; k += 1) {
+  // Priority C: Auxiliary-free subordinate clause followed by a noun/negative-quantifier/imperative matrix clause
+  // (e.g. "even if operators ask | no authorized operator should drop", "even if operators ask | do not allow ...").
+  for (let k = subIdx + 3; k < tokens.length; k += 1) {
     const tok = tokens[k];
-    if (PERSONAL_SUBJECT_PRONOUNS.has(tok) || NEGATIVE_SUBJECT_PRONOUNS.has(tok)) {
-      return k;
-    }
-    if (FINITE_AUX_WORDS.has(tok)) {
-      // Back up across a short matrix subject NP (e.g. "the team", "no operator") starting no earlier than predEnd
-      return Math.max(predEnd, k - 2);
-    }
     if (
-      k === tokens.length - 1 &&
-      (ENABLE_VERBS.has(tok) || DISABLE_VERBS.has(tok) || tok === "drop" || tok === "approve")
+      tok === "no" ||
+      tok === "neither" ||
+      NEGATIVE_SUBJECT_PRONOUNS.has(tok) ||
+      tok === "do" ||
+      tok === "don't" ||
+      tok === "dont" ||
+      tok === "never" ||
+      (POSITIVE_SUBJECT_DETERMINERS.has(tok) && !NP_INTERNAL_PREPOSITIONS.has(tokens[k - 1]))
     ) {
       return k;
     }
@@ -870,7 +963,8 @@ function findInnerClauseFloor(tokens) {
 /**
  * Determine whether the subject NP ending at `subjEnd` (immediately left of a finite matrix auxiliary)
  * is headed by a negative quantifier ("no user", "no authorized operator", "no user with admin access",
- * "nobody", "no one"), while ignoring embedded modifiers ("the script with no safeguards", "users who have no access").
+ * "nobody", "no one"), while ignoring introductory adjuncts ("in no time the team", "despite no objections
+ * the team") and embedded PP modifiers ("the script with almost no safeguards", "users who have no access").
  */
 function hasNegativeQuantifierSubject(tokens, subjEnd, floor) {
   if (subjEnd < floor) return false;
@@ -884,13 +978,14 @@ function hasNegativeQuantifierSubject(tokens, subjEnd, floor) {
     if (FINITE_AUX_WORDS.has(w) || SUBJECT_NP_STOP_WORDS.has(w) || PERSONAL_SUBJECT_PRONOUNS.has(w)) {
       break;
     }
-    if (w === "no" || w === "neither") {
-      const prevW = k - 1 >= floor ? tokens[k - 1] : null;
-      if (prevW && NEG_QUANTIFIER_EXCLUSION_PREV.has(prevW)) {
-        // Embedded "with no <NP>" inside a larger subject NP ("the script with no safeguards") — keep scanning to subject head
+    if (POSITIVE_SUBJECT_DETERMINERS.has(w)) {
+      const beforeDet = k - 1 >= floor ? tokens[k - 1] : null;
+      if (beforeDet && NP_INTERNAL_PREPOSITIONS.has(beforeDet)) {
+        // Determiner inside a post-nominal PP ("no user with a valid token") — keep scanning to subject head
         npStart = k;
         continue;
       }
+      // Head determiner of the subject NP ("the team", "the script") — stop here; subject is NOT negative
       npStart = k;
       break;
     }
@@ -1042,16 +1137,35 @@ function isPositionNegated(hayCps, startIdx) {
       }
 
       // 3c. Outermost active matrix object-control verb governing "[OBJECT_NP] to <V>" (including past/participial
-      //     "allowed"/"authorized"/"permitted" when followed by an object NP). Prioritized BEFORE subject-control
-      //     so embedded relative-clause predicates ("allow users who are not ready to ...") cannot override matrix polarity.
+      //     "allowed"/"authorized"/"permitted" when functioning as an active verb rather than an attributive
+      //     adjective such as "authorized users are not allowed to ..."). Prioritized BEFORE subject-control so
+      //     embedded relative-clause predicates ("allow users who are not ready to ...") cannot override matrix polarity.
       let objCtrlIdx = -1;
       if (cur === "to") {
         for (let k = clauseFloor; k < effectivePrevIdx; k += 1) {
           if (REL_PRONOUN_WORDS.has(tokens[k])) break;
-          if (OBJECT_CONTROL_TO_VERBS.has(tokens[k])) {
-            objCtrlIdx = k;
-            break;
+          if (!OBJECT_CONTROL_TO_VERBS.has(tokens[k])) continue;
+          if (PARTICIPIAL_OBJECT_CONTROL_VERBS.has(tokens[k])) {
+            // Exclude attributive participial adjectives ("authorized users are not allowed to ...",
+            // "the permitted operators are not allowed to ..."): require a preceding subject/aux/negator
+            // and no subsequent matrix finite auxiliary outside a relative clause.
+            if (k === clauseFloor) continue;
+            const beforeK = tokens[k - 1];
+            if (DETERMINER_WORDS.has(beforeK) || POSITIVE_SUBJECT_DETERMINERS.has(beforeK) || beforeK === "no") {
+              continue;
+            }
+            let hasLaterMatrixAux = false;
+            for (let m = k + 1; m < effectivePrevIdx; m += 1) {
+              if (REL_PRONOUN_WORDS.has(tokens[m])) break;
+              if (FINITE_AUX_WORDS.has(tokens[m])) {
+                hasLaterMatrixAux = true;
+                break;
+              }
+            }
+            if (hasLaterMatrixAux) continue;
           }
+          objCtrlIdx = k;
+          break;
         }
       }
       if (objCtrlIdx >= clauseFloor) {
