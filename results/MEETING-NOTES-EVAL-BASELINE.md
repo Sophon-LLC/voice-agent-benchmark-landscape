@@ -1,6 +1,6 @@
 # Meeting Transcript-to-Structured-Notes, Action-Item Attribution & Hallucination Evaluation Harness
 
-> **Reproducible Provenance**: Generated deterministically from [`data/meeting-notes-eval-fixtures.jsonl`](../data/meeting-notes-eval-fixtures.jsonl) (18 zero-PII synthetic fixtures · SHA-256 prefix `274ffca255ee` · schema [`data/meeting-notes-eval-schema.json`](../data/meeting-notes-eval-schema.json)) · Machine-readable baseline: [`meeting-notes-eval-baseline.json`](meeting-notes-eval-baseline.json).
+> **Reproducible Provenance**: Generated deterministically from [`data/meeting-notes-eval-fixtures.jsonl`](../data/meeting-notes-eval-fixtures.jsonl) (18 zero-PII synthetic fixtures · SHA-256 prefix `610fb7666d12` · schema [`data/meeting-notes-eval-schema.json`](../data/meeting-notes-eval-schema.json)) · Machine-readable baseline: [`meeting-notes-eval-baseline.json`](meeting-notes-eval-baseline.json).
 
 > **Scope Disclosure**: The profiles below are **synthetic deterministic reference controls** included to verify metric sensitivity and regression-test the scoring CLI — **not** commercial product or model rankings. Addresses the `0/17` *Spoken + meeting / long-form + structured goal completion* coverage gap identified in the landscape audit.
 

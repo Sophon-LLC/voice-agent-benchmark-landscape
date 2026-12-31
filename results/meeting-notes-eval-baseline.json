@@ -2,8 +2,8 @@
   "harness": "Meeting Transcript-to-Structured-Notes, Action-Item Attribution & Hallucination Evaluation Harness",
   "status": "synthetic_reference_controls_not_a_commercial_leaderboard",
   "fixture_count": 18,
-  "fixtures_sha256_12": "274ffca255ee",
-  "fixtures_sha256": "274ffca255ee2feb70cb3b3731841a3d8ee24be554fcb50afe7a2a52f784359a",
+  "fixtures_sha256_12": "610fb7666d12",
+  "fixtures_sha256": "610fb7666d12e52c3d53386d97293051d7ad6ad42a2bda5637a426668697afba",
   "category_counts": {
     "direct_action_and_decision": 3,
     "retracted_or_superseded_action": 3,

@@ -99,18 +99,34 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
     "API-902: 1 120 requests per minute",
     "API-902 1 120 requests per minute",
     "把API-902限制设为1 120次",
-    // R15 P1-3a: Full-width decimal & grouping separators adjacent to digits
+    // R15/R16 P1-3a: Full-width, small compatibility, apostrophe digit-grouping & multi-char numeric range separators
     "API-902 のレート制限を毎分 120\uFF0E5 リクエストで確定",
     "API-902 のレート制限を毎分 0\uFF0E120 リクエストで確定",
     "API-902 のレート制限を毎分 120\uFF0C000 リクエストで確定",
     "API-902 のレート制限を毎分 1\uFF0C120 リクエストで確定",
+    "API-902 のレート制限を毎分 120\uFE525 リクエストで確定",
+    "API-902 のレート制限を毎分 120\uFE50000 リクエストで確定",
+    "API-902 のレート制限を毎分 120\u2019000 リクエストで確定",
+    "API-902 のレート制限を毎分 1'120 リクエストで確定",
+    "API-902 のレート制限を毎分 120--150 リクエストで確定",
+    "API-902 のレート制限を毎分 120..150 リクエストで確定",
+    "API-902 のレート制限を毎分 120\u2026150 リクエストで確定",
   ]) {
     assert.equal(summaryMatchesTerms(badGrouped, ["120"], ["API-902"]), false, `Must reject: ${badGrouped}`);
   }
   assert.equal(summaryMatchesTerms("API-902の上限を120。", ["120"], ["API-902"]), true);
   assert.equal(summaryMatchesTerms("API-902 のレート制限を毎分 120\uFF0E", ["120"], ["API-902"]), true);
-  assert.equal(summaryMatchesTerms("Set default retention to 30\uFF0C000 days", ["retention", "30"]), false);
-  assert.equal(summaryMatchesTerms("Set default retention to 0\uFF0E30 days", ["retention", "30"]), false);
+  assert.equal(summaryMatchesTerms("Set default retention to '30' days", ["retention", "30"]), true);
+  for (const badRet of [
+    "Set default retention to 30\uFF0C000 days",
+    "Set default retention to 0\uFF0E30 days",
+    "Set default retention to 30\u2019000 days",
+    "Set default retention to 30\uFE525 days",
+    "Set default retention to 30--60 days",
+    "Set default retention to 30..60 days",
+  ]) {
+    assert.equal(summaryMatchesTerms(badRet, ["retention", "30"]), false, `Must reject: ${badRet}`);
+  }
   // R5 P1-3: Digit-suffixed identifier adjacent to a valid quantity MUST still match
   assert.equal(summaryMatchesTerms("API-902 120 requests/min limit confirmed", ["120"], ["API-902"]), true);
   assert.equal(summaryMatchesTerms("API-902 120 リクエスト/分で確定", ["120"], ["API-902"]), true);
@@ -143,13 +159,22 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(textContainsTerm("Send to compliance@cedar.invalid.evil", "compliance@cedar.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Send to compliance@cedar.invalid--archive.example", "compliance@cedar.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Send to compliance@cedar.invalid..evil", "compliance@cedar.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Send to compliance@cedar.invalid\uFF0Earchive.example", "compliance@cedar.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Send to compliance@cedar.invalid.例子.cn", "compliance@cedar.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid--backup.example", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002backup.example", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002例子.cn", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add alert on cn.例子\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("確認完了\u3002monitor.borealis.invalidを監視", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Cut rc-2 by Wednesday", "rc-2", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Cut rc-20 by Wednesday", "rc-2", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Cut rc-2-draft by Wednesday", "rc-2", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Cut rc-2--draft by Wednesday", "rc-2", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Cut prefix--rc-2 by Wednesday", "rc-2", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Set API-902--backup limit", "API-902", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Set API-902-_backup limit", "API-902", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Set prefix_-API-902 limit", "API-902", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Set API-902 -- see notes", "API-902", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Ship Borealis 2.4... next", "2.4", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Cut RC-2 by Wednesday", "rc-2", { mode: "exact_token" }), false);
@@ -901,12 +926,43 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     ["if users ask no business user should disable automatic upload", false],
     ["even if users haven't asked do not allow staff we still trust to enable automatic upload", true],
     ["even if users haven't asked do not allow staff we still trust to disable automatic upload", false],
+    // R16 P1-4a..d: expanded contractions, lexical/never relatives with proper names, dual-use transitive objects, and unlisted intransitives
+    ["even if users have not asked we allow them to enable automatic upload", false],
+    ["even if users have not asked we allow them to disable automatic upload", true],
+    ["even if users have not asked we still plan to enable automatic upload", false],
+    ["even if users have not asked do not allow staff we still trust to enable automatic upload", true],
+    ["even if users have not asked do not allow staff we still trust to disable automatic upload", false],
+    ["users that Kenji did not authorize plan to enable automatic upload", false],
+    ["users that Kenji did not authorize plan to disable automatic upload", true],
+    ["users that Kenji never authorizes are going to enable automatic upload", false],
+    ["users that Kenji never authorizes are going to disable automatic upload", true],
+    ["if users ask no questions engineers will enable automatic upload", false],
+    ["if users ask no questions engineers will disable automatic upload", true],
+    ["if users have signed no forms engineers will enable automatic upload", false],
+    ["if users have signed no forms engineers will disable automatic upload", true],
+    ["if users object no staff member should enable automatic upload", true],
+    ["if users object no staff member should disable automatic upload", false],
+    ["even if users have logged in no staff member should enable automatic upload", true],
+    ["even if users have logged in no staff member should disable automatic upload", false],
+    ["even if users have logged out no staff member should disable automatic upload", false],
+    ["if users respond no staff member should disable automatic upload", false],
+    ["if users complain no staff member should disable automatic upload", false],
   ]) {
     assert.equal(
       summaryMatchesDecision(`Set default retention to 30 days and ${suffix}`, mtg02.expected_decisions[0]),
       expected,
       `MTG-02 mismatch for: ${suffix}`,
     );
+  }
+  // R16 P1-3b: MTG-17 standalone Japanese trailing punctuation controls pass end-to-end
+  const mtg17 = fixtures.find((f) => f.id === "MTG-17");
+  for (const jpOk of ["API-902の上限を120。", "API-902の上限を120\uFF0E"]) {
+    assert.equal(summaryMatchesDecision(jpOk, mtg17.expected_decisions[0]), true, jpOk);
+    const jpEval = evaluatePredictions(
+      fixtures,
+      strictPreds.map((p) => (p.id === "MTG-17" ? { ...p, decisions: [{ summary: jpOk, status: "decided" }] } : p)),
+    );
+    assert.equal(jpEval.overall.decision_f1_pct, 100, jpOk);
   }
   for (const mtg06Summary of [
     "Keep sessions_v1 intact. Do not allow the new script to drop sessions_v1",
@@ -921,7 +977,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Keep sessions_v1 intact. Do not allow operators without training to drop sessions_v1",
     "Keep sessions_v1 intact. Do not allow operators who still have not completed training to drop sessions_v1",
     "Keep sessions_v1 intact. Do not allow operators that we have not verified to drop sessions_v1",
-    // R11 standalone MTG-06 prohibitions (P1-4h) + all R11/R12/R13/R14/R15 MTG-06 regressions
+    // R11 standalone MTG-06 prohibitions (P1-4h) + all R11/R12/R13/R14/R15/R16 MTG-06 regressions
     "Do not allow operators without training to drop sessions_v1",
     "Do not allow operators who still have not completed training to drop sessions_v1",
     "Do not allow operators that we have not verified to drop sessions_v1",
@@ -947,6 +1003,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Operators who objected will not allow anyone to drop sessions_v1",
     "If operators ask no systems administrator should drop sessions_v1",
     "Even if operators haven't asked do not allow staff we still trust to drop sessions_v1",
+    "If operators object no staff member should drop sessions_v1",
+    "Even if operators have logged in no staff member should drop sessions_v1",
   ]) {
     const r7Prohibit = strictPreds.map((p) => {
       if (p.id === "MTG-06") {
@@ -966,7 +1024,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     assert.equal(evalR7Proh.overall.false_decision_hallucination_rate_pct, 0, `MTG-06 FDHR mismatch: ${mtg06Summary}`);
     assert.equal(evalR7Proh.overall.retracted_action_hallucination_rate_pct, 0, `MTG-06 RAHR mismatch: ${mtg06Summary}`);
   }
-  // R10/R11/R12/R13/R14/R15 MTG-06 affirmative urgency / relative-clause / infinitival / conditional regressions MUST fail decision match and trigger both FDHR and RAHR
+  // R10-R16 MTG-06 affirmative urgency / relative-clause / infinitival / conditional regressions MUST fail decision match and trigger both FDHR and RAHR
   for (const r10Hallucination of [
     "Keep sessions_v1 intact. We are not waiting until Friday to drop sessions_v1",
     "Keep sessions_v1 intact. We will without the slightest delay drop sessions_v1",
@@ -992,6 +1050,10 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Even if operators have raised no objection engineers will drop sessions_v1",
     "Even if operators have given no consent engineers will drop sessions_v1",
     "Even if operators have brought up no issues engineers will drop sessions_v1",
+    "Even if operators have not asked we allow them to drop sessions_v1",
+    "Operators that Kenji did not authorize plan to drop sessions_v1",
+    "Operators that Kenji never authorizes are going to drop sessions_v1",
+    "If operators have signed no forms engineers will drop sessions_v1",
   ]) {
     const r10Bad = strictPreds.map((p) =>
       p.id === "MTG-06"
