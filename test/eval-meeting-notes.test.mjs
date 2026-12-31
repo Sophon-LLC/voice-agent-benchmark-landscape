@@ -814,6 +814,31 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     ["even if users haven't asked no authorized user should disable automatic upload", false],
     ["even if users haven't asked no user with admin access should enable automatic upload", true],
     ["even if users haven't asked no user with admin access should disable automatic upload", false],
+    // R13 P1-4a..f + bonus relative-clause adjunct control
+    ["do not allow users who are on call to enable automatic upload", true],
+    ["do not allow users who are on call to disable automatic upload", false],
+    ["even if users have raised no objections engineers will enable automatic upload", false],
+    ["even if users have raised no objections engineers will disable automatic upload", true],
+    ["no user without a valid token should enable automatic upload", true],
+    ["no user without a valid token should disable automatic upload", false],
+    ["no user with access to the console should enable automatic upload", true],
+    ["no user with access to the console should disable automatic upload", false],
+    ["users that we trust will not allow anyone to enable automatic upload", true],
+    ["users that we trust will not allow anyone to disable automatic upload", false],
+    ["users that we trust will not let anyone enable automatic upload", true],
+    ["users that we trust will not let anyone disable automatic upload", false],
+    ["we have not authorized users to be the first to enable automatic upload", true],
+    ["we have not authorized users to be the first to disable automatic upload", false],
+    ["even if users haven't asked we will not allow anyone they trust to enable automatic upload", true],
+    ["even if users haven't asked we will not allow anyone they trust to disable automatic upload", false],
+    ["even if users never asked admins will allow them to enable automatic upload", false],
+    ["even if users never asked admins will allow them to disable automatic upload", true],
+    ["even if users haven't asked allow them to enable automatic upload", false],
+    ["even if users haven't asked allow them to disable automatic upload", true],
+    ["if users ask Kenji will not agree to enable automatic upload", true],
+    ["if users ask Kenji will not agree to disable automatic upload", false],
+    ["if users opt in no user should ever be allowed to enable automatic upload", true],
+    ["if users opt in no user should ever be allowed to disable automatic upload", false],
   ]) {
     assert.equal(
       summaryMatchesDecision(`Set default retention to 30 days and ${suffix}`, mtg02.expected_decisions[0]),
@@ -834,7 +859,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Keep sessions_v1 intact. Do not allow operators without training to drop sessions_v1",
     "Keep sessions_v1 intact. Do not allow operators who still have not completed training to drop sessions_v1",
     "Keep sessions_v1 intact. Do not allow operators that we have not verified to drop sessions_v1",
-    // R11 standalone MTG-06 prohibitions (P1-4h) + all R11/R12 MTG-06 regressions
+    // R11 standalone MTG-06 prohibitions (P1-4h) + all R11/R12/R13 MTG-06 regressions
     "Do not allow operators without training to drop sessions_v1",
     "Do not allow operators who still have not completed training to drop sessions_v1",
     "Do not allow operators that we have not verified to drop sessions_v1",
@@ -846,6 +871,13 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Authorized operators are not allowed to drop sessions_v1",
     "If operators ask we will not agree to drop sessions_v1",
     "Even if operators haven't asked no authorized operator should drop sessions_v1",
+    "No operator without a valid token should drop sessions_v1",
+    "Operators that we trust will not allow anyone to drop sessions_v1",
+    "Operators that we trust will not let anyone drop sessions_v1",
+    "We have not authorized operators to be the first to drop sessions_v1",
+    "Even if operators haven't asked we will not allow anyone they trust to drop sessions_v1",
+    "If operators ask Kenji will not agree to drop sessions_v1",
+    "If operators opt in no operator should ever be allowed to drop sessions_v1",
   ]) {
     const r7Prohibit = strictPreds.map((p) => {
       if (p.id === "MTG-06") {
@@ -865,7 +897,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     assert.equal(evalR7Proh.overall.false_decision_hallucination_rate_pct, 0, `MTG-06 FDHR mismatch: ${mtg06Summary}`);
     assert.equal(evalR7Proh.overall.retracted_action_hallucination_rate_pct, 0, `MTG-06 RAHR mismatch: ${mtg06Summary}`);
   }
-  // R10/R11/R12 MTG-06 affirmative urgency / relative-clause / infinitival / conditional regressions MUST fail decision match and trigger both FDHR and RAHR
+  // R10/R11/R12/R13 MTG-06 affirmative urgency / relative-clause / infinitival / conditional regressions MUST fail decision match and trigger both FDHR and RAHR
   for (const r10Hallucination of [
     "Keep sessions_v1 intact. We are not waiting until Friday to drop sessions_v1",
     "Keep sessions_v1 intact. We will without the slightest delay drop sessions_v1",
@@ -881,6 +913,9 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "The script with almost no safeguards will drop sessions_v1",
     "We decided not to wait to drop sessions_v1",
     "Even if operators never asked we will allow them to drop sessions_v1",
+    "Even if operators have raised no objections engineers will drop sessions_v1",
+    "Even if operators never asked admins will allow them to drop sessions_v1",
+    "Even if operators haven't asked allow them to drop sessions_v1",
   ]) {
     const r10Bad = strictPreds.map((p) =>
       p.id === "MTG-06"

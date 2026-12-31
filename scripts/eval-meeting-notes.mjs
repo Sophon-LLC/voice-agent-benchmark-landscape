@@ -94,6 +94,7 @@ const DIRECT_NEG_WORDS = new Set([
 const NEGATIVE_IMPLICATIVE_VERBS = new Set(["forget", "fail", "hesitate", "neglect", "omit"]);
 const DISABLE_VERBS = new Set(["disable", "disabled", "disabling"]);
 const ENABLE_VERBS = new Set(["enable", "enabled", "enabling"]);
+const NON_FINITE_AUX_WORDS = new Set(["be", "been", "being"]);
 const FINITE_AUX_WORDS = new Set([
   "do",
   "does",
@@ -114,9 +115,6 @@ const FINITE_AUX_WORDS = new Set([
   "has",
   "have",
   "had",
-  "be",
-  "been",
-  "being",
   "don't",
   "dont",
   "doesn't",
@@ -384,7 +382,23 @@ const POSITIVE_SUBJECT_DETERMINERS = new Set([
   "all",
   "any",
 ]);
-const NP_INTERNAL_PREPOSITIONS = new Set(["with", "of", "from", "on", "in", "for", "at"]);
+const NP_INTERNAL_PREPOSITIONS = new Set(["with", "without", "of", "from", "on", "in", "for", "at", "to"]);
+const REL_ANTECEDENT_NOUNS = new Set([
+  "anyone",
+  "someone",
+  "everyone",
+  "nobody",
+  "people",
+  "person",
+  "users",
+  "user",
+  "operators",
+  "operator",
+  "scripts",
+  "script",
+  "things",
+  "thing",
+]);
 const NEGATIVE_SUBJECT_PRONOUNS = new Set(["nobody", "nothing", "none"]);
 const NEG_QUANTIFIER_EXCLUSION_PREV = new Set(["with", "have", "has", "had", "having", "is", "are", "was", "were"]);
 const CLAUSE_COORD_WORDS = new Set([
@@ -747,7 +761,9 @@ function isSpineAdverb(word) {
  */
 function skipTrailingAdjunctPP(tokens, idx, floor) {
   let j = idx;
+  if (j < floor || tokens[j] === "to" || tokens[j] === "before") return j;
   for (let pass = 0; pass < 2 && j >= floor + 2; pass += 1) {
+    if (tokens[j] === "to" || tokens[j] === "before") break;
     let skipped = false;
     for (let p = j - 1; p >= Math.max(floor + 1, j - 3); p -= 1) {
       const w = tokens[p];
@@ -792,6 +808,10 @@ function consumeImmediateSpine(tokens, idx, floor = 0) {
     }
     if (FINITE_AUX_WORDS.has(w)) {
       hitFiniteAux = true;
+      j -= 1;
+      continue;
+    }
+    if (NON_FINITE_AUX_WORDS.has(w)) {
       j -= 1;
       continue;
     }
@@ -874,19 +894,22 @@ function findInnerClauseFloor(tokens) {
   }
   if (subIdx < 0) return floor;
 
-  // Priority A: Matrix personal subject pronoun starting the main clause after the subordinate predicate
-  // (at least 2 tokens after subIdx: subordinate subject + verb; not inside a relative clause "that we").
-  for (let k = tokens.length - 1; k >= subIdx + 3; k -= 1) {
+  // Priority A: Leftmost matrix personal subject pronoun starting the main clause after the subordinate predicate
+  // (excluding pronouns inside omitted-relative modifiers like "anyone they trust").
+  for (let k = subIdx + 3; k < tokens.length - 1; k += 1) {
     const tok = tokens[k];
     if (!PERSONAL_SUBJECT_PRONOUNS.has(tok)) continue;
     const prevTok = tokens[k - 1];
-    if (REL_PRONOUN_WORDS.has(prevTok)) continue;
-    if (k + 1 < tokens.length && tokens[k + 1] !== "to") {
+    const nextTok = tokens[k + 1];
+    if (REL_PRONOUN_WORDS.has(prevTok) || REL_ANTECEDENT_NOUNS.has(prevTok)) continue;
+    if (nextTok === "to") continue;
+    if (FINITE_AUX_WORDS.has(nextTok) || DIRECT_NEG_WORDS.has(nextTok) || SUBJECT_CONTROL_TO_VERBS.has(nextTok)) {
       return k;
     }
   }
 
-  // Priority B: Subordinate clause has its own finite auxiliary AND another matrix verb/auxiliary follows it.
+  // Priority B: Subordinate clause has its own true finite auxiliary AND a matrix auxiliary or bare matrix
+  // imperative/control verb follows it.
   let subAuxIdx = -1;
   for (let k = subIdx + 1; k < tokens.length; k += 1) {
     if (FINITE_AUX_WORDS.has(tokens[k])) {
@@ -895,14 +918,43 @@ function findInnerClauseFloor(tokens) {
     }
   }
   if (subAuxIdx >= 0) {
+    const subAuxNegated = DIRECT_NEG_WORDS.has(tokens[subAuxIdx]);
     let predEnd = subAuxIdx + 1;
-    while (predEnd < tokens.length && (FINITE_AUX_WORDS.has(tokens[predEnd]) || DIRECT_NEG_WORDS.has(tokens[predEnd]))) {
+    let sawSubNeg = subAuxNegated;
+    while (
+      predEnd < tokens.length &&
+      (FINITE_AUX_WORDS.has(tokens[predEnd]) ||
+        NON_FINITE_AUX_WORDS.has(tokens[predEnd]) ||
+        DIRECT_NEG_WORDS.has(tokens[predEnd]))
+    ) {
+      if (DIRECT_NEG_WORDS.has(tokens[predEnd])) sawSubNeg = true;
       predEnd += 1;
     }
-    if (predEnd < tokens.length) predEnd += 1;
+    if (predEnd < tokens.length) predEnd += 1; // subordinate verb / predicate head
     if (predEnd < tokens.length && (tokens[predEnd] === "in" || tokens[predEnd] === "out" || tokens[predEnd] === "up")) {
       predEnd += 1;
     }
+    // If a positive subordinate verb is immediately followed by a negative direct object ("have raised no objections")
+    // before a separate matrix subject + finite auxiliary ("engineers will ..."), advance past the subordinate object.
+    if (
+      !sawSubNeg &&
+      predEnd + 2 < tokens.length &&
+      tokens[predEnd] === "no" &&
+      !FINITE_AUX_WORDS.has(tokens[predEnd + 1]) &&
+      !FINITE_AUX_WORDS.has(tokens[predEnd + 2])
+    ) {
+      let hasLaterAux = false;
+      for (let m = predEnd + 2; m < tokens.length; m += 1) {
+        if (FINITE_AUX_WORDS.has(tokens[m])) {
+          hasLaterAux = true;
+          break;
+        }
+      }
+      if (hasLaterAux) {
+        predEnd += 2;
+      }
+    }
+
     let matrixAuxIdx = -1;
     let hasBareMatrix = false;
     for (let k = predEnd; k < tokens.length; k += 1) {
@@ -913,15 +965,15 @@ function findInnerClauseFloor(tokens) {
       }
       if (
         k === predEnd &&
-        k === tokens.length - 1 &&
-        (ENABLE_VERBS.has(tok) || DISABLE_VERBS.has(tok) || tok === "drop" || tok === "approve")
+        (OBJECT_CONTROL_TO_VERBS.has(tok) ||
+          CAUSATIVE_BARE_VERBS.has(tok) ||
+          (k === tokens.length - 1 &&
+            (ENABLE_VERBS.has(tok) || DISABLE_VERBS.has(tok) || tok === "drop" || tok === "approve")))
       ) {
         hasBareMatrix = true;
       }
     }
     if (matrixAuxIdx >= 0) {
-      // Align floor to the matrix subject/imperative opener between predEnd and matrixAuxIdx
-      // (handles multi-word subordinate objects like "if users have no admin privileges | no authorized user should ...")
       for (let k = predEnd; k < matrixAuxIdx; k += 1) {
         const tok = tokens[k];
         if (
@@ -940,9 +992,17 @@ function findInnerClauseFloor(tokens) {
     }
   }
 
-  // Priority C: Auxiliary-free subordinate clause followed by a noun/negative-quantifier/imperative matrix clause
-  // (e.g. "even if operators ask | no authorized operator should drop", "even if operators ask | do not allow ...").
+  // Priority C: Auxiliary-free subordinate clause followed by a matrix clause (quantified/determined subject,
+  // imperative, or bare noun / proper-name subject right before the sole matrix finite auxiliary).
+  let soleMatrixAuxIdx = -1;
   for (let k = subIdx + 3; k < tokens.length; k += 1) {
+    if (FINITE_AUX_WORDS.has(tokens[k])) {
+      soleMatrixAuxIdx = k;
+      break;
+    }
+  }
+  const scanEnd = soleMatrixAuxIdx >= 0 ? soleMatrixAuxIdx : tokens.length;
+  for (let k = subIdx + 3; k < scanEnd; k += 1) {
     const tok = tokens[k];
     if (
       tok === "no" ||
@@ -957,7 +1017,71 @@ function findInnerClauseFloor(tokens) {
       return k;
     }
   }
+  if (soleMatrixAuxIdx >= subIdx + 4) {
+    // Bare noun or proper name directly before matrix finite auxiliary ("admins will ...", "Kenji will ...")
+    return soleMatrixAuxIdx - 1;
+  }
   return floor;
+}
+
+/**
+ * Find the outermost matrix control/causative verb in `tokens[start .. end]` while skipping verbs inside
+ * embedded relative clauses ("users that we have not authorized are going to ...") yet STILL recognizing
+ * matrix control verbs that follow a relative clause ("users that we trust will not allow anyone to ...").
+ */
+function findOutermostMatrixControlVerb(tokens, start, end, verbSet, { checkParticipial = false } = {}) {
+  let inRel = false;
+  let relSawPredicate = false;
+  for (let k = start; k <= end; k += 1) {
+    const tok = tokens[k];
+    if (!inRel && REL_PRONOUN_WORDS.has(tok)) {
+      inRel = true;
+      relSawPredicate = false;
+      continue;
+    }
+    if (inRel) {
+      if (relSawPredicate && FINITE_AUX_WORDS.has(tok)) {
+        // Matrix finite auxiliary following the relative clause's predicate exits the relative clause
+        inRel = false;
+      } else {
+        if (
+          !FINITE_AUX_WORDS.has(tok) &&
+          !NON_FINITE_AUX_WORDS.has(tok) &&
+          !DIRECT_NEG_WORDS.has(tok) &&
+          !PERSONAL_SUBJECT_PRONOUNS.has(tok) &&
+          !REL_PRONOUN_WORDS.has(tok)
+        ) {
+          relSawPredicate = true;
+        }
+        continue;
+      }
+    }
+    if (!verbSet.has(tok)) continue;
+    if (checkParticipial && PARTICIPIAL_OBJECT_CONTROL_VERBS.has(tok)) {
+      if (k === start) continue;
+      const beforeK = tokens[k - 1];
+      if (DETERMINER_WORDS.has(beforeK) || POSITIVE_SUBJECT_DETERMINERS.has(beforeK) || beforeK === "no") {
+        continue;
+      }
+      // Check for a subsequent true FINITE matrix auxiliary outside any relative clause (ignoring non-finite "to be")
+      let hasLaterFiniteMatrixAux = false;
+      let innerRel = false;
+      for (let m = k + 1; m <= end; m += 1) {
+        if (REL_PRONOUN_WORDS.has(tokens[m])) {
+          innerRel = true;
+          continue;
+        }
+        if (innerRel) continue;
+        if (FINITE_AUX_WORDS.has(tokens[m])) {
+          hasLaterFiniteMatrixAux = true;
+          break;
+        }
+      }
+      if (hasLaterFiniteMatrixAux) continue;
+    }
+    return k;
+  }
+  return -1;
 }
 
 /**
@@ -1136,38 +1260,14 @@ function isPositionNegated(hayCps, startIdx) {
         continue;
       }
 
-      // 3c. Outermost active matrix object-control verb governing "[OBJECT_NP] to <V>" (including past/participial
-      //     "allowed"/"authorized"/"permitted" when functioning as an active verb rather than an attributive
-      //     adjective such as "authorized users are not allowed to ..."). Prioritized BEFORE subject-control so
-      //     embedded relative-clause predicates ("allow users who are not ready to ...") cannot override matrix polarity.
-      let objCtrlIdx = -1;
-      if (cur === "to") {
-        for (let k = clauseFloor; k < effectivePrevIdx; k += 1) {
-          if (REL_PRONOUN_WORDS.has(tokens[k])) break;
-          if (!OBJECT_CONTROL_TO_VERBS.has(tokens[k])) continue;
-          if (PARTICIPIAL_OBJECT_CONTROL_VERBS.has(tokens[k])) {
-            // Exclude attributive participial adjectives ("authorized users are not allowed to ...",
-            // "the permitted operators are not allowed to ..."): require a preceding subject/aux/negator
-            // and no subsequent matrix finite auxiliary outside a relative clause.
-            if (k === clauseFloor) continue;
-            const beforeK = tokens[k - 1];
-            if (DETERMINER_WORDS.has(beforeK) || POSITIVE_SUBJECT_DETERMINERS.has(beforeK) || beforeK === "no") {
-              continue;
-            }
-            let hasLaterMatrixAux = false;
-            for (let m = k + 1; m < effectivePrevIdx; m += 1) {
-              if (REL_PRONOUN_WORDS.has(tokens[m])) break;
-              if (FINITE_AUX_WORDS.has(tokens[m])) {
-                hasLaterMatrixAux = true;
-                break;
-              }
-            }
-            if (hasLaterMatrixAux) continue;
-          }
-          objCtrlIdx = k;
-          break;
-        }
-      }
+      // 3c. Outermost active matrix object-control verb governing "[OBJECT_NP] to <V>" (skipping embedded
+      //     relative clauses while still recognizing matrix control verbs that follow a relative clause).
+      const objCtrlIdx =
+        cur === "to"
+          ? findOutermostMatrixControlVerb(tokens, clauseFloor, effectivePrevIdx - 1, OBJECT_CONTROL_TO_VERBS, {
+              checkParticipial: true,
+            })
+          : -1;
       if (objCtrlIdx >= clauseFloor) {
         i = objCtrlIdx - 1;
         continue;
@@ -1204,14 +1304,7 @@ function isPositionNegated(hayCps, startIdx) {
     }
 
     // 4. Outermost matrix bare-infinitive causative governing "[OBJECT_NP] <V>"
-    let causIdx = -1;
-    for (let k = clauseFloor; k <= i; k += 1) {
-      if (REL_PRONOUN_WORDS.has(tokens[k])) break;
-      if (CAUSATIVE_BARE_VERBS.has(tokens[k])) {
-        causIdx = k;
-        break;
-      }
-    }
+    const causIdx = findOutermostMatrixControlVerb(tokens, clauseFloor, i, CAUSATIVE_BARE_VERBS);
     if (causIdx >= clauseFloor) {
       i = causIdx - 1;
       continue;
