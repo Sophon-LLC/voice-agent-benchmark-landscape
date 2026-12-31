@@ -415,6 +415,34 @@ const CLAUSE_COORD_WORDS = new Set([
 const CLAUSE_BREAK_RE = /[,;.:!?()[\]{}—–/]/;
 // Full Unicode Dash property (all 31 Dash code points incl. U+2011, U+2012, U+2053, U+207B, U+208B, U+2212) plus wave/tilde range separators
 const RANGE_DASH_RE = /^(?:\p{Dash}|~|\u301C|\uFF5E)$/u;
+const DECIMAL_SEP_RE = /^[.\uFF0E\u066B]$/;
+const GROUPING_SEP_RE = /^[,\uFF0C\u066C]$/;
+const INTRANSITIVE_COND_VERBS = new Set([
+  "opt",
+  "opts",
+  "opted",
+  "ask",
+  "asks",
+  "asked",
+  "agree",
+  "agrees",
+  "agreed",
+  "wait",
+  "waits",
+  "waited",
+  "fail",
+  "fails",
+  "failed",
+  "apply",
+  "applies",
+  "applied",
+  "vote",
+  "votes",
+  "voted",
+  "sign",
+  "signs",
+  "signed",
+]);
 const LATIN_LETTER_RE = /^\p{Script=Latin}$/u;
 const EXPLICIT_NEGATED_PHRASE_RE = /^(?:no|not|do\s+not|don't|never|without|disable|disabled)\b/i;
 const TEMPORAL_NO_PHRASE_RE = /\bno\s+(?:later|earlier|more|less|sooner|fewer)\s+than\b/g;
@@ -619,9 +647,9 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
           leftOk = false;
         } else if (isPureNumeric) {
           if (
-            prev === "." ||
+            DECIMAL_SEP_RE.test(prev) ||
             RANGE_DASH_RE.test(prev) ||
-            (prev === "," && pos >= 2 && DIGIT_CHAR_RE.test(hayCps[pos - 2]))
+            (GROUPING_SEP_RE.test(prev) && pos >= 2 && DIGIT_CHAR_RE.test(hayCps[pos - 2]))
           ) {
             leftOk = false;
           } else if (
@@ -683,8 +711,12 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
       } else {
         if (IDENT_CHAR_RE.test(prev)) {
           leftOk = false;
-        } else if ((prev === "." || prev === "-") && pos >= 2 && ALNUM_CHAR_RE.test(hayCps[pos - 2])) {
-          leftOk = false;
+        } else if (prev === "." || prev === "-") {
+          let k = pos - 1;
+          while (k >= 0 && (hayCps[k] === "." || hayCps[k] === "-")) k -= 1;
+          if (k >= 0 && ALNUM_CHAR_RE.test(hayCps[k])) {
+            leftOk = false;
+          }
         }
       }
     }
@@ -696,7 +728,11 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
         if (LEXICAL_CHAR_RE.test(next)) {
           rightOk = false;
         } else if (isPureNumeric) {
-          if ((next === "." || next === ",") && rightIdx + 1 < hLen && DIGIT_CHAR_RE.test(hayCps[rightIdx + 1])) {
+          if (
+            (DECIMAL_SEP_RE.test(next) || GROUPING_SEP_RE.test(next)) &&
+            rightIdx + 1 < hLen &&
+            DIGIT_CHAR_RE.test(hayCps[rightIdx + 1])
+          ) {
             rightOk = false;
           } else if (
             next === " " &&
@@ -725,8 +761,12 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
       } else {
         if (IDENT_CHAR_RE.test(next)) {
           rightOk = false;
-        } else if ((next === "." || next === "-") && rightIdx + 1 < hLen && ALNUM_CHAR_RE.test(hayCps[rightIdx + 1])) {
-          rightOk = false;
+        } else if (next === "." || next === "-") {
+          let k = rightIdx;
+          while (k < hLen && (hayCps[k] === "." || hayCps[k] === "-")) k += 1;
+          if (k < hLen && ALNUM_CHAR_RE.test(hayCps[k])) {
+            rightOk = false;
+          }
         }
       }
     }
@@ -894,10 +934,17 @@ function findInnerClauseFloor(tokens) {
   }
   if (subIdx < 0) return floor;
 
-  // Priority A: Leftmost matrix personal subject pronoun starting the main clause after the subordinate predicate
-  // (excluding pronouns inside omitted-relative modifiers like "anyone they trust").
+  // Priority A: Leftmost matrix personal subject pronoun starting the main clause after the subordinate predicate.
+  // Stop scanning once an imperative/control matrix boundary ("do not allow ...") is already reached so
+  // pronouns inside an object modifier ("do not allow staff we still trust to ...") cannot override the matrix verb.
   for (let k = subIdx + 3; k < tokens.length - 1; k += 1) {
     const tok = tokens[k];
+    if (
+      k >= subIdx + 4 &&
+      (tok === "do" || tok === "don't" || tok === "dont" || OBJECT_CONTROL_TO_VERBS.has(tok) || CAUSATIVE_BARE_VERBS.has(tok))
+    ) {
+      break;
+    }
     if (!PERSONAL_SUBJECT_PRONOUNS.has(tok)) continue;
     const prevTok = tokens[k - 1];
     const nextTok = tokens[k + 1];
@@ -938,21 +985,21 @@ function findInnerClauseFloor(tokens) {
       if (DIRECT_NEG_WORDS.has(tokens[predEnd])) sawSubNeg = true;
       predEnd += 1;
     }
+    const subVerb = predEnd < tokens.length ? tokens[predEnd] : null;
     if (predEnd < tokens.length) predEnd += 1; // subordinate verb / predicate head
-    let sawSubParticle = false;
     if (predEnd < tokens.length && (tokens[predEnd] === "in" || tokens[predEnd] === "out" || tokens[predEnd] === "up")) {
-      sawSubParticle = true;
       predEnd += 1;
     }
-    // If a positive non-phrasal subordinate verb is immediately followed by a plural negative direct object
-    // ("have [already] raised no objections") before a separate matrix subject + finite auxiliary ("engineers will ..."),
-    // advance past the subordinate object without ever consuming modified negative subjects ("opted in no authorized user").
+    // If a positive transitive subordinate verb (including transitive phrasal verbs like "brought up",
+    // excluding intransitives like "opted in" or "asked") is followed by a negative direct object
+    // ("have raised no objection/objections", "have given no consent", "have brought up no issues")
+    // before a separate matrix subject + finite auxiliary, advance past the subordinate object.
     if (
       !sawSubNeg &&
-      !sawSubParticle &&
+      subVerb &&
+      !INTRANSITIVE_COND_VERBS.has(subVerb) &&
       predEnd + 2 < tokens.length &&
       tokens[predEnd] === "no" &&
-      tokens[predEnd + 1].endsWith("s") &&
       !PARTICIPIAL_OBJECT_CONTROL_VERBS.has(tokens[predEnd + 1]) &&
       !NP_INTERNAL_PREPOSITIONS.has(tokens[predEnd + 2]) &&
       !FINITE_AUX_WORDS.has(tokens[predEnd + 1]) &&
@@ -1022,14 +1069,14 @@ function findInnerClauseFloor(tokens) {
     if (
       tok === "no" &&
       soleMatrixAuxIdx === k + 3 &&
+      !INTRANSITIVE_COND_VERBS.has(tokens[k - 1]) &&
       tokens[k - 1] !== "in" &&
       tokens[k - 1] !== "out" &&
       tokens[k - 1] !== "up" &&
-      tokens[k + 1].endsWith("s") &&
       !PARTICIPIAL_OBJECT_CONTROL_VERBS.has(tokens[k + 1]) &&
       !NP_INTERNAL_PREPOSITIONS.has(tokens[k + 2])
     ) {
-      // Subordinate negative direct object ("raised no objections | engineers will ...") — advance to matrix subject
+      // Transitive simple-past subordinate negative object ("raised no objection/objections | engineers will ...")
       return k + 2;
     }
     if (
@@ -1060,7 +1107,7 @@ function findInnerClauseFloor(tokens) {
  * Find the outermost matrix control/causative verb in `tokens[start .. end]` while skipping verbs inside
  * embedded relative clauses ("users that Kenji did not authorize are going to ...", "users who still have
  * not asked are going to ...") yet STILL recognizing matrix control verbs that follow a relative clause
- * ("users that we trust will not allow ...", "users that we trust never allow ...").
+ * ("users who objected will not allow ...", "users that we trust will not allow ...", "users that we trust never allow ...").
  */
 function findOutermostMatrixControlVerb(tokens, start, end, verbSet, { checkParticipial = false } = {}) {
   let inRel = false;
@@ -1077,11 +1124,23 @@ function findOutermostMatrixControlVerb(tokens, start, end, verbSet, { checkPart
       continue;
     }
     if (inRel) {
-      const canExitOnMatrixAux = (relAuxSeen && relVerbAfterAux) || (!relAuxSeen && relLexicalCount >= 2);
+      let hasLaterFiniteAux = false;
+      if (!relAuxSeen && relLexicalCount === 1 && FINITE_AUX_WORDS.has(tok)) {
+        for (let m = k + 1; m <= end; m += 1) {
+          if (FINITE_AUX_WORDS.has(tokens[m])) {
+            hasLaterFiniteAux = true;
+            break;
+          }
+        }
+      }
+      const canExitOnMatrixAux =
+        (relAuxSeen && relVerbAfterAux) ||
+        (!relAuxSeen && relLexicalCount >= 2) ||
+        (!relAuxSeen && relLexicalCount === 1 && !hasLaterFiniteAux);
       if (canExitOnMatrixAux && FINITE_AUX_WORDS.has(tok)) {
         inRel = false;
       } else if (
-        canExitOnMatrixAux &&
+        ((relAuxSeen && relVerbAfterAux) || (!relAuxSeen && relLexicalCount >= 1)) &&
         tok === "never" &&
         k + 1 <= end &&
         verbSet.has(tokens[k + 1])

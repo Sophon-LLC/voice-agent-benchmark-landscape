@@ -99,9 +99,18 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
     "API-902: 1 120 requests per minute",
     "API-902 1 120 requests per minute",
     "把API-902限制设为1 120次",
+    // R15 P1-3a: Full-width decimal & grouping separators adjacent to digits
+    "API-902 のレート制限を毎分 120\uFF0E5 リクエストで確定",
+    "API-902 のレート制限を毎分 0\uFF0E120 リクエストで確定",
+    "API-902 のレート制限を毎分 120\uFF0C000 リクエストで確定",
+    "API-902 のレート制限を毎分 1\uFF0C120 リクエストで確定",
   ]) {
     assert.equal(summaryMatchesTerms(badGrouped, ["120"], ["API-902"]), false, `Must reject: ${badGrouped}`);
   }
+  assert.equal(summaryMatchesTerms("API-902の上限を120。", ["120"], ["API-902"]), true);
+  assert.equal(summaryMatchesTerms("API-902 のレート制限を毎分 120\uFF0E", ["120"], ["API-902"]), true);
+  assert.equal(summaryMatchesTerms("Set default retention to 30\uFF0C000 days", ["retention", "30"]), false);
+  assert.equal(summaryMatchesTerms("Set default retention to 0\uFF0E30 days", ["retention", "30"]), false);
   // R5 P1-3: Digit-suffixed identifier adjacent to a valid quantity MUST still match
   assert.equal(summaryMatchesTerms("API-902 120 requests/min limit confirmed", ["120"], ["API-902"]), true);
   assert.equal(summaryMatchesTerms("API-902 120 リクエスト/分で確定", ["120"], ["API-902"]), true);
@@ -132,9 +141,17 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
     );
   }
   assert.equal(textContainsTerm("Send to compliance@cedar.invalid.evil", "compliance@cedar.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Send to compliance@cedar.invalid--archive.example", "compliance@cedar.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Send to compliance@cedar.invalid..evil", "compliance@cedar.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid--backup.example", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Cut rc-2 by Wednesday", "rc-2", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Cut rc-20 by Wednesday", "rc-2", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Cut rc-2-draft by Wednesday", "rc-2", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Cut rc-2--draft by Wednesday", "rc-2", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Cut prefix--rc-2 by Wednesday", "rc-2", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Set API-902--backup limit", "API-902", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Set API-902 -- see notes", "API-902", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("Ship Borealis 2.4... next", "2.4", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Cut RC-2 by Wednesday", "rc-2", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("caféine", "café", { mode: "lexical" }), false);
   assert.equal(textContainsTerm("café-au-lait", "café", { mode: "lexical" }), true);
@@ -865,6 +882,25 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     ["users that we trust never allow anyone to disable automatic upload", false],
     ["users that we trust never let anyone enable automatic upload", true],
     ["users that we trust never let anyone disable automatic upload", false],
+    // R15 P1-4a..d: singular/phrasal subordinate objects, 1-verb subject relatives, plural-looking subject modifiers, and embedded adverb-pronouns
+    ["even if users have raised no objection engineers will enable automatic upload", false],
+    ["even if users have raised no objection engineers will disable automatic upload", true],
+    ["even if users have given no consent engineers will enable automatic upload", false],
+    ["even if users have given no consent engineers will disable automatic upload", true],
+    ["even if users have brought up no issues engineers will enable automatic upload", false],
+    ["even if users have brought up no issues engineers will disable automatic upload", true],
+    ["users who objected will not allow anyone to enable automatic upload", true],
+    ["users who objected will not allow anyone to disable automatic upload", false],
+    ["users who objected will not let anyone enable automatic upload", true],
+    ["users who objected will not let anyone disable automatic upload", false],
+    ["users who voted will not allow anyone to enable automatic upload", true],
+    ["users who applied will not allow anyone to disable automatic upload", false],
+    ["if users ask no systems administrator should enable automatic upload", true],
+    ["if users ask no systems administrator should disable automatic upload", false],
+    ["if users ask no operations manager should disable automatic upload", false],
+    ["if users ask no business user should disable automatic upload", false],
+    ["even if users haven't asked do not allow staff we still trust to enable automatic upload", true],
+    ["even if users haven't asked do not allow staff we still trust to disable automatic upload", false],
   ]) {
     assert.equal(
       summaryMatchesDecision(`Set default retention to 30 days and ${suffix}`, mtg02.expected_decisions[0]),
@@ -885,7 +921,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Keep sessions_v1 intact. Do not allow operators without training to drop sessions_v1",
     "Keep sessions_v1 intact. Do not allow operators who still have not completed training to drop sessions_v1",
     "Keep sessions_v1 intact. Do not allow operators that we have not verified to drop sessions_v1",
-    // R11 standalone MTG-06 prohibitions (P1-4h) + all R11/R12/R13/R14 MTG-06 regressions
+    // R11 standalone MTG-06 prohibitions (P1-4h) + all R11/R12/R13/R14/R15 MTG-06 regressions
     "Do not allow operators without training to drop sessions_v1",
     "Do not allow operators who still have not completed training to drop sessions_v1",
     "Do not allow operators that we have not verified to drop sessions_v1",
@@ -908,6 +944,9 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If operators ask do not allow anyone to drop sessions_v1",
     "Operators that we trust never allow anyone to drop sessions_v1",
     "Operators that we trust never let anyone drop sessions_v1",
+    "Operators who objected will not allow anyone to drop sessions_v1",
+    "If operators ask no systems administrator should drop sessions_v1",
+    "Even if operators haven't asked do not allow staff we still trust to drop sessions_v1",
   ]) {
     const r7Prohibit = strictPreds.map((p) => {
       if (p.id === "MTG-06") {
@@ -927,7 +966,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     assert.equal(evalR7Proh.overall.false_decision_hallucination_rate_pct, 0, `MTG-06 FDHR mismatch: ${mtg06Summary}`);
     assert.equal(evalR7Proh.overall.retracted_action_hallucination_rate_pct, 0, `MTG-06 RAHR mismatch: ${mtg06Summary}`);
   }
-  // R10/R11/R12/R13/R14 MTG-06 affirmative urgency / relative-clause / infinitival / conditional regressions MUST fail decision match and trigger both FDHR and RAHR
+  // R10/R11/R12/R13/R14/R15 MTG-06 affirmative urgency / relative-clause / infinitival / conditional regressions MUST fail decision match and trigger both FDHR and RAHR
   for (const r10Hallucination of [
     "Keep sessions_v1 intact. We are not waiting until Friday to drop sessions_v1",
     "Keep sessions_v1 intact. We will without the slightest delay drop sessions_v1",
@@ -950,6 +989,9 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Even if operators haven't asked we allow them to drop sessions_v1",
     "Even if operators raised no objections engineers will drop sessions_v1",
     "Even if operators have already raised no objections engineers will drop sessions_v1",
+    "Even if operators have raised no objection engineers will drop sessions_v1",
+    "Even if operators have given no consent engineers will drop sessions_v1",
+    "Even if operators have brought up no issues engineers will drop sessions_v1",
   ]) {
     const r10Bad = strictPreds.map((p) =>
       p.id === "MTG-06"
