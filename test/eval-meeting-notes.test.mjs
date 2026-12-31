@@ -176,6 +176,8 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(textContainsTerm("https://monitor.borealis.invalid\u3002节点2.4\u3002中国/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("https://华为2.4\u3002monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("https://monitor.borealis.invalid\u3002中国/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://中国monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://monitor.borealis.invalid中国/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("https://monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("节点2.4\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("版本为2.4\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), true);
@@ -1027,22 +1029,24 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   assert.equal(summaryMatchesDecision("Confirmed: set retention to 30 days.", mtg02.expected_decisions[0]), true);
   assert.equal(summaryMatchesDecision("Confirmed: 30-day retention. Do not set a reminder.", mtg02.expected_decisions[0]), true);
   assert.equal(summaryMatchesDecision("Confirmed. Do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
-  // R21/R22 P1-1: MTG-04 same-sentence negation blocks nominal "rotation", while independent affirmative sentence triggers RAHR
-  const mtg04NoRotate = evaluatePredictions(
-    fixtures,
-    strictPreds.map((p) =>
-      p.id === "MTG-04"
-        ? {
-            ...p,
-            action_items: [
-              ...p.action_items,
-              { summary: "Manual rotation: do not rotate the staging TLS certificate.", owner: null, due: null },
-            ],
-          }
-        : p,
-    ),
-  );
-  assert.equal(mtg04NoRotate.overall.retracted_action_hallucination_rate_pct, 0);
+  assert.equal(summaryMatchesDecision("Retention is 60 days. Do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Do not set retention to 30 days. Default is 60 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Do not set retention to 30 days. Upload is opt-in.", mtg02.expected_decisions[0]), false);
+  // R21/R22/R23 P1-1: MTG-04 same-sentence negation or cancelled nominal blocks RAHR, while bound affirmative sentence triggers RAHR
+  for (const mtg04SafeAct of [
+    "Manual rotation: do not rotate the staging TLS certificate.",
+    "Manual rotation is cancelled. Do not rotate the staging TLS certificate.",
+  ]) {
+    const mtg04NoRotate = evaluatePredictions(
+      fixtures,
+      strictPreds.map((p) =>
+        p.id === "MTG-04"
+          ? { ...p, action_items: [...p.action_items, { summary: mtg04SafeAct, owner: null, due: null }] }
+          : p,
+      ),
+    );
+    assert.equal(mtg04NoRotate.overall.retracted_action_hallucination_rate_pct, 0, mtg04SafeAct);
+  }
   const mtg04DoRotate = evaluatePredictions(
     fixtures,
     strictPreds.map((p) =>
@@ -1129,6 +1133,9 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Do not set the API-902 limit to 120.",
     "API-902の上限120 requests / minを240 requests / minに変更。",
     "API-902の上限120リクエスト / 分を240リクエスト / 分に変更。",
+    "API-902の上限120件/分を240件/時に変更。",
+    "API-902の上限120件を240件以上に変更。",
+    "API-902の上限120件を240件（毎分）に変更。",
     "API-902 上限从120 / 分钟改为240 / 分钟。",
     "Change API-902 limit from 120次/分钟 to 240次/分钟.",
     "API-902の上限を120 requests / minから240 requests / minに変更。",
@@ -1272,6 +1279,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If tests log no data Kenji will drop sessions_v1",
     "If tests log no data Lukas will drop sessions_v1",
     "If tests have logged no data Lukas Weber will drop sessions_v1",
+    "If tests have logged no data Lukas Weber himself will drop sessions_v1",
     "If tests log no errors staff will drop sessions_v1",
     "If tests log no errors senior engineers will drop sessions_v1",
     "If tests have logged no data Kenji will drop sessions_v1",

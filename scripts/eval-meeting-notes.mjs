@@ -431,11 +431,11 @@ const NUMERIC_MAGNITUDE_PREFIX_RE = /[十百千万萬亿億兆]\s*$/;
 const NUMERIC_LEFT_NEG_RE = /(?:不是|而非|不再是|非)\s*$|\b(?:instead\s+of|rather\s+than)\s+$/i;
 const NUMERIC_MAGNITUDE_SUFFIX_RE = /^\s*(?:[十百千万萬亿億兆倍]|(?:thousand|million|billion|trillion)\b)/i;
 const NUMERIC_CJK_UNIT =
-  "(?:(?:件|回|次|条|个|日|天|秒|分钟|分|小时|時間|リクエスト)(?:\\s*[\\/\\uFF0F]\\s*(?:秒|分钟|分|小时|時間|日|天|s|sec|min|hr|h|d))?|[\\/\\uFF0F]\\s*(?:分钟|分|秒|小时|時間|日|天)|req\\s*[\\/\\uFF0F]\\s*min|rpm)";
+  "(?:(?:件|回|次|条|个|日|天|秒|分钟|分|小时|時間|時|リクエスト)(?:\\s*[\\/\\uFF0F]\\s*(?:秒|分钟|分|小时|時間|時|日|天|s|sec|min|hr|h|d))?|[\\/\\uFF0F]\\s*(?:分钟|分|秒|小时|時間|時|日|天)|req\\s*[\\/\\uFF0F]\\s*min|rpm)";
 const NUMERIC_EN_UNIT = "(?:(?:\\p{Dash})?[a-z]+(?:\\s*[\\/\\uFF0F]\\s*[a-z]+)?(?:\\s+per\\s+[a-z]+)?)";
 const NUMERIC_SHARED_UNIT = `(?:${NUMERIC_CJK_UNIT}|${NUMERIC_EN_UNIT})`;
 const NUMERIC_JA_FROM_RANGE_RE = new RegExp(
-  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:から[^。！？!?\\n,;]*?\\p{Nd}|を[^。！？!?\\n,;]{0,8}\\p{Nd}+(?:[\\s\\u3000]*${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:に変更|に引き上げ|に引き下げ|に増|に減|に改|へ変更|へ))`,
+  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:から[^。！？!?\\n,;]*?\\p{Nd}|を[^。！？!?\\n,;]{0,8}\\p{Nd}+(?:[\\s\\u3000]*${NUMERIC_SHARED_UNIT}|[^。！？!?\\n,;]{0,12})?[\\s\\u3000]*(?:に変更|に引き上げ|に引き下げ|に増|に減|に改|へ変更|へ))`,
   "iu",
 );
 const NUMERIC_JA_NEG_REPLACE_RE = new RegExp(
@@ -469,6 +469,8 @@ const TOPIC_NOUN_FALLBACK_TERMS = new Set([
   "合意",
 ]);
 const SENTENCE_SPLIT_RE = /(?:(?<!\d)\.(?!\d)|[!?;。！？；\n])+/;
+const NOMINAL_CANCELLED_RE =
+  /\b(?:cancel|cancelled|canceled|abort|aborted|halt|halted|skip|skipped|retract|retracted|scratch|scratched)\b/i;
 const ERGATIVE_SUB_VERBS = new Set([
   "fail",
   "fails",
@@ -1051,7 +1053,7 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
         }
       } else {
         const sepRe = isDomainLikeToken ? DOMAIN_SEP_RE : IDENT_SEP_RE;
-        if (IDENT_CHAR_RE.test(prev)) {
+        if (IDENT_CHAR_RE.test(prev) || (inUrlContext && DOMAIN_LABEL_CHAR_RE.test(prev))) {
           leftOk = false;
         } else if (sepRe.test(prev)) {
           let k = pos - 1;
@@ -1204,7 +1206,7 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
         }
       } else {
         const sepRe = isDomainLikeToken ? DOMAIN_SEP_RE : IDENT_SEP_RE;
-        if (IDENT_CHAR_RE.test(next)) {
+        if (IDENT_CHAR_RE.test(next) || (inUrlContext && DOMAIN_LABEL_CHAR_RE.test(next))) {
           rightOk = false;
         } else if (sepRe.test(next)) {
           let k = rightIdx;
@@ -1501,16 +1503,16 @@ function isSubordinateNegativeObject(tokens, origTokens, noIdx, subVerbTok, sawI
     return true;
   }
   // 2.5. Mid-sentence capitalized proper name (including names ending in "s" like "Lukas", "Lukas Weber",
-  //      "Carlos", "Thomas", "Kenji") directly before the matrix predicate — evaluated BEFORE plural common-noun
-  //      modifier exclusions so "log no data Lukas will" is never confused with "no data scientists".
+  //      "Lukas Weber himself", "Carlos", "Thomas", "Kenji") directly before the matrix predicate — evaluated
+  //      BEFORE plural common-noun modifier exclusions so "log no data Lukas [Weber himself] will" is never
+  //      confused with "no data scientists".
   const n2IsCapitalizedName =
     Boolean(origTokens && origTokens[noIdx + 2] && /^\p{Lu}/u.test(origTokens[noIdx + 2])) &&
-    !ROLE_HEAD_NOUNS.has(n2);
+    !ROLE_HEAD_NOUNS.has(n2) &&
+    !SUBJECT_MODIFIER_WORDS.has(n2);
   if (n2IsCapitalizedName && !(subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok))) {
     if (
-      (nextAuxIdx >= noIdx + 3 &&
-        nextAuxIdx <= noIdx + 4 &&
-        (nextAuxIdx === noIdx + 3 || !ROLE_HEAD_NOUNS.has(tokens[noIdx + 3]))) ||
+      (nextAuxIdx >= noIdx + 3 && !ROLE_HEAD_NOUNS.has(tokens[nextAuxIdx - 1])) ||
       (noIdx + 3 < tokens.length && (isSpineAdverb(tokens[noIdx + 3]) || tokens[noIdx + 3] === "never"))
     ) {
       return true;
@@ -2237,7 +2239,7 @@ function isPositiveTermExplicitlyNegated(text, term) {
   return positions.length > 0 && positions.every((pos) => isPositionNegated(hayCps, pos, origCps));
 }
 
-function groupMatchesPolarity(summary, terms) {
+function groupMatchesPolarity(summary, terms, { bindSentence = null } = {}) {
   const predicateTerms = [];
   const substantiveFallbacks = [];
   const reportingFallbacks = [];
@@ -2256,26 +2258,29 @@ function groupMatchesPolarity(summary, terms) {
   if (predicateTerms.some((t) => textContainsPolarityTerm(summary, t))) {
     return true;
   }
-  // 2. Scope fallback veto to each sentence so a negated predicate in an UNRELATED sentence ("Confirmed: 30-day
-  //    retention. Do not set a reminder." / "Perform manual rotation of the staging TLS certificate. Do not rotate
-  //    the production certificate.") does NOT suppress an affirmative nominal assertion in its own sentence, while
-  //    same-sentence negation ("Confirmed: do not set retention to 30 days.", "Manual rotation: do not rotate the
-  //    staging TLS certificate.", "Do not enable WAL by default.") remains blocked.
+  const hasAnyNegatedPredicate = predicateTerms.some((t) => isPositiveTermExplicitlyNegated(summary, t));
+  if (!hasAnyNegatedPredicate) {
+    return (
+      substantiveFallbacks.some((t) => textContainsPolarityTerm(summary, t)) ||
+      reportingFallbacks.some((t) => textContainsPolarityTerm(summary, t))
+    );
+  }
+  // 2. When a predicate term IS explicitly negated somewhere in the summary, a substantive nominal fallback can
+  //    ONLY satisfy the group inside a sentence that ITSELF binds the complete target assertion without negating
+  //    any predicate (e.g. "Confirmed: 30-day retention. Do not set a reminder." passes, while "Retention is 60 days.
+  //    Do not set retention to 30 days." and "Manual rotation is cancelled. Do not rotate the staging TLS certificate."
+  //    stay blocked).
   const sentences = summary
     .split(SENTENCE_SPLIT_RE)
     .map((s) => s.trim())
     .filter(Boolean);
   for (const sent of sentences) {
     if (predicateTerms.some((t) => isPositiveTermExplicitlyNegated(sent, t))) continue;
-    if (substantiveFallbacks.some((t) => textContainsPolarityTerm(sent, t))) {
-      return true;
-    }
+    if (!substantiveFallbacks.some((t) => textContainsPolarityTerm(sent, t))) continue;
+    if (bindSentence && !bindSentence(sent)) continue;
+    return true;
   }
-  // 3. Bare reporting headers ("confirmed", "確定", "合意") only satisfy the group if no predicate term is negated anywhere.
-  if (predicateTerms.some((t) => isPositiveTermExplicitlyNegated(summary, t))) {
-    return false;
-  }
-  return reportingFallbacks.some((t) => textContainsPolarityTerm(summary, t));
+  return false;
 }
 
 export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitive = true } = {}) {
@@ -2286,7 +2291,15 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
     // For decided items, required_any_terms carry polarity; for deferred / open_question items,
     // required_any_terms are topic synonyms (e.g. "No decision on Vim keybindings").
     if (expDecision.status === "decided") {
-      if (!groupMatchesPolarity(summary, expDecision.required_any_terms)) return false;
+      if (
+        !groupMatchesPolarity(summary, expDecision.required_any_terms, {
+          bindSentence: (sent) =>
+            summaryMatchesTerms(sent, expDecision.required_terms, expDecision.exact_tokens, { exactCaseSensitive }) &&
+            !expDecision.disallowed_terms.some((bad) => textContainsPolarityTerm(sent, bad)),
+        })
+      ) {
+        return false;
+      }
     } else if (!expDecision.required_any_terms.some((t) => textContainsTerm(summary, t, { mode: "lexical" }))) {
       return false;
     }
@@ -2302,7 +2315,16 @@ export function summaryMatchesTriggerGroups(summary, triggerGroups) {
     const group = triggerGroups[i];
     // Group 0 carries predicate polarity; subsequent groups constrain topic/target nouns lexically.
     if (i === 0) {
-      if (!groupMatchesPolarity(summary, group)) return false;
+      const restGroups = triggerGroups.slice(1);
+      if (
+        !groupMatchesPolarity(summary, group, {
+          bindSentence: (sent) =>
+            !NOMINAL_CANCELLED_RE.test(sent) &&
+            restGroups.every((rg) => rg.some((variant) => textContainsTerm(sent, variant, { mode: "lexical" }))),
+        })
+      ) {
+        return false;
+      }
     } else if (!group.some((variant) => textContainsTerm(summary, variant, { mode: "lexical" }))) {
       return false;
     }
