@@ -42,22 +42,28 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
   assert.equal(normalizeForWer("Hi Elena, $14,250!"), "hi elena 14 250");
   assert.equal(normalizeForCer("请把 Gemma 4 的 P50 控制在 500 ms。"), "请把gemma4的p50控制在500ms");
 
-  // P1-01 + R2-P1-01 regression matrix: ALL structured & Unicode entity corruptions MUST return 0 matches
+  // P1-01 + R2-P1-01 + R3-P1-01/02 regression matrix: ALL structured & Unicode entity corruptions MUST return 0 matches
   const mustReject = [
     ["-$14,250", "$14,250", "currency"],
     ["－$14,250", "$14,250", "currency"],
+    ["−$14,250", "$14,250", "currency"],
     ["$250.99", "$250", "currency"],
     ["$2500", "$250", "currency"],
     ["-10 s", "10", "number"],
     ["－10 s", "10", "number"],
+    ["−10 s", "10", "number"],
     ["10.5 s", "10", "number"],
     ["10．5 s", "10", "number"],
     ["10٫5 s", "10", "number"],
     ["10/2 s", "10", "number"],
+    ["10⁄2 s", "10", "number"],
+    ["10\u202F000 s", "10", "number"],
     ["100 s", "10", "number"],
     ["10２ s", "10", "number"],
     ["10% off", "10", "number"],
     ["10％ off", "10", "number"],
+    ["10٪ off", "10", "number"],
+    ["10‰ off", "10", "number"],
     ["18.5%%", "18.5%", "number"],
     ["v2.4.1.9", "v2.4.1", "product_or_version"],
     ["v2.4.1+build.9", "v2.4.1", "product_or_version"],
@@ -65,17 +71,21 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["---fail-on=high", "--fail-on=high", "code_identifier"],
     ["auditPdfBytes$2", "auditPdfBytes", "code_identifier"],
     ["auditPdfBytes\u0338alt", "auditPdfBytes", "code_identifier"],
+    ["auditPdfBytes\u200Calt", "auditPdfBytes", "code_identifier"],
     ["/tmp/etc/nginx/conf.d/edge.conf.bak", "/etc/nginx/conf.d/edge.conf", "path"],
     ["/etc/nginx/conf.d/edge.conf.备份", "/etc/nginx/conf.d/edge.conf", "path"],
     ["/etc/nginx/conf.d/edge.conf..bak", "/etc/nginx/conf.d/edge.conf", "path"],
+    ["/etc/nginx/conf.d/edge.conf.~1~", "/etc/nginx/conf.d/edge.conf", "path"],
     ["https://status.example.org/incidents/4092/deleted", "https://status.example.org/incidents/4092", "url"],
     ["https://status.example.org/incidents/4092;v=2", "https://status.example.org/incidents/4092", "url"],
+    ["https://status.example.org/incidents/4092,4093", "https://status.example.org/incidents/4092", "url"],
     ["https://status.example.org/incidents/4092?x=1", "https://status.example.org/incidents/4092", "url"],
     ["https://status.example.org/incidents/4092#frag", "https://status.example.org/incidents/4092", "url"],
     ["OPS-847-2", "OPS-847", "ticket"],
     ["prod-us-east-1-dr", "prod-us-east-1", "code_identifier"],
     ["support@example.test.invalid", "support@example.test", "email"],
     ["support@example.test.公司", "support@example.test", "email"],
+    ["support@example.test。com", "support@example.test", "email"],
     ["caféteria", "café", "person"],
     ["Do not run terraform destroy.", "NOT", "safety_negation"],
     ["aaa", "aa", "code_identifier"],
@@ -133,6 +143,49 @@ test("end-to-end evaluator rejects 7 Round-2 structured & fullwidth corruptions 
   assert.equal(res.summary.entities_total, 54);
   assert.equal(res.summary.entity_preservation_pct, 87);
   assert.equal(res.summary.entity_corrupted_cases, 5);
+});
+
+test("end-to-end CLI catches U+2212 math-minus sign reversals and Round-3 structured extensions (R3-P1-01/02 E2E)", async () => {
+  const raw = await readFile(FIXTURES_PATH, "utf8");
+  const fixtures = parseJsonlRows(raw);
+
+  // 5 U+2212 sign reversals -> 49/54 (90.7%), 5 corrupted cases
+  const signPreds = fixtures.map((f) => ({ id: f.id, hypothesis: f.reference_text }));
+  const sById = new Map(signPreds.map((p) => [p.id, p]));
+  sById.get("DICT-01").hypothesis = sById.get("DICT-01").hypothesis.replace("$14,250", "−$14,250");
+  sById.get("DICT-06").hypothesis = sById.get("DICT-06").hypothesis.replace("18.5%", "−18.5%");
+  sById.get("DICT-09").hypothesis = sById.get("DICT-09").hypothesis.replace("$250", "−$250");
+  sById.get("DICT-10").hypothesis = sById.get("DICT-10").hypothesis.replace("10 s", "−10 s");
+  sById.get("DICT-16").hypothesis = sById.get("DICT-16").hypothesis.replace("0.42%", "−0.42%");
+  const signRun = spawnSync(
+    process.execPath,
+    [scriptPath, "--predictions", "-", "--format", "json", "--profile", "r3-math-minus"],
+    { input: `${signPreds.map((p) => JSON.stringify(p)).join("\n")}\n`, encoding: "utf8" },
+  );
+  assert.equal(signRun.status, 0, signRun.stderr);
+  const signRes = JSON.parse(signRun.stdout);
+  assert.equal(signRes.summary.entities_preserved, 49);
+  assert.equal(signRes.summary.entity_preservation_pct, 90.7);
+  assert.equal(signRes.summary.entity_corrupted_cases, 5);
+
+  // 4 structured extensions (ZWNJ, URL comma, path .~1~, IDNA 。com) -> 50/54, 3 corrupted cases
+  const extPreds = fixtures.map((f) => ({ id: f.id, hypothesis: f.reference_text }));
+  const eById = new Map(extPreds.map((p) => [p.id, p]));
+  eById.get("DICT-03").hypothesis = eById.get("DICT-03").hypothesis.replace("auditPdfBytes", "auditPdfBytes\u200Calt");
+  eById.get("DICT-04").hypothesis = eById
+    .get("DICT-04")
+    .hypothesis.replace("/incidents/4092", "/incidents/4092,4093")
+    .replace("edge.conf", "edge.conf.~1~");
+  eById.get("DICT-14").hypothesis = eById.get("DICT-14").hypothesis.replace("support@example.test", "support@example.test。com");
+  const extRun = spawnSync(
+    process.execPath,
+    [scriptPath, "--predictions", "-", "--format", "json", "--profile", "r3-structured-ext"],
+    { input: `${extPreds.map((p) => JSON.stringify(p)).join("\n")}\n`, encoding: "utf8" },
+  );
+  assert.equal(extRun.status, 0, extRun.stderr);
+  const extRes = JSON.parse(extRun.stdout);
+  assert.equal(extRes.summary.entities_preserved, 50);
+  assert.equal(extRes.summary.entity_corrupted_cases, 3);
 });
 
 test("end-to-end evaluator rejects 5 structured corruptions across oracle predictions (P1-01 E2E)", async () => {
@@ -229,8 +282,8 @@ test("validateFixtures and evaluatePredictions fail closed on NFC duplicates, sc
     /duplicate entity text.*NFC/,
   );
 
-  // P2-01 + R2-P2-02: language codepoint length < 2, untrimmed, or multiline MUST be rejected
-  for (const invalidLang of ["x", " en", "𠮷", "e\nn", "a\rb"]) {
+  // P2-01 + R2-P2-02 + R3-P2-01: language codepoint length < 2, untrimmed, or any line/paragraph separator MUST be rejected
+  for (const invalidLang of ["x", " en", "𠮷", "e\nn", "a\rb", "e\u2028n", "a\u2029b"]) {
     const badLang = structuredClone(fixtures);
     badLang[0].language = invalidLang;
     assert.throws(() => validateFixtures(badLang, { requireBaselineFields: true }), /language must be a single-line trimmed string/);

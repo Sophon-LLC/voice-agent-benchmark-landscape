@@ -37,21 +37,26 @@ const VALID_ENTITY_TYPES = new Set([
 // extensions like "caféteria" or "10２" are rejected, while Latin entities adjacent to CJK text
 // without spaces remain matchable).
 const NON_CJK_WORD_CHAR_RE = /(?:[\p{N}_]|(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])\p{L})/u;
-const UNICODE_WORD_OR_MARK_RE = /[\p{L}\p{N}\p{M}_]/u;
-const COMBINING_MARK_RE = /\p{M}/u;
+const CJK_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const MARK_OR_FORMAT_RE = /[\p{M}\p{Cf}]/u;
 const UNICODE_DIGIT_RE = /\p{N}/u;
-const CURRENCY_OR_SIGN_LEFT_RE = /[\p{Sc}\p{Pd}+＋.．,，٫٬/／:]/u;
-const DECIMAL_OR_GROUP_SEP_RE = /[.．,，٫٬]/u;
-const PERCENT_RE = /[%％]/u;
-const SLASH_RE = /[/／]/u;
-const DASH_RE = /\p{Pd}/u;
-const IDENT_CONT_LEFT_RE = /[\p{Pd}_./=@#:$＋+]/u;
-const IDENT_CONT_RIGHT_RE = /[\p{Pd}_=/@+$＋]/u;
-const STRUCTURED_LEFT_DELIM_RE =
-  /^[\s([{"'`«‹\u201C\u2018「『（【《<，。、：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
-const STRUCTURED_CLOSING_DELIM_RE = /^[\s)\]}"'`»›\u201D\u2019」』）】》>]$/u;
-const STRUCTURED_RIGHT_CONT_ALWAYS_RE = /[A-Za-z0-9_/\-#&=+%~@\\]/;
-const STRUCTURED_RIGHT_CONT_IF_FOLLOWED_RE = /[?:;]/;
+// Numeric/currency left-forbidden signs: currency symbols (\p{Sc}), dashes (\p{Pd}), math symbols (\p{Sm}, incl. U+2212 − and +),
+// and decimal/group/fraction/ratio separators.
+const NUMERIC_LEFT_FORBIDDEN_RE = /[\p{Sc}\p{Pd}\p{Sm}.．,，٫٬/／⁄\u2044:]/u;
+const DECIMAL_OR_GROUP_SEP_RE = /[.．,，٫٬\u00A0\u202F\u2009]/u;
+const PERCENT_OR_RATIO_RE = /[%％٪‰‱]/u;
+const SLASH_RE = /[/／⁄\u2044]/u;
+const SIGN_OR_DASH_RE = /[\p{Pd}\u2212]/u;
+
+// Positive allowlists for valid natural-prose boundaries around structured entities
+// (path, url, email, code_identifier, ticket, product_or_version).
+const PROSE_LEFT_DELIM_RE =
+  /^[ \t\r\n([{"'`«‹\u201C\u2018「『（【《<，。、：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
+const PROSE_RIGHT_DELIM_RE =
+  /^[ \t\r\n)\]}"'`»›\u201D\u2019」』）】》>\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
+const PROSE_CLOSING_OR_SPACE_RE = /^[ \t\r\n)\]}"'`»›\u201D\u2019」』）】》>]$/u;
+const ASCII_CLAUSE_PUNCT_RE = /^[.,;:!?]$/;
+const CJK_CLAUSE_PUNCT_RE = /^[。，、：；！？｡]$/u;
 
 const KNOWN_CLI_FLAGS = new Set([
   "-h",
@@ -116,6 +121,22 @@ export function levenshteinDistance(seqA, seqB) {
   return prev[sLen];
 }
 
+function isAllowedStructuredRightBoundary(next, next2) {
+  if (!next) return true;
+  if (PROSE_RIGHT_DELIM_RE.test(next)) return true;
+  // ASCII clause punctuation (. , ; : ! ?) is valid ONLY at sentence/clause end (followed by EOS, space, or closing quote/bracket),
+  // rejecting URL/path/domain/identifier continuations like /4092,4093, /4092;v=2, /4092?x=1, .conf.~1~, .conf.备份, v2.4.1.9.
+  if (ASCII_CLAUSE_PUNCT_RE.test(next)) {
+    return !next2 || PROSE_CLOSING_OR_SPACE_RE.test(next2);
+  }
+  // CJK clause punctuation (。 ， 、 ： ； ！ ？ ｡) is valid at EOS, space, closing delim, or before CJK prose,
+  // while rejecting IDNA-like Latin/digit domain continuations such as support@example.test。com.
+  if (CJK_CLAUSE_PUNCT_RE.test(next)) {
+    return !next2 || PROSE_CLOSING_OR_SPACE_RE.test(next2) || CJK_SCRIPT_RE.test(next2);
+  }
+  return false;
+}
+
 function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) {
   const prev = startIdx > 0 ? hayCPs[startIdx - 1] : "";
   const next = endIdx < hayCPs.length ? hayCPs[endIdx] : "";
@@ -123,9 +144,9 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
   const first = needleCPs[0];
   const last = needleCPs[needleCPs.length - 1];
 
-  // 0. Combining marks directly attached to either edge alter the grapheme/token
-  if (prev && COMBINING_MARK_RE.test(prev)) return false;
-  if (next && COMBINING_MARK_RE.test(next)) return false;
+  // 0. Combining marks (\p{M}) and format/joiner controls (\p{Cf}, e.g. ZWNJ/ZWJ) directly attached to either edge alter the token
+  if (prev && MARK_OR_FORMAT_RE.test(prev)) return false;
+  if (next && MARK_OR_FORMAT_RE.test(next)) return false;
 
   // 1. Universal Unicode non-CJK word/digit continuation guard
   if (NON_CJK_WORD_CHAR_RE.test(first) && prev && NON_CJK_WORD_CHAR_RE.test(prev)) {
@@ -135,42 +156,34 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
     return false;
   }
 
-  // 2. Entity-type-aware structured boundary checks
+  // 2. Numeric & currency boundary checks (blocks ASCII/Unicode/math signs, fractions, percent/permille, decimal & thin-NBSP grouping)
   if (entityType === "currency" || entityType === "number") {
-    if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || CURRENCY_OR_SIGN_LEFT_RE.test(prev))) {
+    if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || NUMERIC_LEFT_FORBIDDEN_RE.test(prev))) {
       return false;
     }
-    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || PERCENT_RE.test(next))) return false;
+    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || PERCENT_OR_RATIO_RE.test(next))) return false;
     if (next && DECIMAL_OR_GROUP_SEP_RE.test(next) && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
     if (next && SLASH_RE.test(next) && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
-    if (next && DASH_RE.test(next) && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
+    if (next && SIGN_OR_DASH_RE.test(next) && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
     return true;
   }
 
-  if (entityType === "path" || entityType === "url" || entityType === "email") {
-    if (prev && !STRUCTURED_LEFT_DELIM_RE.test(prev)) return false;
-    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || STRUCTURED_RIGHT_CONT_ALWAYS_RE.test(next))) return false;
-    if (next && STRUCTURED_RIGHT_CONT_IF_FOLLOWED_RE.test(next) && next2 && !STRUCTURED_CLOSING_DELIM_RE.test(next2)) {
-      return false;
-    }
-    if ((next === "." || next === "．") && next2 && (UNICODE_WORD_OR_MARK_RE.test(next2) || next2 === "." || next2 === "．")) {
-      return false;
-    }
-    return true;
+  // 3. Structured token allowlist (path, url, email, code_identifier, ticket, product_or_version)
+  if (
+    entityType === "path" ||
+    entityType === "url" ||
+    entityType === "email" ||
+    entityType === "code_identifier" ||
+    entityType === "ticket" ||
+    entityType === "product_or_version"
+  ) {
+    if (prev && !PROSE_LEFT_DELIM_RE.test(prev)) return false;
+    return isAllowedStructuredRightBoundary(next, next2);
   }
 
-  if (entityType === "code_identifier" || entityType === "ticket" || entityType === "product_or_version") {
-    if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || IDENT_CONT_LEFT_RE.test(prev))) return false;
-    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || IDENT_CONT_RIGHT_RE.test(next))) return false;
-    if ((next === "." || next === "．") && next2 && (UNICODE_WORD_OR_MARK_RE.test(next2) || next2 === "." || next2 === "．")) {
-      return false;
-    }
-    return true;
-  }
-
-  // Default / person / date / time / safety_negation: prevent hyphenated extensions
-  if (prev && DASH_RE.test(prev) && startIdx > 1 && NON_CJK_WORD_CHAR_RE.test(hayCPs[startIdx - 2])) return false;
-  if (next && DASH_RE.test(next) && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
+  // 4. Default / person / date / time / safety_negation: prevent hyphenated extensions
+  if (prev && SIGN_OR_DASH_RE.test(prev) && startIdx > 1 && NON_CJK_WORD_CHAR_RE.test(hayCPs[startIdx - 2])) return false;
+  if (next && SIGN_OR_DASH_RE.test(next) && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
   return true;
 }
 
@@ -263,7 +276,7 @@ export function validateFixtures(fixtures, { requireBaselineFields = false } = {
         throw new Error(`Fixture line ${line}: ${strField} must be a non-empty string`);
       }
     }
-    if (Array.from(row.language).length < 2 || !/^\S[^\r\n]*\S$/u.test(row.language)) {
+    if (Array.from(row.language).length < 2 || !/^\S[^\r\n\u2028\u2029]*\S$/u.test(row.language)) {
       throw new Error(`Fixture line ${line}: language must be a single-line trimmed string of >= 2 Unicode code points`);
     }
     // Validate optional baseline fields whenever present (even on custom reference corpora)
