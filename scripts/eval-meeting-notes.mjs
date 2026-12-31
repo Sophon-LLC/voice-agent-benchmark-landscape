@@ -506,7 +506,7 @@ const TOPIC_NOUN_FALLBACK_TERMS = new Set([
 const NEG_CLAUSE_LOOKAHEAD =
   "(?:(?:(?:nobody|nothing|none|no\\s+(?:one|[a-z0-9_-]+(?:\\s+[a-z0-9_-]+){0,2})|neither(?:\\s+[a-z0-9_-]+){0,2})\\s+(?:will|would|shall|should|must|can|could|may|might|do|does|did|is|are|was|were|has|have|had))|(?:(?:we|they|it|he|she|you|i|(?:the|our|their|my|your|this|that)\\s+[a-z0-9_-]+(?:\\s+[a-z0-9_-]+){0,3}|[a-z][a-z0-9_-]+(?:\\s+[a-z][a-z0-9_-]+){0,3})\\s+)?(?:(?:do|does|did|will|would|shall|should|must|can|could|may|might|is|are|was|were|am|has|have|had|need|ought|dare)\\s+(?:not|never)|(?:don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|shan't|shant|shouldn't|shouldnt|mustn't|mustnt|cannot|can't|cant|couldn't|couldnt|mayn't|mightn't|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|needn't|oughtn't|daren't)|never|not|no\\s+longer))\\b";
 const CLAUSE_BIND_SPLIT_RE = new RegExp(
-  `(?:\\.(?=\\s|$)|[!?;。！？；\\n]|(?:,\\s*|\\s+)(?:but|however|whereas|while|even\\s+though|although|though)\\s+|,\\s*(?:yet|then)\\s+|\\s+(?:yet|and)\\s+(?=${NEG_CLAUSE_LOOKAHEAD}))+`,
+  `(?:\\.(?=\\s|$)|[!?;。！？；\\n]|(?:,\\s*|\\s+)(?:but|however|whereas|while|even\\s+though|although|though)\\s+|,\\s*(?:yet|then|so)\\s+|\\s+(?:yet|and)\\s+(?=${NEG_CLAUSE_LOOKAHEAD}))+`,
   "i",
 );
 const IND_AND_VERB_CLAUSE_RE =
@@ -514,7 +514,7 @@ const IND_AND_VERB_CLAUSE_RE =
 const SHARED_TRAILING_SUBORDINATORS =
   "(?:even\\s+if|only\\s+if|as\\s+soon\\s+as|provided(?:\\s+that)?|assuming(?:\\s+that)?|whether(?:\\s+or\\s+not)?|regardless\\s+of\\s+whether|after|before|once|when|whenever|until|because|since|unless|if)";
 const TRAILING_SUB_CLAUSE_SPLIT_RE = new RegExp(
-  `(?:,\\s*|\\s+)(?=${SHARED_TRAILING_SUBORDINATORS}\\s+(?:(?:cancelling|canceling|aborting|halting|skipping|retracting|scratching)\\b|(?:(?:the|a|an|this|that|our|their|my|your)\\s+[a-z0-9_.-]+(?:\\s+[a-z0-9_.-]+){0,2}|we|they|it|he|she|you|i|[a-zA-Z][a-zA-Z0-9_.-]*(?:\\s+[a-zA-Z][a-zA-Z0-9_.-]*){0,2})\\s+(?:is|are|was|were|has|have|had|will|would|shall|should|can|could|may|might|did|do|does|isn't|aren't|wasn't|weren't|hasn't|haven't|hadn't|won't|wouldn't|shouldn't|can't|couldn't|don't|doesn't|didn't|cancel|cancels|cancelled|canceled|abort|aborts|aborted|halt|halts|halted|skip|skips|skipped|retract|retracts|retracted|scratch|scratches|scratched)\\b))`,
+  `(?:,\\s*|\\s+)(?=${SHARED_TRAILING_SUBORDINATORS}\\s+(?:(?:cancelling|canceling|aborting|halting|skipping|retracting|scratching)\\b|(?:(?:the|a|an|this|that|our|their|my|your)\\s+#?[a-z0-9_.-]+(?:\\s+#?[a-z0-9_.-]+){0,2}|we|they|it|he|she|you|i|[a-zA-Z#][a-zA-Z0-9_.-]*(?:\\s+#?[a-zA-Z0-9_.-]+){0,2})\\s+(?:is|are|was|were|has|have|had|will|would|shall|should|can|could|may|might|did|do|does|isn't|aren't|wasn't|weren't|hasn't|haven't|hadn't|won't|wouldn't|shouldn't|can't|couldn't|don't|doesn't|didn't|cancel|cancels|cancelled|canceled|abort|aborts|aborted|halt|halts|halted|skip|skips|skipped|retract|retracts|retracted|scratch|scratches|scratched)\\b))`,
   "gi",
 );
 const INITIAL_TEMPORAL_SUB_CLAUSE_RE = new RegExp(
@@ -799,9 +799,9 @@ const NP_GOVERNING_CANCEL_VERBS = new Set([
 ]);
 const POLICY_ADJECTIVE_DISALLOWED = new Set(["indefinite", "unlimited", "automatic"]);
 const DIRECT_ANAPHORA_RE =
-  /\b(?:it|them)\b|(?:它|それ|これ)|\b(?:this|that)\b(?=\s*(?:$|[.,;!?]|immediately|now|today|soon|too|also|instead|anyway))/i;
+  /\b(?:it|them)\b|\b(?:this|that)\s+one\b|(?:它|それ|これ)|\b(?:this|that)\b(?=\s*(?:$|[.,;!?]|immediately|now|today|soon|too|also|instead|anyway))/i;
 const ACTION_ANAPHORA_RE =
-  /\b(?:it|them)\b|\b(?:this|that|the)\s+(?:task|action|item|work|deliverable|step|change|update|fix|check|runbook|doc|document|entry)\b|(?:它|该任务|这项|该项|これ|それ)/i;
+  /\b(?:it|them)\b|\b(?:this|that)\s+(?:one|task|action|item|work|deliverable|step|change|update|fix|check|runbook|doc|document|entry)\b|\bthe\s+(?:task|action|item|work|deliverable)\b|(?:它|该任务|这项|该项|これ|それ)/i;
 const PLEONASTIC_IT_EXTRAPOSITION_RE =
   /^\s*it\s+(?:is|was|will\s+be|would\s+be|may\s+be|might\s+be|should\s+be|can\s+be|remains|seems|appears)\s+(?:not\s+)?(?:[a-z]+\s+){1,4}to\s+/i;
 const TRAILING_CONDITIONAL_TAIL_RE = new RegExp(`\\s+(?:${SHARED_TRAILING_SUBORDINATORS}|while|where)\\b.*$`, "i");
@@ -837,9 +837,9 @@ const DURATION_UNIT_AFTER_NUM_RE =
 const DURATION_UNIT_CJK_AFTER_NUM_RE =
   /^[\s\u3000]*(?:(年)|(个月|ヶ月|か月|カ月)|(周|週)|(天|日間|日)|(小时|時間)|(分钟|分)|(秒))/u;
 const RATE_PERIOD_AFTER_NUM_RE =
-  /^[\s\u3000'"`\u2018\u2019\u201C\u201D]*(?:(?:[a-z0-9_-]+[\s\u3000]+)?(?:requests?|reqs?|queries|calls|events|ops|件|回|次|条|リクエスト)[\s\u3000'"`\u2018\u2019\u201C\u201D]*)?(?:(?:(?:per|every|an?|[\/／])[\s\u3000]*(?:(\d+(?:\.\d+)?|two|three|four|five|six|seven|eight|nine|ten|fifteen|thirty|sixty)[\s\u3000\p{Dash}]*)?(?:(seconds?|secs?|sec|s(?![a-z])|秒)|(minutes?|mins?|min|m(?![a-z])|分钟|分)|(hours?|hrs?|hr|h(?![a-z])|小时|時間|時)|(days?|d(?![a-z])|天|日)|(weeks?|wks?|wk|w(?![a-z])|周|週)|(months?|mos?|mo(?![a-z])|个月|ヶ月|か月)|(years?|yrs?|yr|y(?![a-z])|年)))|(rps|qps)\b|(rpm)\b|(rph)\b)/iu;
+  /^[\s\u3000'"`\u2018\u2019\u201C\u201D]*(?:(?:[a-z0-9_-]+[\s\u3000]+){0,2}(?:requests?|reqs?|queries|calls|events|ops|件|回|次|条|リクエスト)[\s\u3000'"`\u2018\u2019\u201C\u201D]*)?(?:(?:(?:per|every|an?|[\/／])[\s\u3000]*(?:(\d+(?:\.\d+)?|two|three|four|five|six|seven|eight|nine|ten|fifteen|thirty|sixty)[\s\u3000\p{Dash}]*)?(?:(seconds?|secs?|sec|s(?![a-z])|秒)|(minutes?|mins?|min|m(?![a-z])|分钟|分)|(hours?|hrs?|hr|h(?![a-z])|小时|時間|時)|(days?|d(?![a-z])|天|日)|(weeks?|wks?|wk|w(?![a-z])|周|週)|(months?|mos?|mo(?![a-z])|个月|ヶ月|か月)|(years?|yrs?|yr|y(?![a-z])|年)))|(rps|qps)\b|(rpm)\b|(rph)\b)/iu;
 const RATE_PERIOD_BEFORE_NUM_RE =
-  /(?:(?:(\d+(?:\.\d+)?)[\s\u3000]*)?(?:(秒)|(分間?)|(時間|時|小时)|(日|天)|(週|周)|(ヶ月|か月|个月)|(年))(?:ごと(?:に)?|毎(?:に)?|あたり(?:に)?|当たり(?:に)?)|(?:(毎秒|每秒)|(毎分|每分钟|每分)|(毎時|毎時間|每小时)|(毎日|每天)|(毎週|每周)|(毎月|每月)|(毎年|每年)))[\s\u3000]*$/u;
+  /(?:(?:(\d+(?:\.\d+)?)[\s\u3000]*)?(?:(秒)|(分間?)|(時間|時|小时)|(日|天)|(週|周)|(ヶ月|か月|个月)|(年))(?:ごと(?:に)?|毎(?:に)?|あたり(?:に)?|当たり(?:に)?|につき)|(?:(毎秒|每秒)|(毎分|每分钟|每分)|(毎時|毎時間|每小时)|(毎日|每天)|(毎週|每周)|(毎月|每月)|(毎年|每年)))[\s\u3000]*$/u;
 const RATE_PERIOD_CJK_PREFIX_MULT_RE =
   /(?:每|毎)[\s\u3000]*(\d+(?:\.\d+)?)[\s\u3000]*(?:(秒)|(分钟|分間?|分)|(小时|時間|時)|(天|日)|(周|週)|(个月|ヶ月|か月)|(年))[\s\u3000]*$/u;
 const ENGLISH_NEG_CUE_PREFIX =
@@ -3317,30 +3317,23 @@ function detectDurationUnitAfter(tail) {
   return null;
 }
 
-const CJK_SMALL_NUM_MAP = new Map([
-  ["六十", "60"],
-  ["三十", "30"],
-  ["十五", "15"],
-  ["十", "10"],
-  ["九", "9"],
-  ["八", "8"],
-  ["七", "7"],
-  ["六", "6"],
-  ["五", "5"],
-  ["四", "4"],
-  ["三", "3"],
-  ["二", "2"],
-  ["两", "2"],
-  ["兩", "2"],
-  ["一", "1"],
-]);
+const CJK_DIGIT_VAL = { 一: 1, 二: 2, 两: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
 
 function normalizeRateNumerals(text) {
-  let out = text.replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
-  for (const [k, v] of CJK_SMALL_NUM_MAP) {
-    out = out.replace(new RegExp(`${k}(?=[\\s\\u3000]*(?:秒|分钟|分間|分|小时|時間|時|天|日|周|週|个月|ヶ月|か月|年))`, "gu"), v);
-  }
-  return out;
+  return text
+    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(
+      /([一二两兩三四五六七八九]?十[一二三四五六七八九]?|[一二两兩三四五六七八九])(?=[\s\u3000]*(?:秒|分钟|分間|分|小时|時間|時|天|日|周|週|个月|ヶ月|か月|年))/gu,
+      (match) => {
+        if (match.includes("十")) {
+          const [tensCh, onesCh] = match.split("十");
+          const tens = tensCh ? CJK_DIGIT_VAL[tensCh] : 1;
+          const ones = onesCh ? CJK_DIGIT_VAL[onesCh] : 0;
+          return String(tens * 10 + ones);
+        }
+        return String(CJK_DIGIT_VAL[match] ?? match);
+      },
+    );
 }
 
 function detectRatePeriodAround(leftTail, rightTail) {
@@ -3486,8 +3479,18 @@ const PAREN_CONTRASTIVE_OBJECT_RE = new RegExp(
   `${ENGLISH_NEG_CUE_PREFIX}\\s+(?:(?:be|been|being|to|ever|even|just|simply|still|now|again|actually|first|really|already|always|also|yet|longer|anymore|further|going|supposed|able|[a-z]+ly)\\s+)*(?:(?:allowed|permitted|authorized|required|expected|forced)\\s+to\\s+)?([a-z][a-z0-9_-]*)\\s+(.+)$`,
   "i",
 );
-const PAREN_NON_OBJECT_TAIL_RE =
-  /^(?:(?:it|them|this|that|this\s+task|that\s+task|the\s+task|this\s+action|that\s+action|the\s+action|this\s+item|that\s+item|the\s+item|by\s+(?:anyone|(?:the\s+)?[a-z][a-z0-9_-]*)|for\s+(?:release|now|today)|at\s+all|anymore|yet|now|today|please|immediately)\b[\s.,!?]*)+$/i;
+const PAREN_TEMPORAL_OR_ADJUNCT_START_RE =
+  /^(?:this\s+(?:sprint|week|month|quarter|cycle|release|iteration|year|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|next\s+[a-z]+|tomorrow|tonight|today|now|soon|later|again|here|there|yet|anymore|before|after|until|during|under|for|in|on|at|by|with|without|from)\b/i;
+
+function hostUsesVerbStem(hostText, baseVerb) {
+  const low = baseVerb.toLowerCase();
+  if (textContainsTerm(hostText, low, { mode: "lexical" })) return true;
+  const stem = low.endsWith("e") && low.length >= 3 ? low.slice(0, -1) : low;
+  const lastCh = low[low.length - 1] ?? "";
+  const doubled = /^[bcdfghjklmnpqrstvwxz]$/.test(lastCh) ? `${lastCh}(?:ed|ing)` : "";
+  const alt = doubled ? `e|es|ed|ing|s|${doubled}` : "e|es|ed|ing|s";
+  return new RegExp(`\\b${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:${alt})?\\b`, "i").test(hostText);
+}
 
 function extractNegatedEnglishActionVerbs(text) {
   const verbs = [];
@@ -3554,8 +3557,13 @@ function classifyParenAnnotation(inner, requiredTerms = [], exactTokens = []) {
     if (hasScopeTarget && !mentionsHostTarget && !hasCancel && !hasCjkNeg && !ACTION_ANAPHORA_RE.test(inner)) {
       const mObj = PAREN_CONTRASTIVE_OBJECT_RE.exec(inner);
       if (mObj) {
+        const negVerb = mObj[1].toLowerCase();
         const objTail = mObj[2].trim();
-        if (objTail.length >= 3 && !PAREN_NON_OBJECT_TAIL_RE.test(objTail)) {
+        if (
+          !GENERIC_TRAILER_PROHIBITION_VERBS.has(negVerb) &&
+          objTail.length >= 3 &&
+          !PAREN_TEMPORAL_OR_ADJUNCT_START_RE.test(objTail)
+        ) {
           return "contrastive_other_target";
         }
       }
@@ -3663,7 +3671,7 @@ function splitSentenceUnits(summary) {
       const hostPrefix = str.slice(0, offset);
       if (enVerb) {
         const lowVerb = enVerb.toLowerCase();
-        if (!GENERIC_TRAILER_PROHIBITION_VERBS.has(lowVerb) && !textContainsTerm(hostPrefix, lowVerb, { mode: "lexical" })) {
+        if (!GENERIC_TRAILER_PROHIBITION_VERBS.has(lowVerb) && !hostUsesVerbStem(hostPrefix, lowVerb)) {
           return full;
         }
       }
@@ -3794,14 +3802,66 @@ function clauseHasActionAnaphora(clause) {
   return ACTION_ANAPHORA_RE.test(mainPart);
 }
 
-function laterClausesRetractAction(laterClauses, requiredTerms, exactTokens) {
+function clauseRetractsHostByVerbOrCancel(later, hostClause, requiredTerms = [], exactTokens = [], { strictActionMode = false } = {}) {
+  if (isClauseCancelledOrProhibited(later, requiredTerms, exactTokens)) return true;
+  if (strictActionMode) {
+    return isActionClauseNegated(later, requiredTerms, exactTokens);
+  }
+  const cleanLater = stripSlotMetadataParens(later, requiredTerms, exactTokens);
+  if (!cleanLater) return false;
+  if (!ZH_DOUBLE_NEG_RE.test(cleanLater) && ZH_CLAUSE_ACTION_NEG_RE.test(cleanLater)) return true;
+  if (JA_CLAUSE_END_NEG_RE.test(cleanLater) && !JA_DOUBLE_NEG_SUFFIX_RE.test(cleanLater)) return true;
+  const negVerbs = extractNegatedEnglishActionVerbs(cleanLater);
+  if (
+    negVerbs.some(
+      (v) => GENERIC_TRAILER_PROHIBITION_VERBS.has(v) || (hostClause && hostUsesVerbStem(hostClause, v)),
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function laterClausesRetractTarget(
+  laterClauses,
+  {
+    hostClause = "",
+    requiredTerms = [],
+    exactTokens = [],
+    disallowedTerms = [],
+    restGroups = null,
+    strictActionMode = false,
+  } = {},
+) {
+  let hostReferentActive = true;
   for (const later of laterClauses) {
-    if (!clauseHasActionAnaphora(later)) continue;
-    if (
-      isActionClauseNegated(later, requiredTerms, exactTokens) ||
-      isClauseCancelledOrProhibited(later, requiredTerms, exactTokens)
-    ) {
-      return true;
+    const laterRepeatsHost =
+      restGroups && restGroups.length > 0
+        ? restGroups.every((rg) => rg.some((v) => textContainsTerm(later, v, { mode: "lexical" })))
+        : (requiredTerms.length > 0 || exactTokens.length > 0) &&
+          summaryMatchesTerms(later, requiredTerms, exactTokens, { exactCaseSensitive: false });
+    const laterAnaphoric = hostReferentActive && clauseHasActionAnaphora(later);
+    if (laterRepeatsHost || laterAnaphoric) {
+      // Cancelling or prohibiting a disallowed opposite action (e.g. "Keep sessions_v1. Dropping it is cancelled."
+      // or "Keep sessions_v1. Drop sessions_v1 (do not complete)") reinforces the host decision rather than retracting it.
+      const laterCancelsDisallowedOpposite =
+        !strictActionMode &&
+        disallowedTerms.length > 0 &&
+        disallowedTerms.some((bad) => {
+          const badLow = bad.trim().toLowerCase();
+          return !NOMINAL_CANCEL_TERMS.includes(badLow) && textContainsTerm(later, bad, { mode: "lexical" });
+        });
+      if (
+        !laterCancelsDisallowedOpposite &&
+        clauseRetractsHostByVerbOrCancel(later, hostClause, requiredTerms, exactTokens, { strictActionMode })
+      ) {
+        return true;
+      }
+      if (laterRepeatsHost) {
+        hostReferentActive = true;
+      }
+    } else if (clauseIntroducesExplicitOtherReferent(later)) {
+      hostReferentActive = false;
     }
   }
   return false;
@@ -3818,7 +3878,7 @@ export function summaryMatchesAction(summary, expAction, { exactCaseSensitive = 
   }
   // Evaluate each sentence / subordinate unit independently so an unrelated cancelled sentence ("The reminder is cancelled.")
   // never invalidates a valid coordinated affirmative action ("Update the privacy FAQ and share it with compliance@cedar.invalid."),
-  // while rejecting negated coordinated clauses and subsequent anaphoric retractions (", but do not complete it", ". Cancel that task.").
+  // while rejecting negated coordinated clauses and subsequent anaphoric or repeated-target retractions.
   const sentenceUnits = splitSentenceUnits(summary);
   for (let uIdx = 0; uIdx < sentenceUnits.length; uIdx += 1) {
     const unit = sentenceUnits[uIdx];
@@ -3835,7 +3895,13 @@ export function summaryMatchesAction(summary, expAction, { exactCaseSensitive = 
     const subClauses = splitCoordinatedAndClauses(unit);
     if (
       subClauses.every((c) => !isActionClauseNegated(c, expAction.required_terms, expAction.exact_tokens)) &&
-      !laterClausesRetractAction(laterUnits, expAction.required_terms, expAction.exact_tokens)
+      !laterClausesRetractTarget(laterUnits, {
+        hostClause: unit,
+        requiredTerms: expAction.required_terms,
+        exactTokens: expAction.exact_tokens,
+        exactCaseSensitive,
+        strictActionMode: true,
+      })
     ) {
       return true;
     }
@@ -3848,11 +3914,13 @@ export function summaryMatchesAction(summary, expAction, { exactCaseSensitive = 
           expectedUnits,
         }) &&
         !isActionClauseNegated(c, expAction.required_terms, expAction.exact_tokens) &&
-        !laterClausesRetractAction(
-          [...subClauses.slice(sIdx + 1), ...laterUnits],
-          expAction.required_terms,
-          expAction.exact_tokens,
-        )
+        !laterClausesRetractTarget([...subClauses.slice(sIdx + 1), ...laterUnits], {
+          hostClause: c,
+          requiredTerms: expAction.required_terms,
+          exactTokens: expAction.exact_tokens,
+          exactCaseSensitive,
+          strictActionMode: true,
+        })
       ) {
         return true;
       }
@@ -3918,23 +3986,48 @@ function clauseHasDirectAnaphora(clause) {
   return DIRECT_ANAPHORA_RE.test(mainPart);
 }
 
+const LOCAL_COORD_ANAPHORA_TAIL_RE = /\s+(?:and|or)\s+(?:[a-z]+ly\s+)?[a-z]+\s+(?:it|them)\b.*$/i;
+
 function clauseIntroducesExplicitOtherReferent(clause) {
-  // True when a clause names a concrete non-anaphoric subject/object (e.g. "Archive sessions_v2",
-  // "If sessions_v2 exists") rather than being a pure anaphoric clause ("Drop it").
+  // True when a clause introduces a concrete non-anaphoric target referent (e.g. "Archive sessions_v2",
+  // "Create sessions_v2 and test it", "If sessions_v2 exists", "Sofia owns the macOS notarization check",
+  // "Manual TLS rotation auto-completed") rather than pure anaphora ("Drop it") or 2-word intransitive
+  // speaker commentary ("Legal objected", "Kenji agreed").
   const stripped = clause
     .replace(PLEONASTIC_IT_EXTRAPOSITION_RE, "")
     .replace(TRAILING_CONDITIONAL_TAIL_RE, "")
+    .replace(LOCAL_COORD_ANAPHORA_TAIL_RE, "")
     .trim();
   if (!stripped || clauseHasDirectAnaphora(stripped)) return false;
-  return /[a-z0-9_-]*[_#./-][a-z0-9_-]+|\b[a-z]{3,}\b/i.test(
+  // Structured / code / ticket / version / camelCase / ALL-CAPS identifiers always denote concrete targets
+  if (/[a-z0-9_-]*[_#./-][a-z0-9_-]+|\b[A-Z]{2,}\b|\b[a-z]+[A-Z][a-zA-Z]*\b/.test(stripped)) {
+    return true;
+  }
+  const words = stripped
+    .replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, "")
+    .split(/\s+/)
+    .filter(Boolean);
+  // Two-word bare commentary ("Legal objected", "Kenji agreed") without a determiner or identifier is intransitive
+  if (words.length <= 2 && !words.some((w) => DETERMINER_WORDS.has(w.toLowerCase()))) {
+    return false;
+  }
+  return /\b[a-z]{3,}\b/i.test(
     stripped.replace(
-      /\b(?:if|when|once|after|before|unless|even|though|although|while|then|also|still|just|now|not|do|does|did|will|would|shall|should|must|can|could|may|might|is|are|was|were|be|been|being|has|have|had|the|a|an|this|that|these|those|it|them|we|they|he|she|you|and|or|but|yet|drop|delete|remove|keep|retain|preserve|archive|exists?|ready|safe|cancelled|canceled)\b/gi,
+      /\b(?:if|when|once|after|before|unless|even|though|although|while|then|so|also|still|just|now|not|do|does|did|will|would|shall|should|must|can|could|may|might|is|are|was|were|be|been|being|has|have|had|the|a|an|this|that|these|those|it|them|we|they|he|she|you|and|or|but|yet|drop|delete|remove|keep|retain|preserve|archive|exists?|ready|safe|cancelled|canceled)\b/gi,
       " ",
     ),
   );
 }
 
-function groupMatchesPolarity(summary, terms, { bindSentence = null, checkNominalCancellation = false } = {}) {
+function groupMatchesPolarity(
+  summary,
+  terms,
+  {
+    bindSentence = null,
+    checkNominalCancellation = false,
+    retractTargetOpts = null,
+  } = {},
+) {
   const predicateTerms = [];
   const substantiveFallbacks = [];
   const reportingFallbacks = [];
@@ -3965,13 +4058,23 @@ function groupMatchesPolarity(summary, terms, { bindSentence = null, checkNomina
       reportingFallbacks.some((t) => textContainsPolarityTerm(summary, t))
     );
   }
-  // Clause-scoped binding path: require at least one local clause that ITSELF binds the complete target assertion
-  // AND carries either an affirmative predicate OR (when no term in that clause is negated or cancelled) a
-  // substantive/reporting fallback. Check nominal cancellation & parenthetical prohibition BEFORE predicateTerms.
+  // Clause-scoped binding path: require at least one local clause that ITSELF binds the complete target assertion,
+  // is not cancelled/prohibited, is not retracted by a subsequent clause, and carries an affirmative predicate or fallback.
   for (let cIdx = 0; cIdx < clauses.length; cIdx += 1) {
     const clause = clauses[cIdx];
     if (bindSentence && !bindSentence(clause, cIdx, clauses)) continue;
     if (checkNominalCancellation && isClauseCancelledOrProhibited(clause)) {
+      continue;
+    }
+    if (
+      checkNominalCancellation &&
+      cIdx + 1 < clauses.length &&
+      laterClausesRetractTarget(clauses.slice(cIdx + 1), {
+        hostClause: clause,
+        ...(retractTargetOpts ?? {}),
+        strictActionMode: false,
+      })
+    ) {
       continue;
     }
     if (predicateTerms.some((t) => textContainsPolarityTerm(clause, t))) {
@@ -4008,6 +4111,11 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
       if (
         !groupMatchesPolarity(summary, expDecision.required_any_terms, {
           checkNominalCancellation: !decisionRequiresCancellation,
+          retractTargetOpts: {
+            requiredTerms: expDecision.required_terms,
+            exactTokens: expDecision.exact_tokens,
+            disallowedTerms: expDecision.disallowed_terms,
+          },
           bindSentence: (sent) =>
             summaryMatchesTerms(sent, expDecision.required_terms, expDecision.exact_tokens, {
               exactCaseSensitive,
@@ -4027,6 +4135,37 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
     }
   }
   const clauses = splitBindClauses(summary);
+  // For deferred / open_question decisions (and any non-cancellation decision), reject explicit self-retraction in a
+  // later clause (", but cancel it.", ". Cancel that task.") targeting this decision.
+  if (!decisionRequiresCancellation && clauses.length > 1) {
+    let anyNonRetractedTarget = false;
+    for (let cIdx = 0; cIdx < clauses.length; cIdx += 1) {
+      const c = clauses[cIdx];
+      if (
+        summaryMatchesTerms(c, expDecision.required_terms, expDecision.exact_tokens, {
+          exactCaseSensitive,
+          expectedUnits: unitExpectations,
+        })
+      ) {
+        if (
+          !isClauseCancelledOrProhibited(c, expDecision.required_terms, expDecision.exact_tokens) &&
+          !laterClausesRetractTarget(clauses.slice(cIdx + 1), {
+            hostClause: c,
+            requiredTerms: expDecision.required_terms,
+            exactTokens: expDecision.exact_tokens,
+            disallowedTerms: expDecision.disallowed_terms,
+            strictActionMode: false,
+          })
+        ) {
+          anyNonRetractedTarget = true;
+          break;
+        }
+      }
+    }
+    if (!anyNonRetractedTarget && clauses.some((c) => summaryMatchesTerms(c, expDecision.required_terms, expDecision.exact_tokens, { exactCaseSensitive, expectedUnits: unitExpectations }))) {
+      return false;
+    }
+  }
   if (clauses.length <= 1) {
     const effective = clauses[0] ?? summary;
     for (const bad of expDecision.disallowed_terms) {
@@ -4074,6 +4213,7 @@ export function summaryMatchesTriggerGroups(summary, triggerGroups) {
       if (
         !groupMatchesPolarity(summary, group, {
           checkNominalCancellation: true,
+          retractTargetOpts: { restGroups },
           bindSentence: (sent, cIdx, clauses) => {
             if (restGroups.every((rg) => rg.some((variant) => textContainsTerm(sent, variant, { mode: "lexical" })))) {
               return true;

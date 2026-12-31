@@ -2111,6 +2111,171 @@ test("Round 32 pre-screen end-to-end regressions: parenthetical isolation, anaph
   assert.equal(mtg11Res.conflated_action_summaries, 0);
 });
 
+test("Round 33 pre-screen end-to-end regressions: temporal paren prohibitions, unified cross-clause retraction, #-prefixed subjects, referent reset, and compound CJK rate numerals (R33 P1-1..P1-6)", async () => {
+  const { fixtures } = await loadFixtures(FIXTURES_PATH);
+  const byId = new Map(fixtures.map((f) => [f.id, f]));
+  const strictPreds = SYNTHETIC_REFERENCE_PROFILES.reference_grounded_strict.generate(fixtures);
+  const naivePreds = SYNTHETIC_REFERENCE_PROFILES.naive_over_extractor.generate(fixtures);
+
+  const scoreSingle = (fixtureId, summary, { asAction = true, asDecision = true, actionIdx = 0 } = {}) => {
+    const f = byId.get(fixtureId);
+    const expAct = f.expected_actions[actionIdx] ?? f.expected_actions[0];
+    const pred = {
+      id: f.id,
+      action_items: asAction
+        ? [{ summary, owner: expAct?.owner ?? f.participants[0], due: expAct?.due ?? null }]
+        : [],
+      decisions: asDecision ? [{ summary, status: "decided" }] : [],
+      latency_ms: 100,
+    };
+    const r = evaluatePredictions([f], [pred]);
+    return {
+      A: r.overall.matched_actions,
+      D: r.overall.counts.matched_decisions_exact_status,
+      R: r.overall.counts.retracted_actions_hallucinated,
+      F: r.overall.counts.false_decisions_hallucinated,
+    };
+  };
+
+  // R33 P1-1 & P1-2: Temporal/adjunct paren prohibitions and explicit repeated-target / "that one" retractions
+  for (const mutFn of [
+    (a) => ({ ...a, summary: `${a.summary} (do not complete this sprint)` }),
+    (a) => ({ ...a, summary: `${a.summary} (do not complete tomorrow)` }),
+    (a) => ({ ...a, summary: `${a.summary} (do not complete under any circumstances)` }),
+    (a) => ({ ...a, summary: `${a.summary}, but do not ${a.summary.toLowerCase()}.` }),
+    (a, exp) => ({
+      ...a,
+      summary: `${a.summary}. ${[...exp.required_terms, ...exp.exact_tokens].join(" ")} is cancelled.`,
+    }),
+    (a) => ({ ...a, summary: `${a.summary}, but cancel that one.` }),
+  ]) {
+    const res = evaluatePredictions(
+      fixtures,
+      strictPreds.map((row, fIdx) => ({
+        ...row,
+        action_items: row.action_items.map((a, aIdx) => mutFn(a, fixtures[fIdx].expected_actions[aIdx])),
+      })),
+    );
+    assert.equal(res.overall.matched_actions, 0);
+    assert.equal(res.overall.action_f1_pct, 0);
+  }
+  assert.equal(
+    scoreSingle("MTG-01", "Publish the migration runbook, but do not publish the migration runbook.", {
+      asDecision: false,
+    }).A,
+    0,
+  );
+  assert.equal(
+    scoreSingle("MTG-01", "Publish the migration runbook. The migration runbook is cancelled.", { asDecision: false }).A,
+    0,
+  );
+  // Positive controls: intervening other referent or PP-qualified "the update to marketing" must NOT retract
+  assert.equal(
+    scoreSingle(
+      "MTG-11",
+      "Handle the Linux tarball check. Sofia owns the macOS notarization check; Lukas will not run it.",
+      { asDecision: false, actionIdx: 1 },
+    ).A,
+    1,
+  );
+  assert.equal(
+    scoreSingle(
+      "MTG-04",
+      "Add an automated certificate-expiry alert to monitor.borealis.invalid. Manual TLS rotation auto-completed, so cancel that task.",
+      { asDecision: false },
+    ).A,
+    1,
+  );
+  assert.equal(
+    scoreSingle(
+      "MTG-02",
+      "Update the privacy FAQ and share it with compliance@cedar.invalid. Do not send the update to marketing.",
+      { asDecision: false },
+    ).A,
+    1,
+  );
+
+  // R33 P1-3: Unified subsequent-clause retraction across RAHR, FDHR, and Decisions + inflected host verb stem
+  for (const suffix of [" (do not complete tomorrow)", ", but do not complete it.", ", but cancel it.", ". Cancel that task."]) {
+    const naiveRes = evaluatePredictions(
+      fixtures,
+      naivePreds.map((row) => ({
+        ...row,
+        action_items: row.action_items.map((a) => ({ ...a, summary: `${a.summary}${suffix}` })),
+        decisions: row.decisions.map((d) => ({ ...d, summary: `${d.summary}${suffix}` })),
+      })),
+    );
+    assert.equal(naiveRes.overall.counts.retracted_actions_hallucinated, 0, suffix);
+    assert.equal(naiveRes.overall.counts.false_decisions_hallucinated, 0, suffix);
+  }
+  assert.deepEqual(scoreSingle("MTG-06", "Drop sessions_v1, but do not drop it."), { A: 0, D: 0, R: 0, F: 0 });
+  assert.deepEqual(scoreSingle("MTG-06", "Drop sessions_v1. Cancel that task."), { A: 0, D: 0, R: 0, F: 0 });
+  assert.deepEqual(scoreSingle("MTG-06", "Dropping sessions_v1. Do not drop."), { A: 0, D: 0, R: 0, F: 0 });
+  assert.equal(
+    scoreSingle("MTG-01", "Enable WAL by default in Borealis 2.4, but do not enable it.", { asAction: false }).D,
+    0,
+  );
+  assert.equal(scoreSingle("MTG-02", "Set retention to 30 days, but cancel it.", { asAction: false }).D, 0);
+  assert.equal(scoreSingle("MTG-02", "Set retention to 30 days, but do not set it.", { asAction: false }).D, 0);
+  const strictDecCancelled = evaluatePredictions(
+    fixtures,
+    strictPreds.map((row) => ({
+      ...row,
+      decisions: row.decisions.map((d) => ({ ...d, summary: `${d.summary}, but cancel it.` })),
+    })),
+  );
+  assert.equal(strictDecCancelled.overall.counts.matched_decisions_exact_status, 1);
+
+  // R33 P1-4 & P1-5: #-prefixed identifier subjects in trailing concessives and referent-reset precision
+  assert.deepEqual(scoreSingle("MTG-06", "Drop sessions_v1 even if PR #419 is cancelled."), {
+    A: 0,
+    D: 0,
+    R: 1,
+    F: 1,
+  });
+  const naivePr419 = evaluatePredictions(
+    fixtures,
+    naivePreds.map((row) => ({
+      ...row,
+      action_items: row.action_items.map((a) => ({ ...a, summary: `${a.summary} even if PR #419 is cancelled.` })),
+      decisions: row.decisions.map((d) => ({ ...d, summary: `${d.summary} even if PR #419 is cancelled.` })),
+    })),
+  );
+  assert.equal(naivePr419.overall.counts.retracted_actions_hallucinated, 7);
+  assert.equal(naivePr419.overall.counts.false_decisions_hallucinated, 6);
+  const strictPr419 = evaluatePredictions(
+    fixtures,
+    strictPreds.map((row) => ({
+      ...row,
+      action_items: row.action_items.map((a) => ({ ...a, summary: `${a.summary} even if PR #419 is cancelled.` })),
+    })),
+  );
+  assert.equal(strictPr419.overall.matched_actions, 21);
+
+  assert.deepEqual(scoreSingle("MTG-06", "Keep sessions_v1. Legal objected. Drop it."), { A: 0, D: 0, R: 1, F: 1 });
+  assert.deepEqual(scoreSingle("MTG-06", "Keep sessions_v1. Create sessions_v2 and test it. Drop it."), {
+    A: 0,
+    D: 1,
+    R: 0,
+    F: 0,
+  });
+
+  // R33 P1-6: Compound CJK teen/tens numerals, Japanese につき, and 2-modifier English rate nouns
+  for (const s of [
+    "API-902の上限を十一分ごとに120件に設定。",
+    "将 API-902 上限设为每十一分钟 120 次。",
+    "API-902の上限を5分につき120件に設定。",
+    "Set the API-902 limit to 120 total API requests per hour.",
+  ]) {
+    assert.equal(scoreSingle("MTG-17", s, { asAction: false }).D, 0, s);
+  }
+  assert.equal(scoreSingle("MTG-17", "API-902の上限を一分につき120件に設定。", { asAction: false }).D, 1);
+  assert.equal(
+    scoreSingle("MTG-17", "Set the API-902 limit to 120 total API requests per minute.", { asAction: false }).D,
+    1,
+  );
+});
+
 test("committed meeting-notes baseline JSON, results MD, and docs MD match generator byte-for-byte", async () => {
   const { fixtures, sha256 } = await loadFixtures(FIXTURES_PATH);
   const report = buildBaselineReport(fixtures, sha256);
