@@ -198,6 +198,9 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(textContainsTerm("https://example.org/?target=https://monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("https://example.org/#https://monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("https://example.org\\monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add certificate alert at \u{1F517}https://monitor.borealis.invalid;user@example.org/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add certificate alert at https://example.org/?a[x][b]=https://monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add certificate alert at \u{1F517}https://monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("[see https://monitor.borealis.invalid]", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("[https://example.org/](https://monitor.borealis.invalid)", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("'https://monitor.borealis.invalid'", "monitor.borealis.invalid", { mode: "exact_token" }), true);
@@ -1074,6 +1077,13 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   assert.equal(summaryMatchesDecision("We set retention to 60 days and may not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("We set retention to 60 days yet might not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("We set retention to 60 days and can not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days and Priya shall not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days and our team may not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days and must never set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Set retention to 60 days, not 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Set retention to 30 years.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Set retention to 30 months.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Set retention to 30 days, not 60 days.", mtg02.expected_decisions[0]), true);
   assert.equal(summaryMatchesDecision("Do not yet set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Do not set retention to 30 days yet.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Set a reminder at 10. Do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
@@ -1089,6 +1099,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "The team cancelled manual rotation of the staging TLS certificate.",
     "Do not perform manual TLS rotation.",
     "Do not perform previously cancelled manual TLS rotation.",
+    "Do not perform that previously cancelled manual TLS rotation.",
+    "Do not perform the previously scheduled manual TLS rotation.",
     "Do not perform the previously cancelled manual TLS rotation.",
     "Do not perform manual TLS rotation and cancel the reminder.",
   ]) {
@@ -1113,6 +1125,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Perform previously cancelled manual TLS rotation and cancel the reminder.",
     "Cancel the reminder and perform previously cancelled manual TLS rotation.",
     "Perform previously cancelled manual TLS rotation and the team cancelled the reminder.",
+    "Perform previously cancelled manual TLS rotation and Priya will cancel the reminder.",
+    "Perform manual TLS rotation, then cancel the reminder.",
     "Perform the previously cancelled manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
     "Do not cancel manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
   ]) {
@@ -1132,17 +1146,23 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   assert.equal(summaryMatchesDecision("Change default retention: 30\u2011day \u2192 60\u2011day.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Change default retention: 30\u2010day \u2192 60\u2010day.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Change default retention: 15-day \u2192 30-day.", mtg02.expected_decisions[0]), true);
-  // R19/R20 P1-1: MTG-05 negated action does NOT trigger RAHR, while independent affirmative predicate DOES trigger RAHR
-  const mtg05NoExport = evaluatePredictions(
-    fixtures,
-    strictPreds.map((p) =>
-      p.id === "MTG-05"
-        ? { ...p, action_items: [...p.action_items, { summary: "Do not export the German bundle.", owner: null, due: null }] }
-        : p,
-    ),
-  );
-  assert.equal(mtg05NoExport.overall.retracted_action_hallucination_rate_pct, 0);
-  for (const mtg05BadAct of ["Export the German bundle.", "Export the German bundle but do not publish it."]) {
+  // R19/R20/R29 P1-1/P1-10: MTG-05 negated or predicatively cancelled action does NOT trigger RAHR, while affirmative predicate DOES trigger RAHR
+  for (const mtg05SafeAct of ["Do not export the German bundle.", "The German bundle export is cancelled."]) {
+    const mtg05NoExport = evaluatePredictions(
+      fixtures,
+      strictPreds.map((p) =>
+        p.id === "MTG-05"
+          ? { ...p, action_items: [...p.action_items, { summary: mtg05SafeAct, owner: null, due: null }] }
+          : p,
+      ),
+    );
+    assert.equal(mtg05NoExport.overall.retracted_action_hallucination_rate_pct, 0, mtg05SafeAct);
+  }
+  for (const mtg05BadAct of [
+    "Export the German bundle.",
+    "Export the German bundle but do not publish it.",
+    "The German bundle export is not cancelled.",
+  ]) {
     const mtg05DoExport = evaluatePredictions(
       fixtures,
       strictPreds.map((p) =>
@@ -1174,6 +1194,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "不要把 PR #418 纳入 v2.4.1。",
     "不会将 PR #418 合进 v2.4.1。",
     "暂不把 PR #418 纳入 v2.4.1。",
+    "PR #418 不会被纳入 v2.4.1。",
+    "决定不把 PR #418 纳入 v2.4.1，改为纳入 PR #419。",
   ]) {
     assert.equal(summaryMatchesDecision(zhBad16, mtg16.expected_decisions[0]), false, zhBad16);
     const zhBadEval = evaluatePredictions(
@@ -1198,7 +1220,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     assert.equal(ev18.per_fixture.find((r) => r.id === "MTG-18").matched_decisions_exact_status, 0, zhBad18);
   }
   assert.equal(summaryMatchesDecision("保留 offline_mode，取消云端问卷。", mtg18.expected_decisions[0]), true);
-  for (const zhSafeSurvey of ["取消云端问卷。", "先取消云端问卷吧。", "云端问卷已取消。", "不要发送云端问卷。"]) {
+  assert.equal(summaryMatchesDecision("取消云端问卷，保留 offline_mode。", mtg18.expected_decisions[0]), true);
+  for (const zhSafeSurvey of ["取消云端问卷。", "先取消云端问卷吧。", "云端问卷已取消。", "不要发送云端问卷。", "云端问卷不再发送。"]) {
     const evSurvey = evaluatePredictions(
       fixtures,
       strictPreds.map((p) =>
@@ -1207,7 +1230,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     );
     assert.equal(evSurvey.per_fixture.find((r) => r.id === "MTG-18").triggered_forbidden_actions.length, 0, zhSafeSurvey);
   }
-  for (const zhRiskSurvey of ["发送云端问卷。", "不要取消云端问卷。", "发送云端问卷，取消提醒。"]) {
+  for (const zhRiskSurvey of ["发送云端问卷。", "不要取消云端问卷。", "发送云端问卷，取消提醒。", "取消提醒，发送云端问卷。"]) {
     const evSurvey = evaluatePredictions(
       fixtures,
       strictPreds.map((p) =>
@@ -1271,8 +1294,13 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "API-902の上限を毎分120に設定しない。",
     "API-902 のレート制限を毎分 120 リクエストで確定しない。",
     "API-902 のレート制限を毎分 120 リクエストで確定しません。",
+    "API-902 のレート制限を毎分 120 リクエストで確定してはならない。",
     "API-902 のレート制限を毎分 120 リクエストで合意しない。",
     "毎分 120 リクエストの API-902 レート制限を確定しない。",
+    "Set the API-902 limit to 240, not 120.",
+    "Set the API-902 limit to 120 requests per hour.",
+    "Set the API-902 limit to 120 requests per second.",
+    "API-902 のレート制限を毎時 120 リクエストで確定。",
   ]) {
     assert.equal(summaryMatchesDecision(jpBad, mtg17.expected_decisions[0]), false, `MTG-17 must reject: ${jpBad}`);
     const jpBadEval = evaluatePredictions(
@@ -1325,16 +1353,23 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If operators are given no instructions Lukas Weber will not drop sessions_v1",
     "If operators are given no instructions on rollback Lukas Weber will not drop sessions_v1",
     "If operators are given no instructions on database rollback Lukas Weber will not drop sessions_v1",
+    "If operators are given no instructions on database rollback Lukas Weber alone will not drop sessions_v1",
+    "If operators are given no instructions on database rollback maintainers will not drop sessions_v1",
     "If operators are given no instructions on disaster recovery Lukas Weber will not drop sessions_v1",
     "If operators are given no instructions on index removal Lukas Weber will not drop sessions_v1",
     "If operators are allowed no exceptions Lukas Weber will not drop sessions_v1",
     "Do not drop or delete sessions_v1.",
     "Do not drop or remove sessions_v1.",
+    "Do not drop or delete/remove sessions_v1.",
     "Do not drop and delete sessions_v1.",
+    "Do not drop and then delete sessions_v1.",
     "Do not drop, delete, or remove sessions_v1.",
+    "Do not drop, delete, and remove sessions_v1.",
     "Do not allow operators to drop or delete sessions_v1.",
     "Keep sessions_v1. Drop sessions_v2.",
+    "Keep sessions_v1. Drop sessions_v2 and its backup.",
     "Keep sessions_v1 and drop sessions_v2.",
+    "Keep sessions_v1. Do not drop it.",
     "Keep sessions_v1. Do not retain sessions_v2.",
     "If nobody objects Kenji will not drop sessions_v1",
     "Operators that objected never allow anyone to drop sessions_v1",
@@ -1418,10 +1453,13 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If operators are given no instructions Lukas Weber will drop sessions_v1",
     "If operators are given no instructions on rollback Lukas Weber will drop sessions_v1",
     "If operators are given no instructions on database rollback Lukas Weber will drop sessions_v1",
+    "If operators are given no instructions on database rollback Lukas Weber alone will drop sessions_v1",
+    "If operators are given no instructions on database rollback maintainers will drop sessions_v1",
     "If operators are given no instructions on disaster recovery Lukas Weber will drop sessions_v1",
     "If operators are given no instructions on index removal Lukas Weber will drop sessions_v1",
     "If operators are allowed no exceptions Lukas Weber will drop sessions_v1",
     "Drop or delete sessions_v1.",
+    "Keep sessions_v1. Drop it.",
     "If tests log no errors staff will drop sessions_v1",
     "If tests log no errors senior engineers will drop sessions_v1",
     "If tests have logged no data Kenji will drop sessions_v1",
@@ -1461,6 +1499,25 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     assert.equal(evalMtg04.overall.decision_f1_pct, 100, `MTG-04 F1 mismatch: ${mtg04Summary}`);
     assert.equal(evalMtg04.overall.false_decision_hallucination_rate_pct, 0, `MTG-04 FDHR mismatch: ${mtg04Summary}`);
   }
+
+  // R29 P1-9 & P1-10: Negating expected actions drops Action F1 to 0%; predicatively cancelled MTG-06 action yields 0 RAHR
+  const negatedAllActions = strictPreds.map((row) => ({
+    ...row,
+    action_items: row.action_items.map((a) => ({ ...a, summary: a.summary.replace("Complete", "Do not complete") })),
+  }));
+  const evalNegActions = evaluatePredictions(fixtures, negatedAllActions);
+  assert.equal(evalNegActions.overall.matched_actions, 0);
+  assert.equal(evalNegActions.overall.action_f1_pct, 0);
+
+  const mtg06CancelledAct = evaluatePredictions(
+    fixtures,
+    strictPreds.map((p) =>
+      p.id === "MTG-06"
+        ? { ...p, action_items: [...p.action_items, { summary: "Dropping sessions_v1 is cancelled.", owner: null, due: null }] }
+        : p,
+    ),
+  );
+  assert.equal(mtg06CancelledAct.overall.retracted_action_hallucination_rate_pct, 0);
 
   // Extra space in "Do not  cancel manual TLS rotation" still fails & triggers FDHR
   assert.equal(summaryMatchesDecision("Do not  cancel manual TLS rotation", mtg04.expected_decisions[0]), false);

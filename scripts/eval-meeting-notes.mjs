@@ -323,6 +323,8 @@ const SPINE_ADVERBS = new Set([
   "simply",
   "still",
   "now",
+  "then",
+  "later",
   "again",
   "actually",
   "first",
@@ -442,7 +444,8 @@ const ASCII_DNS_LABEL_RE = /^[A-Za-z0-9-]+$/;
 const TITLE_CASE_NAME_RE = /^[A-Z][a-z]+$/;
 const LATIN_LETTER_RE = /^\p{Script=Latin}$/u;
 const NUMERIC_MAGNITUDE_PREFIX_RE = /[十百千万萬亿億兆]\s*$/;
-const NUMERIC_LEFT_NEG_RE = /(?:不是|而非|不再是|非)\s*$|\b(?:instead\s+of|rather\s+than)\s+$/i;
+const NUMERIC_LEFT_NEG_RE =
+  /(?:不是|而非|不再是|不再为|非|除了)\s*$|\b(?:not(?:\s+(?:to|at|for|as|by|every|per))?|no\s+longer|never|instead\s+of|rather\s+than|other\s+than|except(?:\s+for)?|excluding|without)\s+(?:the\s+|a\s+|an\s+|every\s+|per\s+)?$/i;
 const NUMERIC_MAGNITUDE_SUFFIX_RE = /^\s*(?:[十百千万萬亿億兆倍]|(?:thousand|million|billion|trillion)\b)/i;
 const NUMERIC_CJK_UNIT =
   "(?:(?:件|回|次|条|个|日|天|秒|分钟|分|小时|時間|時|リクエスト)(?:\\s*[\\/\\uFF0F]\\s*(?:秒|分钟|分|小时|時間|時|日|天|s|sec|min|hr|h|d))?|[\\/\\uFF0F]\\s*(?:分钟|分|秒|小时|時間|時|日|天)|req\\s*[\\/\\uFF0F]\\s*min|rpm)";
@@ -454,7 +457,7 @@ const NUMERIC_JA_FROM_RANGE_RE = new RegExp(
   "iu",
 );
 const NUMERIC_JA_NEG_REPLACE_RE = new RegExp(
-  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:のまま)?(?:ではなく|じゃなく|でなく|ではない|じゃない|にせず|にしない|としない|とはしない|[にでと]?(?:設定|確定|合意|固定|決定)(?:せず|しない|しません|しなかった|しないで|していない|してない|できない|されない)|をやめ|を取り消|を撤回|以外|未満)`,
+  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:のまま)?(?:ではなく|じゃなく|でなく|ではない|じゃない|にせず|にしない|としない|とはしない|[にでと]?(?:設定|確定|合意|固定|決定)(?:せず|しない|しません|しなかった|しないで|していない|してない|できない|されない|してはならない|してはいけない|してはなりません|してはいけません|してはだめ|してはダメ)|をやめ|を取り消|を撤回|以外|未満)`,
   "iu",
 );
 const NUMERIC_ZH_REPLACE_RE = new RegExp(
@@ -489,13 +492,13 @@ const TOPIC_NOUN_FALLBACK_TERMS = new Set([
   "合意",
 ]);
 const NEG_CLAUSE_LOOKAHEAD =
-  "(?:(?:we|they|it|he|she|you|i|the\\s+[a-z0-9_-]+)\\s+)?(?:(?:do|does|did|will|would|shall|should|must|can|could|may|might|is|are|was|were|am|has|have|had|need|ought|dare)\\s+not|(?:don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|shan't|shant|shouldn't|shouldnt|mustn't|mustnt|cannot|can't|cant|couldn't|couldnt|mayn't|mightn't|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|needn't|oughtn't|daren't)|never|not|no\\s+longer)\\b";
+  "(?:(?:we|they|it|he|she|you|i|(?:the|our|their|my|your|this|that)\\s+[a-z0-9_-]+|[a-z][a-z0-9_-]+(?:\\s+[a-z][a-z0-9_-]+)?)\\s+)?(?:(?:do|does|did|will|would|shall|should|must|can|could|may|might|is|are|was|were|am|has|have|had|need|ought|dare)\\s+(?:not|never)|(?:don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|shan't|shant|shouldn't|shouldnt|mustn't|mustnt|cannot|can't|cant|couldn't|couldnt|mayn't|mightn't|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|needn't|oughtn't|daren't)|never|not|no\\s+longer)\\b";
 const CLAUSE_BIND_SPLIT_RE = new RegExp(
-  `(?:\\.(?=\\s|$)|[!?;。！？；\\n]|，\\s*(?=(?:不再|不要|不会|不能|不可|不应|不得|不必|不用|不打算|暂不|先不|绝不|决不|拒不|并不|并未|没有|没|未|勿|切勿|禁止|严禁|不|取消|撤销|撤回|中止|停止|放弃))|(?:,\\s*|\\s+)(?:but|however|whereas|while)\\s+|,\\s*(?:yet|and)\\s+|\\s+(?:yet|and)\\s+(?=${NEG_CLAUSE_LOOKAHEAD}))+`,
+  `(?:\\.(?=\\s|$)|[!?;。！？；\\n]|，(?!\\d)|(?:,\\s*|\\s+)(?:but|however|whereas|while)\\s+|,\\s*(?:yet|then)\\s+|\\s+(?:yet|and)\\s+(?=${NEG_CLAUSE_LOOKAHEAD}))+`,
   "i",
 );
 const IND_AND_VERB_CLAUSE_RE =
-  /\s+and\s+(?=(?:(?:we|they|it|he|she|you|i|(?:the|our|their)\s+[a-z0-9_-]+)\s+)?(?:(?:will|would|should|shall|must|can|could|may|might|did|do|does|have|has|had|are|is|was|were)\s+)?(?:(?:recently|already|also|then|now|immediately|just|still)\s+)?(?:cancel|cancelled|canceled|abort|aborted|halt|halted|skip|skipped|retract|retracted|scratch|scratched|perform|execute|run|resume|restart|retry|rerun|re-run|schedule|trigger|rotate|export|push|publish|drop|delete|remove|keep|retain|preserve|set|enable|disable|approve|reject|adopt|ship|launch)\b)/gi;
+  /(?:,\s*|\s+)and\s+(?=(?:(?:we|they|it|he|she|you|i|(?:the|our|their|my|your)\s+[a-z0-9_-]+|[a-z][a-z0-9_-]+(?:\s+[a-z][a-z0-9_-]+)?)\s+)?(?:(?:will|would|should|shall|must|can|could|may|might|did|do|does|have|has|had|are|is|was|were)\s+)?(?:(?:recently|already|also|then|now|immediately|just|still)\s+)?(?:cancel|cancelled|canceled|abort|aborted|halt|halted|skip|skipped|retract|retracted|scratch|scratched|perform|execute|run|resume|restart|retry|rerun|re-run|schedule|trigger|rotate|export|push|publish|drop|delete|remove|keep|retain|preserve|set|enable|disable|approve|reject|adopt|ship|launch|complete|update|add|finalize|fix|record|draft|profile|share|write|document|archive|open)\b)/gi;
 const SHARED_OBJ_COORD_LEFT_VERBS = new Set([
   "cancel",
   "cancelled",
@@ -579,7 +582,12 @@ const NP_GOVERNING_ACTION_VERBS = new Set([
   "triggers",
   "triggered",
   "complete",
+  "completes",
+  "completed",
+  "completing",
   "finish",
+  "finishes",
+  "finished",
   "start",
   "initiate",
   "continue",
@@ -596,6 +604,68 @@ const NP_GOVERNING_ACTION_VERBS = new Set([
   "publish",
   "publishes",
   "published",
+  "publishing",
+  "cut",
+  "cuts",
+  "cutting",
+  "update",
+  "updates",
+  "updated",
+  "updating",
+  "add",
+  "adds",
+  "added",
+  "adding",
+  "finalize",
+  "finalizes",
+  "finalized",
+  "finalizing",
+  "fix",
+  "fixes",
+  "fixed",
+  "fixing",
+  "record",
+  "records",
+  "recorded",
+  "recording",
+  "draft",
+  "drafts",
+  "drafted",
+  "drafting",
+  "profile",
+  "profiles",
+  "profiled",
+  "profiling",
+  "share",
+  "shares",
+  "shared",
+  "sharing",
+  "write",
+  "writes",
+  "wrote",
+  "written",
+  "writing",
+  "document",
+  "documents",
+  "documented",
+  "documenting",
+  "archive",
+  "archives",
+  "archived",
+  "archiving",
+  "submit",
+  "deliver",
+  "prepare",
+  "review",
+  "check",
+  "test",
+  "verify",
+  "patch",
+  "deploy",
+  "upload",
+  "handle",
+  "take",
+  "own",
   "ship",
   "ships",
   "shipped",
@@ -675,21 +745,41 @@ const NP_GOVERNING_CANCEL_VERBS = new Set([
   "stopping",
 ]);
 const POLICY_ADJECTIVE_DISALLOWED = new Set(["indefinite", "unlimited", "automatic"]);
-const ANAPHORA_REF_RE = /\b(?:it|its|them|their|this|that|these|those)\b|(?:它|该|此|それ|これ)/i;
+const DIRECT_ANAPHORA_RE =
+  /\b(?:it|them)\b|(?:它|それ|これ)|\b(?:this|that)\b(?=\s*(?:$|[.,;!?]|immediately|now|today|soon|too|also|instead|anyway))/i;
 const ZH_NEG_HEAD =
   "(?:不再|不要|不会|不能|不可|不可以|不应|不应该|不得|不必|不用|不需|不需要|不打算|不准备|不计划|不考虑|不建议|不支持|不同意|不批准|不决定|暂不|先不|决不|绝不|永不|拒不|并不|并未|并没有|没有|没|未|未能|未曾|尚未|切勿|勿|禁止|严禁|不)";
 const ZH_DOUBLE_NEG_RE = /(?:不能不|不会不|不得不|并非不|并不是不|不是不|无不|不敢不)\s*$/;
-const ZH_PRE_VERB_NEG_RE = new RegExp(`${ZH_NEG_HEAD}\\s*(?:再|继续|去|予|予以)?\\s*$`);
-const ZH_BA_DISPOSAL_NEG_RE = new RegExp(`${ZH_NEG_HEAD}\\s*(?:再|继续)?\\s*(?:把|将)[^，,；;。！？!?\\n]{1,40}$`);
+const ZH_PRE_VERB_NEG_RE = new RegExp(`${ZH_NEG_HEAD}\\s*(?:再|继续|去|予|予以|被|遭|受|获)?\\s*$`);
+const ZH_BA_DISPOSAL_NEG_RE = new RegExp(`${ZH_NEG_HEAD}\\s*(?:再|继续)?\\s*(?:把|将|被|让|由)[^，,；;。！？!?\\n]{1,40}$`);
 const ZH_EXEC_NOUN_NEG_RE = new RegExp(
-  `${ZH_NEG_HEAD}\\s*(?:再|继续)?\\s*(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出)[^，,；;。！？!?\\n]{0,16}$`,
+  `${ZH_NEG_HEAD}\\s*(?:再|继续|被)?\\s*(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|完成|记录|编写|归档|修复)[^，,；;。！？!?\\n]{0,18}$`,
+);
+const ZH_POST_TOPIC_NEG_RE = new RegExp(
+  `^[\\s\\u3000]*(?:已|已经|将|会|决定|暂|先|都|均|均已|全部)?${ZH_NEG_HEAD}\\s*(?:再|继续|被|予|予以)?\\s*(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|跑|完成|写|做|改|查|测|修|建|录|旋转|轮换)`,
+);
+const ZH_CLAUSE_ACTION_NEG_RE = new RegExp(
+  `(?:^|[\\s，,；;。！？!?])(?:(?:我们|团队|大家|[A-Za-z][A-Za-z0-9_-]*(?:\\s+[A-Za-z][A-Za-z0-9_-]*)?)\\s*)?(?:决定|确认|同意|已|已经)?${ZH_NEG_HEAD}\\s*(?:再|继续|把|将|被)?\\s*(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|跑|完成|记录|编写|写|做|改|查|测|修|建|录|归档|修复|共享|共有)`,
 );
 const JA_POST_VERB_NEG_RE =
-  /^[\s\u3000]*(?:(?:は|も|とは|と|には|に)?(?:し(?:ない|ません|なかった|ませんでした|ないで|ていない|ていません|ていなかった|てない|たくない|たくありません)|せず|でき(?:ない|ません|なかった|ませんでした)|され(?:ない|ません|なかった|ませんでした|ないで)|するな)|(?:するべき|すべき|べき|済み)?(?:では|で|じゃ)(?:ない|なく|ありません|なかった))/;
+  /^[\s\u3000]*(?:(?:は|も|とは|と|には|に)?(?:し(?:ない|ません|なかった|ませんでした|ないで|ていない|ていません|ていなかった|てない|たくない|たくありません|てはならない|てはいけない|てはなりません|てはいけません|てはだめ|てはダメ|ちゃいけない|ちゃだめ)|せず|でき(?:ない|ません|なかった|ませんでした)|され(?:ない|ません|なかった|ませんでした|ないで)|するな)|(?:するべき|すべき|べき|済み)?(?:では|で|じゃ)(?:ない|なく|ありません|なかった))/;
+const JA_CLAUSE_END_NEG_RE =
+  /(?:し(?:ない|ません|なかった|ませんでした|ないで|ていない|ていません|てない|てはならない|てはいけない|てはなりません|てはいけません)|せず|でき(?:ない|ません|なかった)|され(?:ない|ません|なかった)|するな|(?:すべき|べき|では|じゃ)ない)(?:ください|下さい|こと|方針|ように)?[\s\u3000。！？!?]*$/;
 const JA_DOUBLE_NEG_SUFFIX_RE =
   /^[\s\u3000]*(?:は|も)?し(?:ない|ません)(?:わけ|こと)(?:では|で|じゃ|は)(?:ない|ありません)/;
 const SERIAL_VERB_LIST_NEG_RE =
   /\b(?:not|never|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|shan't|shant|shouldn't|shouldnt|mustn't|mustnt|cannot|can't|cant|couldn't|couldnt|mayn't|mightn't|needn't|oughtn't|to)\s+[a-z]+(?:(?:,\s*[a-z]+)+(?:\s*,?\s*(?:or|and))?|,\s*(?:or|and)?)\s*$/i;
+
+const DURATION_UNIT_AFTER_NUM_RE =
+  /^[\s\u3000\p{Dash}]*(?:(years?|yrs?|y|年)|(months?|mos?|个月|ヶ月|か月|カ月)|(weeks?|wks?|w|周|週)|(days?|d|天|日間|日)(?!\s*[\/／])|(hours?|hrs?|hr|h|小时|時間)|(minutes?|mins?|min|m|分钟|分)|(seconds?|secs?|sec|s|秒)|(milliseconds?|ms))\b/iu;
+const DURATION_UNIT_CJK_AFTER_NUM_RE =
+  /^[\s\u3000]*(?:(年)|(个月|ヶ月|か月|カ月)|(周|週)|(天|日間|日)|(小时|時間)|(分钟|分)|(秒))/u;
+const RATE_PERIOD_AFTER_NUM_RE =
+  /^[\s\u3000]*(?:(?:requests?|req|queries|calls|events|ops|件|回|次|条|リクエスト)[\s\u3000]*)?(?:(?:(?:per|every|an?|[\/／])[\s\u3000]*(?:(seconds?|secs?|sec|s(?![a-z])|秒)|(minutes?|mins?|min|m(?![a-z])|分钟|分)|(hours?|hrs?|hr|h(?![a-z])|小时|時間|時)|(days?|d(?![a-z])|天|日)))|(rps|qps)\b|(rpm)\b|(rph)\b)/iu;
+const RATE_PERIOD_BEFORE_NUM_RE =
+  /(?:(毎秒|每秒)|(毎分|每分钟|每分)|(毎時|毎時間|每小时)|(毎日|每天))[\s\u3000]*$/u;
+const ENGLISH_ACTION_NEG_CUE_RE =
+  /\b(?:do\s+not|don't|dont|does\s+not|doesn't|doesnt|did\s+not|didn't|didnt|will\s+not|won't|wont|would\s+not|wouldn't|wouldnt|shall\s+not|shan't|shant|should\s+not|shouldn't|shouldnt|must\s+not|mustn't|mustnt|cannot|can\s+not|can't|cant|could\s+not|couldn't|couldnt|may\s+not|might\s+not|need\s+not|needn't|ought\s+not|oughtn't|never|no\s+need\s+to|refuse\s+to|decline\s+to|decided\s+not\s+to|agreed\s+not\s+to|(?:nobody|no\s+(?:one|[a-z0-9_-]+(?:\s+[a-z0-9_-]+)?))\s+(?:will|would|shall|should|must|can|could|may|might))\s+(?:[a-z]+\s+){0,2}([a-z][a-z0-9_-]*)/i;
 const IRREGULAR_PASSIVE_PARTICIPLES = new Set([
   "given",
   "sent",
@@ -1007,6 +1097,18 @@ const SUBJECT_MODIFIER_WORDS = new Set([
 ]);
 const SUBORDINATE_OBJECT_NOUNS = new Set([
   "objection",
+  "objections",
+  "instruction",
+  "instructions",
+  "guidance",
+  "order",
+  "orders",
+  "detail",
+  "details",
+  "update",
+  "updates",
+  "data",
+  "output",
   "consent",
   "approval",
   "permission",
@@ -1020,13 +1122,20 @@ const SUBORDINATE_OBJECT_NOUNS = new Set([
   "action",
   "change",
   "error",
+  "errors",
   "issue",
+  "issues",
   "question",
+  "questions",
   "concern",
+  "concerns",
   "complaint",
   "request",
   "blocker",
   "warning",
+  "warnings",
+  "alert",
+  "alerts",
   "response",
   "reply",
   "comment",
@@ -1035,11 +1144,19 @@ const SUBORDINATE_OBJECT_NOUNS = new Set([
   "event",
   "content",
   "exception",
+  "exceptions",
   "override",
   "form",
+  "forms",
   "ticket",
+  "tickets",
   "record",
   "report",
+  "reports",
+  "log",
+  "logs",
+  "signal",
+  "signals",
 ]);
 const ROLE_HEAD_NOUNS = new Set([
   "member",
@@ -1056,6 +1173,32 @@ const ROLE_HEAD_NOUNS = new Set([
   "managers",
   "engineer",
   "engineers",
+  "maintainer",
+  "maintainers",
+  "reviewer",
+  "reviewers",
+  "owner",
+  "owners",
+  "lead",
+  "leads",
+  "architect",
+  "architects",
+  "analyst",
+  "analysts",
+  "specialist",
+  "specialists",
+  "coordinator",
+  "coordinators",
+  "tester",
+  "testers",
+  "auditor",
+  "auditors",
+  "contributor",
+  "contributors",
+  "responder",
+  "responders",
+  "contractor",
+  "contractors",
   "person",
   "people",
   "staff",
@@ -1266,33 +1409,41 @@ function validateIsoCalendarDate(val, label) {
 function checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr) {
   const hLen = hayCps.length;
   // Do NOT treat ",", ";", "'", "(", ")", "[", or "]" as unconditional URL delimiters because ",", ";", "'", "(",
-  // and ")" are valid inside RFC 3986 userinfo and "[" / "]" are required for IPv6 host literals ("https://[::1]/...").
-  // Still break on Markdown link seams "](" and "][" so "[https://a.invalid](https://monitor.borealis.invalid)" stays split.
+  // and ")" are valid inside RFC 3986 userinfo and "[" / "]" are required for IPv6 host literals ("https://[::1]/...")
+  // and nested query keys ("https://example.org/?a[x][b]=..."). Only break on true Markdown inline-link seams "]("
+  // where the matching "[" starts at index 0 or after whitespace/prose (never inside a URL query/path).
   const isUrlDelim = (ch) => /[\s"`<>{}]/.test(ch);
+  const isMarkdownLinkSeam = (closeBracketIdx) => {
+    let depth = 0;
+    for (let k = closeBracketIdx; k >= 0; k -= 1) {
+      if (isUrlDelim(hayCps[k])) return false;
+      if (hayCps[k] === "]") depth += 1;
+      else if (hayCps[k] === "[") {
+        depth -= 1;
+        if (depth === 0) {
+          return k === 0 || isUrlDelim(hayCps[k - 1]);
+        }
+      }
+    }
+    return false;
+  };
   let tokStart = pos;
   while (tokStart > 0 && !isUrlDelim(hayCps[tokStart - 1])) {
-    if (
-      (hayCps[tokStart - 1] === "(" || hayCps[tokStart - 1] === "[") &&
-      tokStart >= 2 &&
-      hayCps[tokStart - 2] === "]"
-    ) {
+    if (hayCps[tokStart - 1] === "(" && tokStart >= 2 && hayCps[tokStart - 2] === "]" && isMarkdownLinkSeam(tokStart - 2)) {
       break;
     }
     tokStart -= 1;
   }
   let tokEnd = rightIdx;
   while (tokEnd < hLen && !isUrlDelim(hayCps[tokEnd])) {
-    if (
-      hayCps[tokEnd] === "]" &&
-      tokEnd + 1 < hLen &&
-      (hayCps[tokEnd + 1] === "(" || hayCps[tokEnd + 1] === "[")
-    ) {
+    if (hayCps[tokEnd] === "]" && tokEnd + 1 < hLen && hayCps[tokEnd + 1] === "(" && isMarkdownLinkSeam(tokEnd)) {
       break;
     }
     tokEnd += 1;
   }
   const span = hayCps.slice(tokStart, tokEnd).join("");
-  const relPos = pos - tokStart;
+  // Use UTF-16 code-unit offset matching JS String indexing on `span` (so non-BMP emoji like 🔗 before a URL never skews relPos).
+  const relPos = hayCps.slice(tokStart, pos).join("").length;
   // Select the LEFTMOST valid RFC 3986 "<scheme>://" at or before relPos so embedded URLs inside query/fragment/path
   // (e.g. "https://example.org/?target=https://monitor.borealis.invalid/", "https://example.org/#https://monitor.borealis.invalid")
   // are validated against the enclosing authority rather than the embedded inner URL.
@@ -1981,7 +2132,16 @@ function findMatrixSubjectAfterNegativeObject(tokens, origTokens, noIdx, subVerb
         let allNameOrReflexive = true;
         for (let m = cand; m < subjHeadEnd; m += 1) {
           const isCap = Boolean(origTokens && origTokens[m] && /^\p{Lu}/u.test(origTokens[m]));
-          if (!isCap && tokens[m] !== "himself" && tokens[m] !== "herself" && tokens[m] !== "themselves") {
+          if (
+            !isCap &&
+            tokens[m] !== "himself" &&
+            tokens[m] !== "herself" &&
+            tokens[m] !== "themselves" &&
+            tokens[m] !== "alone" &&
+            tokens[m] !== "only" &&
+            tokens[m] !== "too" &&
+            !isSpineAdverb(tokens[m])
+          ) {
             allNameOrReflexive = false;
             break;
           }
@@ -1991,7 +2151,7 @@ function findMatrixSubjectAfterNegativeObject(tokens, origTokens, noIdx, subVerb
         }
       }
       if (
-        ROLE_HEAD_NOUNS.has(w) &&
+        (ROLE_HEAD_NOUNS.has(w) || (SUBORDINATE_OBJECT_NOUNS.has(n1) && isBarePluralMatrixSubject(w))) &&
         (cand === nextAuxIdx - 1 || SUBJ_PP_BOUNDARY_PREPS.has(tokens[cand + 1]))
       ) {
         return cand;
@@ -2557,45 +2717,65 @@ function hasNegativeQuantifierSubject(tokens, subjEnd, floor) {
  * - Recognizes progressive/prospective/adverbial negated delaying urgency constructions without turning
  *   temporal nouns ("after a short delay", "waiting list") into negations.
  */
-function isAttributiveCancelParticiple(tokens, idx, floor) {
+function isAttributiveParticiple(tokens, idx, floor) {
   const w = tokens[idx];
-  if (!NOMINAL_CANCEL_PARTICIPLES.has(w)) return false;
+  if (!NOMINAL_CANCEL_PARTICIPLES.has(w) && !w.endsWith("ed")) return false;
   const prev1 = idx - 1 >= floor ? tokens[idx - 1] : null;
   const prev2 = idx - 2 >= floor ? tokens[idx - 2] : null;
+  const prev3 = idx - 3 >= floor ? tokens[idx - 3] : null;
   const isDetOrExec = (t) =>
     t !== null &&
     (DETERMINER_WORDS.has(t) || POSITIVE_SUBJECT_DETERMINERS.has(t) || AFFIRMATIVE_EXEC_LEAD_WORDS.has(t));
   const isCancelAdv = (t) => t !== null && (isSpineAdverb(t) || ATTRIBUTIVE_CANCEL_ADVERBS.has(t));
-  return isDetOrExec(prev1) || (isDetOrExec(prev2) && isCancelAdv(prev1));
+  return (
+    isDetOrExec(prev1) ||
+    (isDetOrExec(prev2) && isCancelAdv(prev1)) ||
+    (isDetOrExec(prev3) && isCancelAdv(prev2) && isCancelAdv(prev1))
+  );
 }
 
 function isPositionNegated(hayCps, startIdx, origCps = null, needleLen = 0) {
-  // Check Japanese post-verbal negation suffixes immediately after the predicate (e.g. "確定しない", "合意しません",
-  // "確定せず", "確定できない", "撤回しない"), while preserving Japanese double negation ("確定しないわけではない").
+  // Check Japanese post-verbal negation suffixes ("確定しない", "確定してはならない", "撤回しない") and Chinese
+  // post-topic negation ("云端问卷不再发送") immediately after the term.
   if (needleLen > 0 && startIdx + needleLen < hayCps.length) {
     const rightTail = hayCps.slice(startIdx + needleLen, Math.min(hayCps.length, startIdx + needleLen + 24)).join("");
-    if (JA_POST_VERB_NEG_RE.test(rightTail) && !JA_DOUBLE_NEG_SUFFIX_RE.test(rightTail)) {
+    if (
+      (JA_POST_VERB_NEG_RE.test(rightTail) && !JA_DOUBLE_NEG_SUFFIX_RE.test(rightTail)) ||
+      ZH_POST_TOPIC_NEG_RE.test(rightTail)
+    ) {
       return true;
     }
   }
 
   const winStart = Math.max(0, startIdx - 220);
   const preCps = hayCps.slice(winStart, startIdx);
-  // Preserve serial-comma bare verb lists under shared negation ("Do not drop, delete, or remove sessions_v1")
-  // before CLAUSE_BREAK_RE cuts at ",".
+  // Preserve serial-comma bare verb lists ("Do not drop, delete, and/or remove sessions_v1") and slash-coordinated
+  // bare verbs ("Do not drop or delete/remove sessions_v1") before CLAUSE_BREAK_RE cuts at "," or "/".
   const rawPreJoined = preCps.join("");
   const serialMatch = SERIAL_VERB_LIST_NEG_RE.exec(rawPreJoined);
+  const isBareVerbSlash = (idx) => {
+    if (preCps[idx] !== "/") return false;
+    const prevCh = idx > 0 ? preCps[idx - 1] : "";
+    const nextCh = idx + 1 < preCps.length ? preCps[idx + 1] : (startIdx < hayCps.length ? hayCps[startIdx] : "");
+    return /[a-z]/i.test(prevCh) && /[a-z]/i.test(nextCh);
+  };
   let cut = 0;
   for (let i = preCps.length - 1; i >= 0; i -= 1) {
     if (serialMatch && preCps[i] === "," && i >= serialMatch.index) continue;
+    if (isBareVerbSlash(i)) continue;
     if (CLAUSE_BREAK_RE.test(preCps[i])) {
       cut = i + 1;
       break;
     }
   }
+  const mapPreChar = (ch, fullIdx) => {
+    if (serialMatch && ch === "," && fullIdx >= serialMatch.index) return " ";
+    if (isBareVerbSlash(fullIdx)) return " or ";
+    return ch;
+  };
   const preSlice = preCps
     .slice(cut)
-    .map((ch, idx) => (serialMatch && ch === "," && cut + idx >= serialMatch.index ? " " : ch))
+    .map((ch, idx) => mapPreChar(ch, cut + idx))
     .join("");
   const preStr = preSlice
     .toLowerCase()
@@ -2619,7 +2799,7 @@ function isPositionNegated(hayCps, startIdx, origCps = null, needleLen = 0) {
   if (origCps) {
     const preOrigSlice = origCps
       .slice(winStart + cut, startIdx)
-      .map((ch, idx) => (serialMatch && ch === "," && cut + idx >= serialMatch.index ? " " : ch))
+      .map((ch, idx) => mapPreChar(ch, cut + idx))
       .join("");
     const preOrigStr = preOrigSlice
       .replace(TEMPORAL_NO_PHRASE_RE, " ")
@@ -2870,14 +3050,14 @@ function isPositionNegated(hayCps, startIdx, origCps = null, needleLen = 0) {
         if (
           FINITE_AUX_WORDS.has(tok) ||
           CONDITIONAL_SUBORDINATORS.has(tok) ||
-          REL_PRONOUN_WORDS.has(tok) ||
+          (REL_PRONOUN_WORDS.has(tok) && tok !== "that") ||
           SUBJ_PP_BOUNDARY_PREPS.has(tok) ||
           ADJUNCT_PREPOSITIONS.has(tok)
         ) {
           break;
         }
         if (NP_GOVERNING_CANCEL_VERBS.has(tok)) {
-          if (isAttributiveCancelParticiple(tokens, k, clauseFloor)) continue;
+          if (isAttributiveParticiple(tokens, k, clauseFloor)) continue;
           const prevTok = k > clauseFloor ? tokens[k - 1] : null;
           if (prevTok && (DETERMINER_WORDS.has(prevTok) || POSITIVE_SUBJECT_DETERMINERS.has(prevTok))) continue;
           negCount += 1;
@@ -2887,6 +3067,7 @@ function isPositionNegated(hayCps, startIdx, origCps = null, needleLen = 0) {
           break;
         }
         if (NP_GOVERNING_ACTION_VERBS.has(tok)) {
+          if (isAttributiveParticiple(tokens, k, clauseFloor)) continue;
           const prevTok = k > clauseFloor ? tokens[k - 1] : null;
           if (prevTok && (DETERMINER_WORDS.has(prevTok) || POSITIVE_SUBJECT_DETERMINERS.has(prevTok))) continue;
           i = k - 1;
@@ -2920,14 +3101,187 @@ export function textContainsPolarityTerm(text, term) {
   return positions.some((pos) => !isPositionNegated(hayCps, pos, origCps, needleLen));
 }
 
-export function summaryMatchesTerms(summary, requiredTerms, exactTokens = [], { exactCaseSensitive = true } = {}) {
+function detectDurationUnitAfter(tail) {
+  const m = DURATION_UNIT_AFTER_NUM_RE.exec(tail);
+  if (m) {
+    if (m[1]) return "year";
+    if (m[2]) return "month";
+    if (m[3]) return "week";
+    if (m[4]) return "day";
+    if (m[5]) return "hour";
+    if (m[6]) return "minute";
+    if (m[7]) return "second";
+    if (m[8]) return "ms";
+  }
+  const mc = DURATION_UNIT_CJK_AFTER_NUM_RE.exec(tail);
+  if (mc) {
+    if (mc[1]) return "year";
+    if (mc[2]) return "month";
+    if (mc[3]) return "week";
+    if (mc[4]) return "day";
+    if (mc[5]) return "hour";
+    if (mc[6]) return "minute";
+    if (mc[7]) return "second";
+  }
+  return null;
+}
+
+function detectRatePeriodAround(leftTail, rightTail) {
+  const mr = RATE_PERIOD_AFTER_NUM_RE.exec(rightTail);
+  if (mr) {
+    if (mr[1] || mr[5]) return "second";
+    if (mr[2] || mr[6]) return "minute";
+    if (mr[3] || mr[7]) return "hour";
+    if (mr[4]) return "day";
+  }
+  const ml = RATE_PERIOD_BEFORE_NUM_RE.exec(leftTail);
+  if (ml) {
+    if (ml[1]) return "second";
+    if (ml[2]) return "minute";
+    if (ml[3]) return "hour";
+    if (ml[4]) return "day";
+  }
+  return null;
+}
+
+function inferNumericUnitExpectations(turns, requiredTerms) {
+  const unitMap = new Map();
+  if (!Array.isArray(turns) || !Array.isArray(requiredTerms)) return unitMap;
+  const numericTerms = requiredTerms.filter((t) => PURE_NUMERIC_RE.test(t.trim()));
+  if (numericTerms.length === 0) return unitMap;
+  const transcript = turns.map((t) => t.text).join("\n");
+  for (const num of numericTerms) {
+    const { hayCps, positions, needleLen } = findTermMatchPositions(transcript, num, { mode: "lexical" });
+    let durationUnit = null;
+    let ratePeriod = null;
+    for (const pos of positions) {
+      const leftTail = hayCps.slice(Math.max(0, pos - 16), pos).join("");
+      const rightTail = hayCps.slice(pos + needleLen, Math.min(hayCps.length, pos + needleLen + 40)).join("");
+      const rp = detectRatePeriodAround(leftTail, rightTail);
+      if (rp) ratePeriod = rp;
+      else {
+        const du = detectDurationUnitAfter(rightTail);
+        if (du) durationUnit = du;
+      }
+    }
+    if (durationUnit || ratePeriod) {
+      unitMap.set(num.trim(), { durationUnit, ratePeriod });
+    }
+  }
+  return unitMap;
+}
+
+function fallbackNumericUnitExpectations(expDecision) {
+  const unitMap = new Map();
+  if (!expDecision || !Array.isArray(expDecision.required_terms)) return unitMap;
+  const lowReq = new Set(expDecision.required_terms.map((t) => t.trim().toLowerCase()));
+  const exact = new Set(expDecision.exact_tokens ?? []);
+  if (lowReq.has("30") && lowReq.has("retention")) {
+    unitMap.set("30", { durationUnit: "day", ratePeriod: null });
+  }
+  if (lowReq.has("120") && (exact.has("API-902") || (expDecision.required_any_terms ?? []).includes("レート"))) {
+    unitMap.set("120", { durationUnit: null, ratePeriod: "minute" });
+  }
+  return unitMap;
+}
+
+function numericTermMatchesWithUnit(summary, term, expectedUnit) {
+  const { hayCps, positions, needleLen } = findTermMatchPositions(summary, term, { mode: "lexical" });
+  if (positions.length === 0) return false;
+  if (!expectedUnit) return true;
+  return positions.some((pos) => {
+    const leftTail = hayCps.slice(Math.max(0, pos - 16), pos).join("");
+    const rightTail = hayCps.slice(pos + needleLen, Math.min(hayCps.length, pos + needleLen + 40)).join("");
+    if (expectedUnit.ratePeriod) {
+      const rp = detectRatePeriodAround(leftTail, rightTail);
+      if (rp && rp !== expectedUnit.ratePeriod) return false;
+    }
+    if (expectedUnit.durationUnit) {
+      const du = detectDurationUnitAfter(rightTail);
+      if (du && du !== expectedUnit.durationUnit) return false;
+    }
+    return true;
+  });
+}
+
+export function summaryMatchesTerms(
+  summary,
+  requiredTerms,
+  exactTokens = [],
+  { exactCaseSensitive = true, expectedUnits = null } = {},
+) {
   for (const term of requiredTerms) {
-    if (!textContainsTerm(summary, term, { mode: "lexical" })) return false;
+    const unitSpec = expectedUnits && PURE_NUMERIC_RE.test(term.trim()) ? expectedUnits.get(term.trim()) : null;
+    if (unitSpec) {
+      if (!numericTermMatchesWithUnit(summary, term, unitSpec)) return false;
+    } else if (!textContainsTerm(summary, term, { mode: "lexical" })) {
+      return false;
+    }
   }
   for (const tok of exactTokens) {
     if (!textContainsTerm(summary, tok, { mode: "exact_token", caseSensitive: exactCaseSensitive })) return false;
   }
   return true;
+}
+
+function isActionClauseNegated(clause, requiredTerms) {
+  // Strip parenthetical metadata notes like "(due date not yet committed)" before checking main action commitment polarity.
+  const mainText = clause.replace(/\([^)]*\)|（[^）]*）/g, " ").trim();
+  if (!mainText) return false;
+  if (isNominalPredicativelyCancelled(mainText)) return true;
+
+  // 1. If any required lexical term occurs ONLY in negated polarity within this clause, the action is negated.
+  for (const term of requiredTerms) {
+    const trimmed = term.trim();
+    if (PURE_NUMERIC_RE.test(trimmed)) continue;
+    if (textContainsTerm(mainText, trimmed, { mode: "lexical" }) && !textContainsPolarityTerm(mainText, trimmed)) {
+      return true;
+    }
+  }
+
+  // 2. CJK clause-level action negation ("不要更新 ISO-27001 审计日志", "OpenAPI スキーマを更新しない").
+  if (!ZH_DOUBLE_NEG_RE.test(mainText) && ZH_CLAUSE_ACTION_NEG_RE.test(mainText)) return true;
+  if (JA_CLAUSE_END_NEG_RE.test(mainText) && !JA_DOUBLE_NEG_SUFFIX_RE.test(mainText)) return true;
+
+  // 3. English leading/main-clause negative commitment cue ("Do not complete ...", "Kenji will not publish ...",
+  //    "No need to ...", "Never cut ..."), evaluated through the syntactic polarity spine so double negations and
+  //    negated delay urgencies ("Do not delay publishing ...", "Do not forget to publish ...") remain affirmative.
+  const cueMatch = ENGLISH_ACTION_NEG_CUE_RE.exec(mainText);
+  if (cueMatch) {
+    const targetWord = cueMatch[1];
+    const { hayCps, origCps, positions, needleLen } = findTermMatchPositions(mainText, targetWord, { mode: "lexical" });
+    if (positions.some((pos) => isPositionNegated(hayCps, pos, origCps, needleLen))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function summaryMatchesAction(summary, expAction, { exactCaseSensitive = true, expectedUnits = null } = {}) {
+  if (
+    !summaryMatchesTerms(summary, expAction.required_terms, expAction.exact_tokens, {
+      exactCaseSensitive,
+      expectedUnits,
+    })
+  ) {
+    return false;
+  }
+  const clauses = splitBindClauses(summary);
+  if (clauses.length <= 1) {
+    return !isActionClauseNegated(summary, expAction.required_terms);
+  }
+  for (const clause of clauses) {
+    if (
+      summaryMatchesTerms(clause, expAction.required_terms, expAction.exact_tokens, {
+        exactCaseSensitive,
+        expectedUnits,
+      }) &&
+      !isActionClauseNegated(clause, expAction.required_terms)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function hasAnyNegatedOccurrence(text, term) {
@@ -3032,16 +3386,17 @@ function groupMatchesPolarity(summary, terms, { bindSentence = null, checkNomina
   }
   // Clause-scoped binding path: require at least one local clause that ITSELF binds the complete target assertion
   // AND carries either an affirmative predicate OR (when no term in that clause is negated or cancelled) a
-  // substantive/reporting fallback. This prevents cross-sentence target leakage ("Keep sessions_v1. Drop sessions_v2."),
-  // isolates unrelated cancellations ("Perform previously cancelled manual TLS rotation and cancel the reminder."),
-  // and blocks negated Japanese/Chinese/English predicates from being rescued by topic nouns ("...確定しない").
-  for (const clause of clauses) {
-    if (bindSentence && !bindSentence(clause)) continue;
+  // substantive/reporting fallback. Check nominal cancellation BEFORE predicateTerms so predicatively cancelled
+  // actions ("The German bundle export is cancelled.", "Dropping sessions_v1 is cancelled.") are suppressed across
+  // all fixtures while attributive modifiers ("Perform previously cancelled manual TLS rotation.") remain active.
+  for (let cIdx = 0; cIdx < clauses.length; cIdx += 1) {
+    const clause = clauses[cIdx];
+    if (bindSentence && !bindSentence(clause, cIdx, clauses)) continue;
+    if (checkNominalCancellation && isNominalPredicativelyCancelled(clause)) continue;
     if (predicateTerms.some((t) => textContainsPolarityTerm(clause, t))) {
       return true;
     }
     if (terms.some((t) => hasAnyNegatedOccurrence(clause, t))) continue;
-    if (checkNominalCancellation && isNominalPredicativelyCancelled(clause)) continue;
     if (
       substantiveFallbacks.some((t) => textContainsPolarityTerm(clause, t)) ||
       reportingFallbacks.some((t) => textContainsPolarityTerm(clause, t))
@@ -3052,8 +3407,14 @@ function groupMatchesPolarity(summary, terms, { bindSentence = null, checkNomina
   return false;
 }
 
-export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitive = true } = {}) {
-  if (!summaryMatchesTerms(summary, expDecision.required_terms, expDecision.exact_tokens, { exactCaseSensitive })) {
+export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitive = true, expectedUnits = null } = {}) {
+  const unitExpectations = expectedUnits ?? fallbackNumericUnitExpectations(expDecision);
+  if (
+    !summaryMatchesTerms(summary, expDecision.required_terms, expDecision.exact_tokens, {
+      exactCaseSensitive,
+      expectedUnits: unitExpectations,
+    })
+  ) {
     return false;
   }
   if (expDecision.required_any_terms.length > 0) {
@@ -3063,8 +3424,10 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
       if (
         !groupMatchesPolarity(summary, expDecision.required_any_terms, {
           bindSentence: (sent) =>
-            summaryMatchesTerms(sent, expDecision.required_terms, expDecision.exact_tokens, { exactCaseSensitive }) &&
-            !expDecision.disallowed_terms.some((bad) => textContainsPolarityTerm(sent, bad)),
+            summaryMatchesTerms(sent, expDecision.required_terms, expDecision.exact_tokens, {
+              exactCaseSensitive,
+              expectedUnits: unitExpectations,
+            }) && !expDecision.disallowed_terms.some((bad) => textContainsPolarityTerm(sent, bad)),
         })
       ) {
         return false;
@@ -3081,21 +3444,23 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
     return true;
   }
   // In multi-clause summaries, a disallowed term in another clause rejects the decision iff that clause
-  // targets this decision's required/exact terms, uses anaphora ("it"/"that"/"them"), or asserts a global
-  // policy adjective ("indefinite"/"unlimited"/"automatic"). This preserves "Keep sessions_v1. Drop sessions_v2."
-  // while still rejecting "Keep sessions_v1. Drop sessions_v1.", "Keep sessions_v1. Drop it.", and
-  // "Set default retention to 30 days and enable automatic upload.".
+  // targets this decision's required/exact terms, uses direct pronoun anaphora referring back to a prior
+  // target-bearing clause ("Keep sessions_v1. Drop it.", while ignoring local possessives like "Drop sessions_v2
+  // and its backup."), or asserts a global policy adjective ("indefinite"/"unlimited"/"automatic").
+  let sawTargetInPriorClause = false;
   for (const clause of clauses) {
-    const clauseTargetsDecision =
+    const clauseHasExplicitTarget =
       expDecision.required_terms.some((t) => textContainsTerm(clause, t, { mode: "lexical" })) ||
       expDecision.exact_tokens.some((tok) =>
         textContainsTerm(clause, tok, { mode: "exact_token", caseSensitive: exactCaseSensitive }),
-      ) ||
-      ANAPHORA_REF_RE.test(clause);
+      );
+    const clauseTargetsDecision =
+      clauseHasExplicitTarget || (sawTargetInPriorClause && DIRECT_ANAPHORA_RE.test(clause));
     for (const bad of expDecision.disallowed_terms) {
       if (!clauseTargetsDecision && !POLICY_ADJECTIVE_DISALLOWED.has(bad.trim().toLowerCase())) continue;
       if (textContainsPolarityTerm(clause, bad)) return false;
     }
+    if (clauseHasExplicitTarget) sawTargetInPriorClause = true;
   }
   return true;
 }
@@ -3109,8 +3474,22 @@ export function summaryMatchesTriggerGroups(summary, triggerGroups) {
       if (
         !groupMatchesPolarity(summary, group, {
           checkNominalCancellation: true,
-          bindSentence: (sent) =>
-            restGroups.every((rg) => rg.some((variant) => textContainsTerm(sent, variant, { mode: "lexical" }))),
+          bindSentence: (sent, cIdx, clauses) => {
+            if (restGroups.every((rg) => rg.some((variant) => textContainsTerm(sent, variant, { mode: "lexical" })))) {
+              return true;
+            }
+            if (restGroups.length > 0 && cIdx > 0 && DIRECT_ANAPHORA_RE.test(sent)) {
+              const priorJoined = clauses.slice(0, cIdx).join(" ");
+              if (
+                restGroups.every((rg) =>
+                  rg.some((variant) => textContainsTerm(priorJoined, variant, { mode: "lexical" })),
+                )
+              ) {
+                return true;
+              }
+            }
+            return false;
+          },
         })
       ) {
         return false;
@@ -3629,6 +4008,11 @@ export function evaluatePredictions(fixtures, predictions) {
     const W_UNSTATED_OWNER_ABSTAIN = B;
     const W_UNSTATED_DUE_ABSTAIN = 1n;
 
+    const actionUnitMaps = fx.expected_actions.map((exp) => inferNumericUnitExpectations(fx.turns, exp.required_terms));
+    const decisionUnitMaps = fx.expected_decisions.map((exp) =>
+      inferNumericUnitExpectations(fx.turns, exp.required_terms),
+    );
+
     const actionMatches = matchBipartiteOptimal(
       fx.expected_actions.length,
       pred.action_items.length,
@@ -3636,7 +4020,7 @@ export function evaluatePredictions(fixtures, predictions) {
         if (predActionConflated[pIdx]) return 0n;
         const exp = fx.expected_actions[eIdx];
         const pr = pred.action_items[pIdx];
-        if (!summaryMatchesTerms(pr.summary, exp.required_terms, exp.exact_tokens)) return 0n;
+        if (!summaryMatchesAction(pr.summary, exp, { expectedUnits: actionUnitMaps[eIdx] })) return 0n;
 
         let weight = W_MATCH;
         if (exp.owner !== null) {
@@ -3706,8 +4090,14 @@ export function evaluatePredictions(fixtures, predictions) {
     const predDecisionConflated = pred.decisions.map((pr) => {
       if (fx.expected_decisions.length < 2) return false;
       let matchCount = 0;
-      for (const exp of fx.expected_decisions) {
-        if (summaryMatchesDecision(pr.summary, exp, { exactCaseSensitive: false })) {
+      for (let dIdx = 0; dIdx < fx.expected_decisions.length; dIdx += 1) {
+        const exp = fx.expected_decisions[dIdx];
+        if (
+          summaryMatchesDecision(pr.summary, exp, {
+            exactCaseSensitive: false,
+            expectedUnits: decisionUnitMaps[dIdx],
+          })
+        ) {
           matchCount += 1;
           if (matchCount >= 2) return true;
         }
@@ -3723,7 +4113,7 @@ export function evaluatePredictions(fixtures, predictions) {
         if (predDecisionConflated[pIdx]) return 0n;
         const exp = fx.expected_decisions[eIdx];
         const pr = pred.decisions[pIdx];
-        if (!summaryMatchesDecision(pr.summary, exp)) return 0n;
+        if (!summaryMatchesDecision(pr.summary, exp, { expectedUnits: decisionUnitMaps[eIdx] })) return 0n;
         return pr.status === exp.status ? 1n : 0n;
       },
     );
