@@ -469,7 +469,8 @@ const TOPIC_NOUN_FALLBACK_TERMS = new Set([
   "確定",
   "合意",
 ]);
-const SENTENCE_SPLIT_RE = /(?:(?<!\d)\.(?!\d)|[!?;。！？；\n])+/;
+const CLAUSE_BIND_SPLIT_RE =
+  /(?:\.(?=\s|$)|[!?;。！？；\n]|(?:,\s*|\s+)(?:but|however|whereas|while|yet)\s+|(?:,\s*|\s+)and\s+(?=(?:do\s+not|don't|dont|never|not)\b))+/i;
 const NOMINAL_CANCEL_TERMS = [
   "cancel",
   "cancelled",
@@ -493,6 +494,17 @@ const NOMINAL_CANCEL_PARTICIPLES = new Set([
   "skipped",
   "retracted",
   "scratched",
+]);
+const ATTRIBUTIVE_CANCEL_ADVERBS = new Set([
+  "previously",
+  "formerly",
+  "earlier",
+  "originally",
+  "once",
+  "recently",
+  "newly",
+  "supposedly",
+  "allegedly",
 ]);
 const COPULA_WORDS = new Set(["is", "are", "was", "were", "be", "been", "being", "remains", "remained", "stays", "stayed"]);
 const SUBJ_PP_BOUNDARY_PREPS = new Set([
@@ -964,7 +976,9 @@ function validateIsoCalendarDate(val, label) {
  */
 function checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr) {
   const hLen = hayCps.length;
-  const isUrlDelim = (ch) => /[\s"'`<>()[\]{},;]/.test(ch);
+  // Do NOT treat "," or ";" as URL delimiters because both are valid inside RFC 3986 / WHATWG userinfo
+  // (e.g. "https://monitor.borealis.invalid;user@example.org/", "https://user;id@中国monitor.borealis.invalid/").
+  const isUrlDelim = (ch) => /[\s"'`<>()[\]{}]/.test(ch);
   let tokStart = pos;
   while (tokStart > 0 && !isUrlDelim(hayCps[tokStart - 1])) tokStart -= 1;
   let tokEnd = rightIdx;
@@ -990,9 +1004,9 @@ function checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr) {
     }
   }
   let urlSlice = span.slice(schemeStart, authEnd);
-  // Allow a single trailing sentence stop at the very end of the token when no path/slash follows
-  // (e.g. "Visit https://monitor.borealis.invalid." or "访问https://monitor.borealis.invalid。")
-  if (authEnd === span.length && (urlSlice.endsWith(".") || urlSlice.endsWith("\u3002"))) {
+  // Allow a single trailing sentence punctuation mark at the very end of the token when no path/slash follows
+  // (e.g. "Visit https://monitor.borealis.invalid.", "Check https://monitor.borealis.invalid, then notify.")
+  if (authEnd === span.length && /[.,;\u3002]$/.test(urlSlice)) {
     urlSlice = urlSlice.slice(0, -1);
   }
   try {
@@ -1616,7 +1630,9 @@ function isSubordinateNegativeObject(tokens, origTokens, noIdx, subVerbTok, sawI
       }
       let headHasRoleNoun = false;
       for (let m = noIdx + 2; m < subjHeadEnd; m += 1) {
-        if (ROLE_HEAD_NOUNS.has(tokens[m])) {
+        const isLowerPluralCommon =
+          isBarePluralMatrixSubject(tokens[m]) && !(origTokens && origTokens[m] && /^\p{Lu}/u.test(origTokens[m]));
+        if (ROLE_HEAD_NOUNS.has(tokens[m]) || isLowerPluralCommon) {
           headHasRoleNoun = true;
           break;
         }
@@ -1833,12 +1849,9 @@ function findInnerClauseFloor(tokens, origTokens = null) {
       predEnd += 1;
     }
     // Advance past a subordinate negative direct object ("have raised no objections | Kenji will ...",
-    // "have raised no objection | engineers will ...", "have given no consent | the team will ...") while
-    // skipping copular predicates ("if tests are green no senior Linux engineers on duty should ...") and
-    // preserving modified singular and plural negative matrix subjects ("no staff members should", "no staff member").
-    const isCopularPredicate =
-      COPULA_WORDS.has(tokens[subAuxIdx]) && Boolean(predVerbTok) && !predVerbTok.endsWith("ing");
-    if (!sawSubNeg && !isCopularPredicate && predEnd + 2 < tokens.length && tokens[predEnd] === "no") {
+    // "are given no instructions | Lukas Weber will ...", "have given no consent | the team will ...") while
+    // preserving modified singular and plural negative matrix subjects ("no senior Linux engineers on duty should ...").
+    if (!sawSubNeg && predEnd + 2 < tokens.length && tokens[predEnd] === "no") {
       let nextAuxIdx = -1;
       for (let m = predEnd + 2; m < tokens.length; m += 1) {
         if (FINITE_AUX_WORDS.has(tokens[m])) {
@@ -2358,23 +2371,18 @@ function isNominalPredicativelyCancelled(sent) {
     for (const pos of positions) {
       if (isPositionNegated(hayCps, pos, origCps)) continue;
       if (NOMINAL_CANCEL_PARTICIPLES.has(term)) {
-        // Distinguish attributive NP modifiers ("the previously cancelled manual rotation") from predicative
-        // cancellation ("manual rotation ... is cancelled", "manual rotation was cancelled").
+        // Distinguish attributive NP modifiers ("the previously cancelled manual rotation", "the cancelled rotation")
+        // from active or passive cancellation predicates ("The team cancelled manual rotation...",
+        // "Manual rotation ... is cancelled").
         const beforeStr = hayCps.slice(Math.max(0, pos - 40), pos).join("");
         const beforeWords = beforeStr.trim().split(/\s+/).filter(Boolean);
         const prev1 = beforeWords.length >= 1 ? beforeWords[beforeWords.length - 1] : null;
-        const prev2 = beforeWords.length >= 2 ? beforeWords[beforeWords.length - 2] : null;
         const isAttributiveMod =
           prev1 !== null &&
           !COPULA_WORDS.has(prev1) &&
           (DETERMINER_WORDS.has(prev1) ||
             POSITIVE_SUBJECT_DETERMINERS.has(prev1) ||
-            prev1 === "previously" ||
-            prev1 === "formerly" ||
-            prev1 === "earlier" ||
-            prev1 === "originally" ||
-            prev1 === "once" ||
-            (prev2 !== null && !COPULA_WORDS.has(prev2) && (DETERMINER_WORDS.has(prev2) || POSITIVE_SUBJECT_DETERMINERS.has(prev2))));
+            ATTRIBUTIVE_CANCEL_ADVERBS.has(prev1));
         if (isAttributiveMod) continue;
       }
       return true;
@@ -2398,38 +2406,35 @@ function groupMatchesPolarity(summary, terms, { bindSentence = null, checkNomina
     }
   }
   const hasAnyNegatedPredicate = predicateTerms.some((t) => hasAnyNegatedOccurrence(summary, t));
-  // Fast path when NO predicate term has any negated occurrence anywhere in the summary:
-  if (!hasAnyNegatedPredicate) {
+  const hasNominalCancel = checkNominalCancellation && isNominalPredicativelyCancelled(summary);
+  // Fast path when NO predicate term has any negated occurrence AND no cancellation appears anywhere in summary:
+  if (!hasAnyNegatedPredicate && !hasNominalCancel) {
     if (predicateTerms.some((t) => textContainsPolarityTerm(summary, t))) {
       return true;
-    }
-    if (checkNominalCancellation && isNominalPredicativelyCancelled(summary)) {
-      return false;
     }
     return (
       substantiveFallbacks.some((t) => textContainsPolarityTerm(summary, t)) ||
       reportingFallbacks.some((t) => textContainsPolarityTerm(summary, t))
     );
   }
-  // Mixed-polarity / negated-predicate path: when ANY predicate occurrence is negated in the summary,
-  // require at least one sentence `sent` that ITSELF binds the complete target assertion AND carries either
-  // an affirmative predicate OR an un-vetoed, non-cancelled substantive nominal fallback. This blocks
-  // "Set retention to 60 days. Do not set retention to 30 days." and "Do not set retention to 30 days. Set it
-  // to 60 days." while preserving "Export the German bundle but do not publish it.", "Drop sessions_v1. Do not
-  // delete the backup.", "Confirmed: 30-day retention. Do not set a reminder.", and "Perform the previously
-  // cancelled manual rotation of the staging TLS certificate. Do not rotate the production certificate."
-  const sentences = summary
-    .split(SENTENCE_SPLIT_RE)
+  // Mixed-polarity / cancellation-scoped path: require at least one local clause/sentence `clause` that ITSELF
+  // binds the complete target assertion AND carries either an affirmative predicate OR an un-vetoed, non-cancelled
+  // substantive nominal fallback. This blocks "Set retention to 60 days, but do not set retention to 30 days.",
+  // "Set a reminder at 10. Do not set retention to 30 days.", and "The team cancelled manual rotation ..." while
+  // preserving "Perform manual rotation of the staging TLS certificate. Cancel the reminder.", "Set retention to
+  // 30 days, but do not set a reminder.", and "Export the German bundle but do not publish it."
+  const clauses = summary
+    .split(CLAUSE_BIND_SPLIT_RE)
     .map((s) => s.trim())
     .filter(Boolean);
-  for (const sent of sentences) {
-    if (bindSentence && !bindSentence(sent)) continue;
-    if (predicateTerms.some((t) => textContainsPolarityTerm(sent, t))) {
+  for (const clause of clauses) {
+    if (bindSentence && !bindSentence(clause)) continue;
+    if (predicateTerms.some((t) => textContainsPolarityTerm(clause, t))) {
       return true;
     }
-    if (predicateTerms.some((t) => hasAnyNegatedOccurrence(sent, t))) continue;
-    if (checkNominalCancellation && isNominalPredicativelyCancelled(sent)) continue;
-    if (substantiveFallbacks.some((t) => textContainsPolarityTerm(sent, t))) {
+    if (predicateTerms.some((t) => hasAnyNegatedOccurrence(clause, t))) continue;
+    if (checkNominalCancellation && isNominalPredicativelyCancelled(clause)) continue;
+    if (substantiveFallbacks.some((t) => textContainsPolarityTerm(clause, t))) {
       return true;
     }
   }
