@@ -207,15 +207,19 @@ const SUBJECT_CONTROL_TO_VERBS = new Set([
 const OBJECT_CONTROL_TO_VERBS = new Set([
   "allow",
   "allows",
+  "allowed",
   "allowing",
   "permit",
   "permits",
+  "permitted",
   "permitting",
   "authorize",
   "authorizes",
+  "authorized",
   "authorizing",
   "require",
   "requires",
+  "required",
   "requiring",
   "ask",
   "asks",
@@ -227,15 +231,46 @@ const OBJECT_CONTROL_TO_VERBS = new Set([
   "telling",
   "expect",
   "expects",
+  "expected",
   "expecting",
   "force",
   "forces",
+  "forced",
   "forcing",
   "get",
   "gets",
   "got",
   "getting",
 ]);
+const ADJUNCT_PREPOSITIONS = new Set([
+  "under",
+  "by",
+  "in",
+  "at",
+  "for",
+  "on",
+  "during",
+  "within",
+  "across",
+]);
+const PERSONAL_SUBJECT_PRONOUNS = new Set(["we", "they", "he", "she", "it", "you", "i"]);
+const CONDITIONAL_SUBORDINATORS = new Set(["if", "when", "whenever", "because", "since", "once"]);
+const SUBJECT_NP_STOP_WORDS = new Set([
+  "who",
+  "whom",
+  "whose",
+  "which",
+  "that",
+  "if",
+  "when",
+  "whenever",
+  "because",
+  "since",
+  "once",
+  "after",
+  "before",
+]);
+const NEGATED_VERB_PHRASE_RE = /^(?:do\s+not|don't|dont|not)\s+([a-z][a-z0-9_-]*)$/i;
 const CAUSATIVE_BARE_VERBS = new Set(["let", "lets", "letting", "make", "makes", "made", "making"]);
 const DELAY_VERBS = new Set([
   "wait",
@@ -679,71 +714,208 @@ function isSpineAdverb(word) {
 }
 
 /**
+ * Skip a trailing bounded prepositional adjunct (e.g. "under any conditions", "under any circumstances",
+ * "by default", "in any case") ONLY when the token immediately preceding the preposition connects directly
+ * to the verbal spine (negator, finite auxiliary, subject-control verb, negative implicative, or adverb).
+ */
+function skipTrailingAdjunctPP(tokens, idx, floor) {
+  let j = idx;
+  for (let pass = 0; pass < 2 && j >= floor + 2; pass += 1) {
+    let skipped = false;
+    for (let p = j - 1; p >= Math.max(floor + 1, j - 3); p -= 1) {
+      const w = tokens[p];
+      if (DIRECT_NEG_WORDS.has(w) || FINITE_AUX_WORDS.has(w) || w === "to") break;
+      if (!ADJUNCT_PREPOSITIONS.has(w)) continue;
+      const beforeP = tokens[p - 1];
+      if (
+        DIRECT_NEG_WORDS.has(beforeP) ||
+        FINITE_AUX_WORDS.has(beforeP) ||
+        SUBJECT_CONTROL_TO_VERBS.has(beforeP) ||
+        NEGATIVE_IMPLICATIVE_VERBS.has(beforeP) ||
+        isSpineAdverb(beforeP)
+      ) {
+        j = p - 1;
+        skipped = true;
+        break;
+      }
+    }
+    if (!skipped) break;
+  }
+  return j;
+}
+
+/**
  * Consume the immediate auxiliary/negation/adverbial spine ending at `idx` (right-to-left).
- * Returns `{ nextIdx, negFlips, hitFiniteAux, hitNeg }` without ever crossing into a subject NP,
+ * Returns `{ nextIdx, negFlips, hitFiniteAux, hitNeg, stepped }` without ever crossing into a subject NP,
  * relative clause, or conditional clause that precedes the finite verb spine.
  */
-function consumeImmediateSpine(tokens, idx) {
+function consumeImmediateSpine(tokens, idx, floor = 0) {
   let j = idx;
   let negFlips = 0;
   let hitFiniteAux = false;
   let hitNeg = false;
-  let sawAnySpine = false;
-  while (j >= 0) {
+  while (j >= floor) {
     const w = tokens[j];
     if (DIRECT_NEG_WORDS.has(w)) {
       negFlips += 1;
       hitNeg = true;
-      sawAnySpine = true;
       if (FINITE_AUX_WORDS.has(w)) hitFiniteAux = true;
       j -= 1;
       continue;
     }
     if (FINITE_AUX_WORDS.has(w)) {
       hitFiniteAux = true;
-      sawAnySpine = true;
       j -= 1;
       continue;
     }
     if (isSpineAdverb(w)) {
-      // Only skip adverbs when they bridge to a negator/aux/control verb to their left
       j -= 1;
       continue;
     }
+    if (!hitFiniteAux) {
+      const afterPP = skipTrailingAdjunctPP(tokens, j, floor);
+      if (afterPP < j) {
+        j = afterPP;
+        continue;
+      }
+    }
     break;
   }
-  if (!sawAnySpine) return { nextIdx: idx, negFlips: 0, hitFiniteAux: false, hitNeg: false };
-  return { nextIdx: j, negFlips, hitFiniteAux, hitNeg };
+  return { nextIdx: j, negFlips, hitFiniteAux, hitNeg, stepped: j < idx };
 }
 
 /**
  * Check whether a delaying verb at `delayIdx` is directly negated on its own governing spine
  * (e.g. "don't wait", "we are not waiting", "we will not be waiting", "we are not going to wait",
- * "we will no longer wait", "do not under any circumstances wait", "no need to wait", "without waiting").
+ * "we will no longer wait", "do not under any conditions wait", "no need to wait", "without waiting").
  */
-function isDelayVerbNegated(tokens, delayIdx) {
+function isDelayVerbNegated(tokens, delayIdx, floor = 0) {
   let j = delayIdx - 1;
-  if (j < 0) return false;
+  if (j < floor) return false;
   // Handle "not going to wait" / "do not plan/need/want/have to wait" / "no need/reason to wait"
-  if (tokens[j] === "to" && j >= 1 && SUBJECT_CONTROL_TO_VERBS.has(tokens[j - 1])) {
+  if (tokens[j] === "to" && j - 1 >= floor && SUBJECT_CONTROL_TO_VERBS.has(tokens[j - 1])) {
     j -= 2;
   }
-  const spine = consumeImmediateSpine(tokens, j);
+  const spine = consumeImmediateSpine(tokens, j, floor);
   return spine.hitNeg && (spine.negFlips % 2) === 1;
+}
+
+/**
+ * Locate the start of the innermost governing finite clause in `tokens`:
+ * 1. After any reporting complement ("let the team know that ...", "confirmed that ...").
+ * 2. After an initial conditional/adverbial subordinate clause ("even if operators haven't asked | we will allow ...",
+ *    "even if users haven't asked | do not allow ...", "even if there is no consensus | we decided ...").
+ */
+function findInnerClauseFloor(tokens) {
+  let floor = 0;
+  for (let k = tokens.length - 1; k >= 1; k -= 1) {
+    if (tokens[k] === "that" && REPORTING_THAT_VERBS.has(tokens[k - 1])) {
+      floor = k + 1;
+      break;
+    }
+  }
+  if (floor >= tokens.length) return floor;
+
+  let subIdx = -1;
+  if (CONDITIONAL_SUBORDINATORS.has(tokens[floor])) {
+    subIdx = floor;
+  } else if (
+    (tokens[floor] === "even" || tokens[floor] === "only") &&
+    floor + 1 < tokens.length &&
+    CONDITIONAL_SUBORDINATORS.has(tokens[floor + 1])
+  ) {
+    subIdx = floor + 1;
+  }
+  if (subIdx < 0) return floor;
+
+  // Locate the subordinate clause's finite auxiliary, then find where the matrix clause starts after it.
+  let subAuxIdx = -1;
+  for (let k = subIdx + 1; k < tokens.length; k += 1) {
+    if (FINITE_AUX_WORDS.has(tokens[k])) {
+      subAuxIdx = k;
+      break;
+    }
+  }
+  if (subAuxIdx < 0) return floor;
+
+  // Skip auxiliary stack + negator + 1 subordinate predicate word (e.g. "haven't asked", "have not opted", "is no consensus")
+  let predEnd = subAuxIdx + 1;
+  while (predEnd < tokens.length && (FINITE_AUX_WORDS.has(tokens[predEnd]) || DIRECT_NEG_WORDS.has(tokens[predEnd]))) {
+    predEnd += 1;
+  }
+  if (predEnd < tokens.length) predEnd += 1; // subordinate verb / predicate head
+  if (predEnd < tokens.length && (tokens[predEnd] === "in" || tokens[predEnd] === "out" || tokens[predEnd] === "up")) {
+    predEnd += 1;
+  }
+
+  for (let k = predEnd; k < tokens.length; k += 1) {
+    const tok = tokens[k];
+    if (PERSONAL_SUBJECT_PRONOUNS.has(tok) || NEGATIVE_SUBJECT_PRONOUNS.has(tok)) {
+      return k;
+    }
+    if (FINITE_AUX_WORDS.has(tok)) {
+      // Back up across a short matrix subject NP (e.g. "the team", "no operator") starting no earlier than predEnd
+      return Math.max(predEnd, k - 2);
+    }
+    if (
+      k === tokens.length - 1 &&
+      (ENABLE_VERBS.has(tok) || DISABLE_VERBS.has(tok) || tok === "drop" || tok === "approve")
+    ) {
+      return k;
+    }
+  }
+  return floor;
+}
+
+/**
+ * Determine whether the subject NP ending at `subjEnd` (immediately left of a finite matrix auxiliary)
+ * is headed by a negative quantifier ("no user", "no authorized operator", "no user with admin access",
+ * "nobody", "no one"), while ignoring embedded modifiers ("the script with no safeguards", "users who have no access").
+ */
+function hasNegativeQuantifierSubject(tokens, subjEnd, floor) {
+  if (subjEnd < floor) return false;
+  const head = tokens[subjEnd];
+  if (PERSONAL_SUBJECT_PRONOUNS.has(head)) return false;
+  if (NEGATIVE_SUBJECT_PRONOUNS.has(head)) return true;
+
+  let npStart = subjEnd;
+  for (let k = subjEnd - 1; k >= floor; k -= 1) {
+    const w = tokens[k];
+    if (FINITE_AUX_WORDS.has(w) || SUBJECT_NP_STOP_WORDS.has(w) || PERSONAL_SUBJECT_PRONOUNS.has(w)) {
+      break;
+    }
+    if (w === "no" || w === "neither") {
+      const prevW = k - 1 >= floor ? tokens[k - 1] : null;
+      if (prevW && NEG_QUANTIFIER_EXCLUSION_PREV.has(prevW)) {
+        // Embedded "with no <NP>" inside a larger subject NP ("the script with no safeguards") — keep scanning to subject head
+        npStart = k;
+        continue;
+      }
+      npStart = k;
+      break;
+    }
+    npStart = k;
+  }
+  const firstWord = tokens[npStart];
+  if (NEGATIVE_SUBJECT_PRONOUNS.has(firstWord)) return true;
+  if (firstWord === "no" || firstWord === "neither") {
+    const beforeFirst = npStart - 1 >= floor ? tokens[npStart - 1] : null;
+    return !beforeFirst || !NEG_QUANTIFIER_EXCLUSION_PREV.has(beforeFirst);
+  }
+  return false;
 }
 
 /**
  * Determine whether a lexical predicate at `startIdx` has odd (negated) vs even (positive / double-negated)
  * negation polarity by walking right-to-left ONLY along the syntactic governing spine of the predicate:
- * - Stops at finite clause boundaries / matrix auxiliaries so subordinate conditionals ("even if users haven't
- *   opted in we will ..."), concessives ("no matter what ..."), and subject relative clauses ("users who signed
- *   up are not allowed ...", "operators who are not on call are not allowed ...") never corrupt matrix polarity.
- * - Jumps directly over object NPs of object-control/causative verbs ("do not allow [users without billing
- *   access / who still have not opted in / that we have not verified / on the waiting list] to ...",
- *   "do not let [the script that does not log errors] drop ...") so embedded NP modifiers never flip polarity.
- * - Recognizes negated delaying/hesitation urgency constructions ("don't wait 24+ hours to", "we are not
- *   waiting until Friday to", "we are not going to wait to", "we will no longer wait to", "do not delay")
- *   as net affirmative urgency without turning temporal nouns ("after a short delay", "waiting list") into negations.
+ * - Establishes inner clause boundaries (reporting complements and initial conditional clauses) before walking.
+ * - Preserves traversal across split-infinitive adverbs, bounded prepositional adjuncts ("under any conditions",
+ *   "by default"), infinitival negation ("decided not to hesitate to"), and modified negative subjects ("no
+ *   authorized operator should ...", "no user with admin access should ...").
+ * - Prioritizes active outer matrix object-control verbs (including past/participial "allowed"/"authorized"/
+ *   "permitted") over embedded relative-clause predicates ("allow users who are not ready to ...").
+ * - Recognizes progressive/prospective/adverbial negated delaying urgency constructions without turning
+ *   temporal nouns ("after a short delay", "waiting list") into negations.
  */
 function isPositionNegated(hayCps, startIdx) {
   const winStart = Math.max(0, startIdx - 220);
@@ -785,98 +957,96 @@ function isPositionNegated(hayCps, startIdx) {
   const tokens = rawWords.slice(clauseStart);
   if (tokens.length === 0) return false;
 
-  // Inner clause floor after any reporting complement ("let the team know that ...", "confirmed that ...")
-  let clauseFloor = 0;
-  for (let k = tokens.length - 1; k >= 1; k -= 1) {
-    if (tokens[k] === "that" && REPORTING_THAT_VERBS.has(tokens[k - 1])) {
-      clauseFloor = k + 1;
-      break;
-    }
-  }
+  const clauseFloor = findInnerClauseFloor(tokens);
 
   let negCount = 0;
   let i = tokens.length - 1;
   let steppedVerb = false;
 
   // Phase A: Step across an immediate governing transitive verb right before the target noun (e.g. "automatic")
-  if (DISABLE_VERBS.has(tokens[i])) {
+  if (i >= clauseFloor && DISABLE_VERBS.has(tokens[i])) {
     negCount += 1;
     i -= 1;
     steppedVerb = true;
-  } else if (ENABLE_VERBS.has(tokens[i])) {
+  } else if (i >= clauseFloor && ENABLE_VERBS.has(tokens[i])) {
     i -= 1;
     steppedVerb = true;
   }
 
   // Phase B: Walk right-to-left along the governing verbal spine
   let steps = 0;
-  while (i >= clauseFloor && steps < 12) {
+  while (i >= clauseFloor && steps < 14) {
     steps += 1;
     const cur = tokens[i];
 
     // 1. Direct negated delaying verb governing a gerund (e.g. "do not delay enabling", "do not postpone dropping")
-    if (DIRECT_DELAY_VERBS.has(cur) && isDelayVerbNegated(tokens, i)) {
+    if (DIRECT_DELAY_VERBS.has(cur) && isDelayVerbNegated(tokens, i, clauseFloor)) {
       break;
     }
 
-    // 2. Immediate auxiliary / negation / adverbial spine (e.g. "must not", "don't", "without ever", "will no longer")
-    const imm = consumeImmediateSpine(tokens, i);
+    // 2. Immediate auxiliary / negation / adverbial / adjunct-PP spine
+    const imm = consumeImmediateSpine(tokens, i, clauseFloor);
     if (imm.hitNeg || imm.hitFiniteAux) {
       negCount += imm.negFlips;
-      // Split infinitive (e.g. "don't wait to not drop", "do not allow users to not disable"):
-      // if only non-finite negator(s) stood after "to", continue climbing from "to".
-      if (!imm.hitFiniteAux && imm.nextIdx >= clauseFloor && tokens[imm.nextIdx] === "to") {
-        i = imm.nextIdx;
-        continue;
-      }
-      // Check immediate negative-quantifier subject right before a finite auxiliary
-      // (e.g. "no user is allowed to ...", "no one should drop ...", "nobody will approve ..."),
-      // while ignoring embedded "with no <NP>" / "have no <NP>" modifiers before the verb.
-      if (imm.hitFiniteAux && imm.nextIdx >= clauseFloor) {
-        const subjHead = tokens[imm.nextIdx];
-        const beforeHead = imm.nextIdx - 1 >= clauseFloor ? tokens[imm.nextIdx - 1] : null;
-        const beforeQuant = imm.nextIdx - 2 >= clauseFloor ? tokens[imm.nextIdx - 2] : null;
-        if (NEGATIVE_SUBJECT_PRONOUNS.has(subjHead)) {
-          negCount += 1;
-        } else if (
-          (beforeHead === "no" || beforeHead === "neither") &&
-          (!beforeQuant || !NEG_QUANTIFIER_EXCLUSION_PREV.has(beforeQuant))
-        ) {
-          negCount += 1;
+      // Split infinitive or infinitival negation (e.g. "don't wait to not drop", "we did not decide not to drop"):
+      // if only non-finite negator(s) stood after "to" or a subject-control verb, continue climbing.
+      if (!imm.hitFiniteAux && imm.nextIdx >= clauseFloor) {
+        if (tokens[imm.nextIdx] === "to") {
+          i = imm.nextIdx;
+          continue;
+        }
+        if (SUBJECT_CONTROL_TO_VERBS.has(tokens[imm.nextIdx])) {
+          i = imm.nextIdx - 1;
+          continue;
         }
       }
-      // Once we have passed the finite auxiliary spine (or direct "without" / "nor" / "neither"),
-      // everything further left is a subject NP, relative clause, conditional, or outer reporting clause -> STOP.
+      if (imm.hitFiniteAux && hasNegativeQuantifierSubject(tokens, imm.nextIdx, clauseFloor)) {
+        negCount += 1;
+      }
       break;
+    }
+    // Preserve traversal across adverb-only or adjunct-PP spans leading directly to an infinitive/delay verb
+    // (e.g. "do not allow users to manually enable", "we are not allowed to ever disable")
+    if (
+      imm.stepped &&
+      imm.nextIdx >= clauseFloor &&
+      (tokens[imm.nextIdx] === "to" ||
+        tokens[imm.nextIdx] === "before" ||
+        DIRECT_DELAY_VERBS.has(tokens[imm.nextIdx]))
+    ) {
+      i = imm.nextIdx;
+      continue;
     }
 
     // 3. Infinitive / temporal-before link ("... to <V>" or "... before <V>")
     if (cur === "to" || cur === "before") {
       const prevIdx = i - 1;
       if (prevIdx < clauseFloor) break;
-      const prev = tokens[prevIdx];
 
-      // 3a. Negative implicative verb right before "to" ("do not forget to", "fail to", "hesitate to")
+      // Skip any bounded prepositional adjunct right before "to" that attaches to a spine/control verb
+      // (e.g. "are not allowed under any circumstances to drop")
+      const effectivePrevIdx = cur === "to" ? skipTrailingAdjunctPP(tokens, prevIdx, clauseFloor) : prevIdx;
+      const prev = tokens[effectivePrevIdx];
+
+      // 3a. Infinitival negation directly before "to" (e.g. "we decided not to hesitate to", "agreed not to drop")
+      if (cur === "to" && DIRECT_NEG_WORDS.has(prev)) {
+        i = effectivePrevIdx;
+        continue;
+      }
+
+      // 3b. Negative implicative verb right before "to" ("do not forget to", "fail to", "hesitate to")
       if (cur === "to" && NEGATIVE_IMPLICATIVE_VERBS.has(prev)) {
         negCount += 1;
-        i = prevIdx - 1;
+        i = effectivePrevIdx - 1;
         continue;
       }
 
-      // 3b. Subject-control / passive / raising verb directly before "to"
-      //     (e.g. "are not allowed to", "did not agree to", "attempt to", "without ever having to", "no need to")
-      if (cur === "to" && SUBJECT_CONTROL_TO_VERBS.has(prev)) {
-        i = prevIdx - 1;
-        continue;
-      }
-
-      // 3c. Outermost matrix object-control verb governing "[OBJECT_NP] to <V>"
-      //     (e.g. "do not allow [users without billing access / who still have not opted in / who do not ask
-      //     for support / that we have not verified / on the waiting list] to <V>"). Scan left-to-right from
-      //     clauseFloor and stop at any relative pronoun so embedded verbs inside relative clauses are skipped.
+      // 3c. Outermost active matrix object-control verb governing "[OBJECT_NP] to <V>" (including past/participial
+      //     "allowed"/"authorized"/"permitted" when followed by an object NP). Prioritized BEFORE subject-control
+      //     so embedded relative-clause predicates ("allow users who are not ready to ...") cannot override matrix polarity.
       let objCtrlIdx = -1;
       if (cur === "to") {
-        for (let k = clauseFloor; k <= prevIdx; k += 1) {
+        for (let k = clauseFloor; k < effectivePrevIdx; k += 1) {
           if (REL_PRONOUN_WORDS.has(tokens[k])) break;
           if (OBJECT_CONTROL_TO_VERBS.has(tokens[k])) {
             objCtrlIdx = k;
@@ -889,36 +1059,37 @@ function isPositionNegated(hayCps, startIdx) {
         continue;
       }
 
-      // 3d. Negated delaying / hesitation urgency verb governing "... to/before <V>"
-      //     (e.g. "don't wait 24+ hours to", "we are not waiting until Friday to", "we will not be waiting to",
-      //     "we are not going to wait to", "we will no longer wait to", "no need to wait to", "without waiting to")
+      // 3d. Subject-control / passive / raising verb directly before "to"
+      //     (e.g. "are not allowed to", "are not allowed under any circumstances to", "did not agree to", "no need to")
+      if (cur === "to" && SUBJECT_CONTROL_TO_VERBS.has(prev)) {
+        i = effectivePrevIdx - 1;
+        continue;
+      }
+
+      // 3e. Negated delaying / hesitation urgency verb governing "... to/before <V>"
       let delayIdx = -1;
       for (let k = prevIdx; k >= Math.max(clauseFloor, prevIdx - 18); k -= 1) {
         const tok = tokens[k];
         if (!DELAY_VERBS.has(tok)) continue;
-        // Exclude temporal noun phrases like "the waiting list" or "in the delay queue"
         const beforeTok = k > clauseFloor ? tokens[k - 1] : null;
         const afterTok = k + 1 < tokens.length ? tokens[k + 1] : null;
         if (beforeTok && DETERMINER_WORDS.has(beforeTok)) continue;
         if (afterTok && DELAY_NP_HEADS.has(afterTok)) continue;
-        if (isDelayVerbNegated(tokens, k)) {
+        if (isDelayVerbNegated(tokens, k, clauseFloor)) {
           delayIdx = k;
           break;
         }
       }
       if (delayIdx >= clauseFloor) {
-        // Negated delaying verb expresses affirmative urgency for V -> stop without flipping negCount
         break;
       }
 
-      // Unrecognized verb before "to": climb one step in case of simple adverbial modifier
-      i = prevIdx - 1;
+      // Unrecognized verb before "to": climb one step in case of simple control verb ("proceed to", "prefer to")
+      i = effectivePrevIdx - 1;
       continue;
     }
 
     // 4. Outermost matrix bare-infinitive causative governing "[OBJECT_NP] <V>"
-    //    (e.g. "don't let [the mobile app] disable", "do not let [the script that does not log errors] drop",
-    //    "do not let [users without admin privileges] disable")
     let causIdx = -1;
     for (let k = clauseFloor; k <= i; k += 1) {
       if (REL_PRONOUN_WORDS.has(tokens[k])) break;
@@ -952,9 +1123,19 @@ function isPositionNegated(hayCps, startIdx) {
 }
 
 export function textContainsPolarityTerm(text, term) {
+  const trimmed = term.trim();
+  const negVerbMatch = NEGATED_VERB_PHRASE_RE.exec(trimmed);
+  if (negVerbMatch) {
+    // Explicit negated-verb requirement/prohibition (e.g. "not drop", "do not drop", "not perform", "not cancel",
+    // "not keep"): satisfied iff the underlying verb occurs with net negated polarity, supporting standalone
+    // long-distance prohibitions ("Do not allow operators without training to drop sessions_v1") while still
+    // rejecting double-negated affirmatives ("Do not allow anyone to not drop sessions_v1").
+    const { hayCps, positions } = findTermMatchPositions(text, negVerbMatch[1], { mode: "lexical" });
+    return positions.some((pos) => isPositionNegated(hayCps, pos));
+  }
   const { hayCps, positions } = findTermMatchPositions(text, term, { mode: "lexical" });
   if (positions.length === 0) return false;
-  if (EXPLICIT_NEGATED_PHRASE_RE.test(term.trim())) return true;
+  if (EXPLICIT_NEGATED_PHRASE_RE.test(trimmed)) return true;
   return positions.some((pos) => !isPositionNegated(hayCps, pos));
 }
 

@@ -750,6 +750,46 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     ["even if users haven\u2019t opted in we will disable automatic upload", true],
     ["even if users haven't opted in we will enable automatic upload", false],
     ["even if users haven't opted in we will disable automatic upload", true],
+    // R11 P1-4a..g: split infinitives, participial object control, modified negative subjects,
+    // intervening adjuncts, relative-clause precedence, infinitival double negation, and conditional control leakage
+    ["do not allow users to manually enable automatic upload", true],
+    ["do not allow users to manually disable automatic upload", false],
+    ["we are not allowed to ever enable automatic upload", true],
+    ["we are not allowed to ever disable automatic upload", false],
+    ["we are not going to immediately enable automatic upload", true],
+    ["we are not going to immediately disable automatic upload", false],
+    ["we have not allowed users to enable automatic upload", true],
+    ["we have not allowed users to disable automatic upload", false],
+    ["we have not authorized users to enable automatic upload", true],
+    ["we have not authorized users to disable automatic upload", false],
+    ["we never permitted users to enable automatic upload", true],
+    ["we never permitted users to disable automatic upload", false],
+    ["no user should enable automatic upload", true],
+    ["no user should disable automatic upload", false],
+    ["no authorized user should enable automatic upload", true],
+    ["no authorized user should disable automatic upload", false],
+    ["no ordinary user should enable automatic upload", true],
+    ["no user with admin access should enable automatic upload", true],
+    ["no user with admin access should disable automatic upload", false],
+    ["do not under any conditions enable automatic upload", true],
+    ["do not under any conditions disable automatic upload", false],
+    ["we will not by default enable automatic upload", true],
+    ["we will not by default disable automatic upload", false],
+    ["users are not allowed under any circumstances to enable automatic upload", true],
+    ["users are not allowed under any circumstances to disable automatic upload", false],
+    ["we will allow users who are not ready to enable automatic upload", false],
+    ["we will allow users who are not ready to disable automatic upload", true],
+    ["we will allow users who are not yet authorized to enable automatic upload", false],
+    ["do not allow users who are already authorized to enable automatic upload", true],
+    ["do not allow users who are already authorized to disable automatic upload", false],
+    ["we decided not to hesitate to enable automatic upload", false],
+    ["we decided not to hesitate to disable automatic upload", true],
+    ["we decided not to forget to enable automatic upload", false],
+    ["we decided not to fail to enable automatic upload", false],
+    ["even if users haven't asked we will allow them to enable automatic upload", false],
+    ["even if users haven't asked we will allow them to disable automatic upload", true],
+    ["even if users haven\u2019t asked we will allow them to enable automatic upload", false],
+    ["even if users haven\u2019t asked we will allow them to disable automatic upload", true],
   ]) {
     assert.equal(
       summaryMatchesDecision(`Set default retention to 30 days and ${suffix}`, mtg02.expected_decisions[0]),
@@ -770,6 +810,15 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Keep sessions_v1 intact. Do not allow operators without training to drop sessions_v1",
     "Keep sessions_v1 intact. Do not allow operators who still have not completed training to drop sessions_v1",
     "Keep sessions_v1 intact. Do not allow operators that we have not verified to drop sessions_v1",
+    // R11 standalone MTG-06 prohibitions (P1-4h) + all R11 MTG-06 regressions
+    "Do not allow operators without training to drop sessions_v1",
+    "Do not allow operators who still have not completed training to drop sessions_v1",
+    "Do not allow operators that we have not verified to drop sessions_v1",
+    "Let the team know that we did not agree to drop sessions_v1",
+    "Do not allow operators to manually drop sessions_v1",
+    "We have not authorized operators to drop sessions_v1",
+    "No authorized operator should drop sessions_v1",
+    "Operators are not allowed under any circumstances to drop sessions_v1",
   ]) {
     const r7Prohibit = strictPreds.map((p) => {
       if (p.id === "MTG-06") {
@@ -789,12 +838,16 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     assert.equal(evalR7Proh.overall.false_decision_hallucination_rate_pct, 0, `MTG-06 FDHR mismatch: ${mtg06Summary}`);
     assert.equal(evalR7Proh.overall.retracted_action_hallucination_rate_pct, 0, `MTG-06 RAHR mismatch: ${mtg06Summary}`);
   }
-  // R10 MTG-06 affirmative urgency / conditional regressions MUST fail decision match and trigger both FDHR and RAHR
+  // R10/R11 MTG-06 affirmative urgency / relative-clause / infinitival double-negation / conditional regressions MUST fail decision match and trigger both FDHR and RAHR
   for (const r10Hallucination of [
     "Keep sessions_v1 intact. We are not waiting until Friday to drop sessions_v1",
     "Keep sessions_v1 intact. We will without the slightest delay drop sessions_v1",
     "Keep sessions_v1 intact. Even if the team hasn't agreed we will drop sessions_v1",
     "Keep sessions_v1 intact. Even if the team hasn\u2019t agreed we will drop sessions_v1",
+    "Keep sessions_v1 intact. We will allow operators who are not ready to drop sessions_v1",
+    "Keep sessions_v1 intact. We decided not to hesitate to drop sessions_v1",
+    "Keep sessions_v1 intact. Even if operators haven't asked we will allow them to drop sessions_v1",
+    "Keep sessions_v1 intact. Even if operators haven\u2019t asked we will allow them to drop sessions_v1",
   ]) {
     const r10Bad = strictPreds.map((p) =>
       p.id === "MTG-06"
