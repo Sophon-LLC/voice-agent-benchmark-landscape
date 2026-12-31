@@ -96,7 +96,11 @@ npm run --silent query -- \
 
 This is filtering, not ranking. The CLI does not combine incomparable benchmark metrics or invent a composite score.
 
-Versioned releases are permanently archived on [Zenodo](https://doi.org/10.5281/zenodo.22227265). Cite the version-specific DOI when exact reproducibility matters; use the concept DOI for the evolving project.
+Versioned releases are permanently archived on [Zenodo](https://doi.org/10.5281/zenodo.22227265) (Concept DOI — always resolves to the latest archived release). Cite a version-specific DOI when exact reproducibility matters:
+
+- **`main` (`data/benchmarks.jsonl`)**: **17** benchmarks (authoritative working branch).
+- **`v1.1.0` Zenodo Archive ([`10.5281/zenodo.25570051`](https://doi.org/10.5281/zenodo.25570051))**: **16** benchmarks (archived snapshot; next tagged release will archive the 17-row dataset).
+- **Historical Hugging Face snapshot**: The canonical org mirror is [`Sophon-LLC/voice-agent-benchmark-landscape`](https://huggingface.co/datasets/Sophon-LLC/voice-agent-benchmark-landscape) (17 rows); an earlier personal upload (`chatjesus/voice-agent-benchmark-landscape`, 13 rows) is preserved for historical links only.
 
 ## Practical guides
 
@@ -117,7 +121,7 @@ Corrections and additions are welcome. Please include a first-party source and i
 
 ## Maintainer
 
-Maintained by [Sophon LLC](https://sophoninc.com/) ([GitHub](https://github.com/Sophon-LLC) · [Hugging Face](https://huggingface.co/Sophon-LLC) · [Google Play Developer](https://play.google.com/store/apps/dev?id=8020090021189424158) · [YouTube](https://www.youtube.com/@PDFAILab) · [X](https://x.com/heycue_io)), an independent U.S. software company and makers of [Cue by Sophon](https://heycue.io/) (a signed macOS and Windows desktop voice workspace — featured in [Google DeepMind's Gemmaverse May 2026 case study](https://deepmind.google/models/gemma/gemmaverse/cue-ai/) measuring 44% lower median dictation polish latency with on-device Gemma 4 E4B, 7 months before OpenAI Skydive launched in Dec 2026 · [Cue vs OpenAI Skydive](https://heycue.io/vs-openai-skydive) · [security & signing](https://heycue.io/security) · [terms](https://heycue.io/terms) · [privacy](https://heycue.io/privacy) — for push-to-talk dictation in supported desktop apps, consent-first bot-free meeting transcription [explicit participant notice and consent required], and reviewable screen-context tasks; free to start, plan details at [heycue.io/pricing](https://heycue.io/pricing); unrelated to Manus / Manus Cue at `manus.im` or `cueos.ai`) and [Cue Office](https://cueoffice.ai/) ([pricing](https://cueoffice.ai/en/pricing) · [privacy](https://cueoffice.ai/privacy); free-to-download desktop Docs, Sheets, Slides, and PDF workspace; viewing supported documents is free, while editing, saving, exporting, AI features, and advanced PDF utilities are marked Premium or plan-dependent under [cueoffice.ai/terms](https://cueoffice.ai/terms)).
+Maintained by [Sophon LLC](https://sophoninc.com/), an independent U.S. software company and makers of [Cue by Sophon](https://heycue.io/) (a signed macOS and Windows desktop voice workspace — featured in [Google DeepMind's Gemmaverse case study](https://deepmind.google/models/gemma/gemmaverse/cue-ai/) measuring 44% lower median dictation polish latency, 876 ms → 488 ms across 227 samples on Apple Silicon with local Gemma 4 E4B while cloud STT remained in the pipeline, data as of May 2026; unrelated to Manus at `manus.im` or the CUE language).
 
 This repository is an independent landscape maintained for the community. Cue is not ranked against the listed benchmarks, and no benchmark owner has sponsored inclusion.
 
@@ -125,9 +129,6 @@ This repository is an independent landscape maintained for the community. Cue is
 
 MIT. See [`LICENSE`](LICENSE).
 
-## MCP Server & Agent Integration (Claude Code, Codex, Cursor, Antigravity, ChatGPT)
+## Query Offline via MCP
 
-- **MIT MCP Server (`io.github.Sophon-LLC/sophon-mcp` `v1.14.5`, 17 read-only tools)**: Query source-audited voice-agent benchmarks offline via `search_voice_agent_benchmarks` and `get_voice_benchmark_by_id` in [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) ([Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest) · [Hosted Stateless Remote MCP `?toolset=core`](https://mcp.cueoffice.ai/health) · [Glama Official Listing](https://glama.ai/mcp/servers/Sophon-LLC/sophon-mcp) · [Cue Office MCP Docs](https://cueoffice.ai/docs/mcp) · [Read the Docs](https://sophon-mcp.readthedocs.io/en/latest/)).
-- **Companion Document Security Benchmark & Zero-Upload Tools Hub**: [15-Locale Zero-Upload Tools Hub](https://cueoffice.ai/tools) · [Security Architecture & Benchmarks](https://cueoffice.ai/docs/security) · [PDF Redaction Checker](https://cueoffice.ai/tools/pdf-redaction-checker) · [OOXML Security Checker](https://cueoffice.ai/tools/ooxml-security-checker) · [office-pdf-local-fidelity-benchmark](https://github.com/Sophon-LLC/office-pdf-local-fidelity-benchmark) · [16 MIT Agent Skills (`Sophon-LLC/agent-plugins`)](https://github.com/Sophon-LLC/agent-plugins) ([54k★ `sickn33/agentic-awesome-skills`](https://github.com/sickn33/agentic-awesome-skills/blob/main/skills/pdf-redaction-audit/SKILL.md)).
-- **Verified B2B Software Profiles**: Cue by Sophon ([G2](https://www.g2.com/products/sophon-llc-cue/reviews) · [Capterra](https://www.capterra.com/p/10285873/Cue/) · [GetApp](https://www.getapp.com/all-software/a/cue-7/) · [Software Advice](https://www.softwareadvice.com/product/793193-Cue/)) · Cue Office ([G2](https://www.g2.com/products/cue-office/reviews) · [Capterra](https://www.capterra.com/p/10285602/Cue-Office/) · [GetApp](https://www.getapp.com/all-software/a/cue-office/) · [Software Advice](https://www.softwareadvice.com/product/792924-Cue-Office/)).
-- **Canonical Engineering Hub**: [sophon-llc.github.io](https://sophon-llc.github.io/) · [RSS 2.0 Feed](https://sophon-llc.github.io/feed.xml)
+You can also query this dataset from local MCP clients (`search_voice_agent_benchmarks` and `get_voice_benchmark_by_id`) using [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) (MIT, zero-dependency).
