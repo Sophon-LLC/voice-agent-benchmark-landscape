@@ -60,7 +60,10 @@ const PROSE_RIGHT_DELIM_RE =
 const PROSE_CLOSING_OR_SPACE_RE = /^[\p{Zs}\t\r\n)\]}"'`»›\u201D\u2019」』）】》>]$/u;
 const ASCII_CLAUSE_PUNCT_RE = /^[.,;:!?]$/;
 const CJK_CLAUSE_PUNCT_RE = /^[。，、：；！？｡]$/u;
-const IDNA_DOT_EXT_RE = /[.．。｡][\p{L}\p{N}]/u;
+const IDNA_ASCII_DOT_EXT_RE = /[.．][\p{L}\p{N}]/u;
+const EMAIL_OUTER_LEFT_BOUNDARY_RE =
+  /^[\p{Zs}\t\r\n([<「『（【《，。、：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
+const EMAIL_ATEXT_QUOTE_OR_BRACE_RE = /^['`{"'«‹\u201C\u2018]$/u;
 const TIME_SEP_RE = /^[:：.]$/;
 
 const KNOWN_CLI_FLAGS = new Set([
@@ -148,7 +151,9 @@ function isAllowedStructuredRightBoundary(hayCPs, endIdx, entityType) {
           run += hayCPs[k];
           k += 1;
         }
-        if (IDNA_DOT_EXT_RE.test(run)) return false;
+        // Reject IDNA-like mixed-script domain labels (e.g. support@example.test。公司.cn)
+        // while preserving multi-sentence Chinese prose (e.g. 请发给support@example.test。谢谢配合。明天见。).
+        if (IDNA_ASCII_DOT_EXT_RE.test(run)) return false;
       }
       return true;
     }
@@ -176,37 +181,67 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
     return false;
   }
 
-  // 2. Numeric & currency boundary checks (handles contiguous & spaced unary signs, fractions, percent/permille,
-  // decimal/apostrophe/thin-NBSP grouping, and attached compound-unit extensions like 24 GB/s)
+  // 2. Numeric & currency boundary checks (handles contiguous & spaced signs, ratios, spaced/unspaced fractions,
+  // percent/permille, decimal/apostrophe/space-thousands/thin-NBSP grouping, and spaced/attached compound units like 24 GB / s)
   if (entityType === "currency" || entityType === "number") {
     if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || NUMERIC_LEFT_FORBIDDEN_RE.test(prev))) {
       return false;
     }
-    // Reject unary sign separated by inline formatting whitespace (e.g. "− $14,250", "− 10 s", "−\u00A018.5%")
+    // Reject unary sign separated by inline formatting whitespace (e.g. "− $14,250", "the− $14,250", "− 10 s", "−\u00A018.5%")
     let pIdx = startIdx - 1;
     while (pIdx >= 0 && INLINE_SPACE_RE.test(hayCPs[pIdx])) pIdx -= 1;
     if (pIdx >= 0 && UNARY_SIGN_RE.test(hayCPs[pIdx])) {
-      const beforeSign = pIdx > 0 ? hayCPs[pIdx - 1] : "";
-      if (!beforeSign || !NON_CJK_WORD_CHAR_RE.test(beforeSign)) return false;
+      return false;
     }
 
     if (next && (NON_CJK_WORD_CHAR_RE.test(next) || PERCENT_OR_RATIO_RE.test(next))) return false;
-    // Reject percent/ratio sign after narrow/nonbreaking formatting space (e.g. "10\u202F%")
+    // Reject clock/ratio colon followed immediately by digits (e.g. "10:30")
+    if ((next === ":" || next === "：") && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
+
+    // Inspect past optional inline formatting whitespace on the right for spaced percent, spaced slash/compound-unit, or space-grouped thousands
     let nIdx = endIdx;
     while (nIdx < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[nIdx])) nIdx += 1;
-    if (nIdx > endIdx && nIdx < hayCPs.length && PERCENT_OR_RATIO_RE.test(hayCPs[nIdx])) return false;
+    if (nIdx > endIdx && nIdx < hayCPs.length) {
+      // Spaced percent/permille (e.g. "10\u202F%")
+      if (PERCENT_OR_RATIO_RE.test(hayCPs[nIdx])) return false;
+      // Space-grouped thousands (e.g. "10 000 s": exactly 3 contiguous digits after inline space)
+      if (
+        UNICODE_DIGIT_RE.test(hayCPs[nIdx]) &&
+        nIdx + 2 < hayCPs.length &&
+        UNICODE_DIGIT_RE.test(hayCPs[nIdx + 1]) &&
+        UNICODE_DIGIT_RE.test(hayCPs[nIdx + 2]) &&
+        (nIdx + 3 >= hayCPs.length || !UNICODE_DIGIT_RE.test(hayCPs[nIdx + 3]))
+      ) {
+        return false;
+      }
+    }
+    // Spaced or attached fraction/compound-unit slash (e.g. "10/2", "10 / 2", "10/ 2", "24 GB/s", "24 GB / s")
+    if (nIdx < hayCPs.length && SLASH_RE.test(hayCPs[nIdx])) {
+      let afterSlash = nIdx + 1;
+      while (afterSlash < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[afterSlash])) afterSlash += 1;
+      if (afterSlash < hayCPs.length && NON_CJK_WORD_CHAR_RE.test(hayCPs[afterSlash])) return false;
+    }
 
     if (next && DECIMAL_OR_GROUP_SEP_RE.test(next) && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
-    if (next && SLASH_RE.test(next) && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
     if (next && SIGN_OR_DASH_RE.test(next) && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
     return true;
   }
 
-  // 3. Timestamp / time boundary checks (prevent matching suffix/prefix of extended clock values like 09:15:30 UTC)
+  // 3. Timestamp / time boundary checks (prevent matching suffix/prefix of extended clock values like 09:15:30 UTC
+  // or attached/spaced numeric timezone offsets like 15:30 UTC+02:00 / 15:30 UTC−05:00 / 15:30 UTC+8)
   if (entityType === "time") {
     if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || TIME_SEP_RE.test(prev))) return false;
     if (next && (NON_CJK_WORD_CHAR_RE.test(next) || next === ":" || next === "：")) return false;
     if ((next === "." || next === "．") && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
+    let tzIdx = endIdx;
+    while (tzIdx < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[tzIdx])) tzIdx += 1;
+    if (
+      tzIdx + 1 < hayCPs.length &&
+      UNARY_SIGN_RE.test(hayCPs[tzIdx]) &&
+      UNICODE_DIGIT_RE.test(hayCPs[tzIdx + 1])
+    ) {
+      return false;
+    }
     return true;
   }
 
@@ -221,9 +256,13 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
   ) {
     if (prev) {
       if (!PROSE_LEFT_DELIM_RE.test(prev)) return false;
-      // Inside an email local-part, an apostrophe preceded by a word character (e.g. ops'support@example.test) is not a prose delimiter
-      if (entityType === "email" && prev === "'" && startIdx > 1 && NON_CJK_WORD_CHAR_RE.test(hayCPs[startIdx - 2])) {
-        return false;
+      // For emails, RFC 5322 local-part characters like ', `, and { are only valid opening prose delimiters
+      // when preceded by start-of-string, whitespace, opening punctuation, or CJK text (blocks ops+'support@, ops`support@, ops{support@).
+      if (entityType === "email" && EMAIL_ATEXT_QUOTE_OR_BRACE_RE.test(prev)) {
+        const beforePrev = startIdx > 1 ? hayCPs[startIdx - 2] : "";
+        if (beforePrev && !EMAIL_OUTER_LEFT_BOUNDARY_RE.test(beforePrev)) {
+          return false;
+        }
       }
     }
     return isAllowedStructuredRightBoundary(hayCPs, endIdx, entityType);
@@ -324,7 +363,7 @@ export function validateFixtures(fixtures, { requireBaselineFields = false } = {
         throw new Error(`Fixture line ${line}: ${strField} must be a non-empty string`);
       }
     }
-    if (Array.from(row.language).length < 2 || !/^\S[^\r\n\u000B\u000C\u0085\u2028\u2029]*\S$/u.test(row.language)) {
+    if (Array.from(row.language).length < 2 || !/^[^\s\u0085][^\r\n\u000B\u000C\u0085\u2028\u2029]*[^\s\u0085]$/u.test(row.language)) {
       throw new Error(`Fixture line ${line}: language must be a single-line trimmed string of >= 2 Unicode code points`);
     }
     // Validate optional baseline fields whenever present (even on custom reference corpora)

@@ -48,23 +48,30 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["－$14,250", "$14,250", "currency"],
     ["−$14,250", "$14,250", "currency"],
     ["− $14,250", "$14,250", "currency"],
+    ["the− $14,250", "$14,250", "currency"],
     ["$250.99", "$250", "currency"],
     ["$2500", "$250", "currency"],
     ["-10 s", "10", "number"],
     ["－10 s", "10", "number"],
     ["−10 s", "10", "number"],
     ["− 10 s", "10", "number"],
+    ["from− 10 s", "10", "number"],
     ["−\u00A010 s", "10", "number"],
     ["10.5 s", "10", "number"],
     ["10．5 s", "10", "number"],
     ["10٫5 s", "10", "number"],
     ["10’000 s", "10", "number"],
+    ["10 000 s", "10", "number"],
+    ["10:30", "10", "number"],
     ["10/2 s", "10", "number"],
+    ["10 / 2 s", "10", "number"],
+    ["10/ 2 s", "10", "number"],
     ["10⁄2 s", "10", "number"],
     ["10∕2 s", "10", "number"],
     ["10\u202F000 s", "10", "number"],
     ["10\u202F% off", "10", "number"],
     ["24 GB/s", "24 GB", "number"],
+    ["24 GB / s", "24 GB", "number"],
     ["100 s", "10", "number"],
     ["10２ s", "10", "number"],
     ["10% off", "10", "number"],
@@ -75,6 +82,9 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["09:15:30 UTC", "15:30 UTC", "time"],
     ["08:10:00 AM", "10:00 AM", "time"],
     ["18:09:30 JST", "09:30 JST", "time"],
+    ["15:30 UTC+02:00", "15:30 UTC", "time"],
+    ["15:30 UTC−05:00", "15:30 UTC", "time"],
+    ["15:30 UTC+8", "15:30 UTC", "time"],
     ["v2.4.1.9", "v2.4.1", "product_or_version"],
     ["v2.4.1+build.9", "v2.4.1", "product_or_version"],
     ["v20", "v2", "product_or_version"],
@@ -98,6 +108,9 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["support@example.test。com", "support@example.test", "email"],
     ["support@example.test。公司.cn", "support@example.test", "email"],
     ["ops'support@example.test", "support@example.test", "email"],
+    ["ops+'support@example.test", "support@example.test", "email"],
+    ["ops`support@example.test", "support@example.test", "email"],
+    ["ops{support@example.test", "support@example.test", "email"],
     ["caféteria", "café", "person"],
     ["Do not run terraform destroy.", "NOT", "safety_negation"],
     ["aaa", "aa", "code_identifier"],
@@ -121,7 +134,9 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
   assert.equal(countEntityOccurrences("Did you notify support@example.test?", "support@example.test", "email"), 1);
   assert.equal(countEntityOccurrences("Reply to support@example.test.", "support@example.test", "email"), 1);
   assert.equal(countEntityOccurrences("Email 'support@example.test' now.", "support@example.test", "email"), 1);
+  assert.equal(countEntityOccurrences("Email `support@example.test` now.", "support@example.test", "email"), 1);
   assert.equal(countEntityOccurrences("请发给support@example.test。谢谢配合。", "support@example.test", "email"), 1);
+  assert.equal(countEntityOccurrences("请发给support@example.test。谢谢配合。明天见。", "support@example.test", "email"), 1);
   assert.equal(countEntityOccurrences("Under\u00A0v2.4.1.", "v2.4.1", "product_or_version"), 1);
   assert.equal(countEntityOccurrences("Inspect\u00A0/etc/nginx/conf.d/edge.conf.", "/etc/nginx/conf.d/edge.conf", "path"), 1);
   assert.equal(countEntityOccurrences("Close\u00A0OPS-847.", "OPS-847", "ticket"), 1);
@@ -256,6 +271,25 @@ test("end-to-end CLI catches Round-4 spaced signs, extended emails, timestamp su
   const nbRes = evaluatePredictions(fixtures, nbspPreds, { profileName: "r4-nbsp" });
   assert.equal(nbRes.summary.entities_preserved, 54);
   assert.equal(nbRes.summary.entity_corrupted_cases, 0);
+
+  // R5-P1-01..04 combined CLI replay across 5 fixtures -> 49/54 (90.7%), 5 corrupted cases
+  const r5Preds = fixtures.map((f) => ({ id: f.id, hypothesis: f.reference_text }));
+  const r5ById = new Map(r5Preds.map((p) => [p.id, p]));
+  r5ById.get("DICT-01").hypothesis = r5ById.get("DICT-01").hypothesis.replace("15:30 UTC", "15:30 UTC+02:00");
+  r5ById.get("DICT-06").hypothesis = r5ById.get("DICT-06").hypothesis.replace("dropped 18.5%", "dropped− 18.5%");
+  r5ById.get("DICT-08").hypothesis = r5ById.get("DICT-08").hypothesis.replace("24 GB", "24 GB / s");
+  r5ById.get("DICT-10").hypothesis = r5ById.get("DICT-10").hypothesis.replace("10 s", "10 000 s");
+  r5ById.get("DICT-14").hypothesis = r5ById.get("DICT-14").hypothesis.replace("support@example.test", "ops+'support@example.test");
+  const r5Run = spawnSync(
+    process.execPath,
+    [scriptPath, "--predictions", "-", "--format", "json", "--profile", "r5-combined"],
+    { input: `${r5Preds.map((p) => JSON.stringify(p)).join("\n")}\n`, encoding: "utf8" },
+  );
+  assert.equal(r5Run.status, 0, r5Run.stderr);
+  const r5Res = JSON.parse(r5Run.stdout);
+  assert.equal(r5Res.summary.entities_preserved, 49);
+  assert.equal(r5Res.summary.entity_preservation_pct, 90.7);
+  assert.equal(r5Res.summary.entity_corrupted_cases, 5);
 });
 
 test("end-to-end evaluator rejects 5 structured corruptions across oracle predictions (P1-01 E2E)", async () => {
@@ -352,8 +386,8 @@ test("validateFixtures and evaluatePredictions fail closed on NFC duplicates, sc
     /duplicate entity text.*NFC/,
   );
 
-  // P2-01 + R2-P2-02 + R3-P2-01 + R4-P2-02: language codepoint length < 2, untrimmed, or any line-breaking control MUST be rejected
-  for (const invalidLang of ["x", " en", "𠮷", "e\nn", "a\rb", "e\u000Bn", "e\u000Cn", "e\u0085n", "e\u2028n", "a\u2029b"]) {
+  // P2-01 + R2-P2-02 + R3-P2-01 + R4-P2-02 + R5-P2-01: language codepoint length < 2, untrimmed, or leading/embedded/trailing line controls MUST be rejected
+  for (const invalidLang of ["x", " en", "en ", "𠮷", "e\nn", "a\rb", "e\u000Bn", "e\u000Cn", "e\u0085n", "\u0085en", "en\u0085", "e\u2028n", "a\u2029b"]) {
     const badLang = structuredClone(fixtures);
     badLang[0].language = invalidLang;
     assert.throws(() => validateFixtures(badLang, { requireBaselineFields: true }), /language must be a single-line trimmed string/);
