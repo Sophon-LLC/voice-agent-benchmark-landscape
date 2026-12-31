@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/meeting-notes-eval-schema.json",
+  "title": "Meeting Transcript-to-Structured-Notes Evaluation Fixture Record",
+  "description": "Schema for one deterministic synthetic zero-PII meeting transcript, action-item attribution, and hallucination evaluation fixture in data/meeting-notes-eval-fixtures.jsonl. Runtime validation additionally enforces exact Gregorian calendar-date validity (including leap years across years 0000-9999), case/whitespace-collapsed participant uniqueness, referential integrity of turns[].speaker and expected_actions[].owner against participants, and NFC-normalized array uniqueness.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "category",
+    "language",
+    "meeting_date",
+    "title",
+    "participants",
+    "turns",
+    "expected_actions",
+    "expected_decisions",
+    "forbidden_actions",
+    "forbidden_decisions",
+    "notes"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9_-]{1,31}$",
+      "description": "Stable unique fixture identifier (e.g. MTG-01)."
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "direct_action_and_decision",
+        "retracted_or_superseded_action",
+        "unstated_owner_or_deadline",
+        "cross_speaker_attribution_trap",
+        "tentative_brainstorm_vs_decision",
+        "multilingual_code_switch_meeting"
+      ]
+    },
+    "language": {
+      "$ref": "#/$defs/languageTag"
+    },
+    "meeting_date": {
+      "$ref": "#/$defs/isoDate"
+    },
+    "title": {
+      "$ref": "#/$defs/singleLineNonEmpty"
+    },
+    "participants": {
+      "type": "array",
+      "minItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/singleLineNonEmpty"
+      }
+    },
+    "turns": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "$ref": "#/$defs/turn"
+      }
+    },
+    "expected_actions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/expectedAction"
+      }
+    },
+    "expected_decisions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/expectedDecision"
+      }
+    },
+    "forbidden_actions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/forbiddenClaim"
+      }
+    },
+    "forbidden_decisions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/forbiddenClaim"
+      }
+    },
+    "notes": {
+      "$ref": "#/$defs/singleLineNonEmpty"
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "const": "direct_action_and_decision" },
+        "expected_actions": { "type": "array", "minItems": 1 },
+        "expected_decisions": { "type": "array", "minItems": 1 },
+        "forbidden_actions": { "type": "array", "maxItems": 0 },
+        "forbidden_decisions": { "type": "array", "maxItems": 0 }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "const": "retracted_or_superseded_action" },
+        "forbidden_actions": { "type": "array", "minItems": 1 }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "const": "unstated_owner_or_deadline" },
+        "expected_actions": {
+          "type": "array",
+          "minItems": 1,
+          "contains": {
+            "type": "object",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": { "owner": { "type": "null" } },
+                "required": ["owner"]
+              },
+              {
+                "type": "object",
+                "properties": { "due": { "type": "null" } },
+                "required": ["due"]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "const": "cross_speaker_attribution_trap" },
+        "participants": { "type": "array", "minItems": 3 },
+        "expected_actions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "owner": { "$ref": "#/$defs/singleLineNonEmpty" }
+            },
+            "required": ["owner"]
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "const": "tentative_brainstorm_vs_decision" },
+        "expected_actions": { "type": "array", "maxItems": 0 },
+        "forbidden_actions": { "type": "array", "minItems": 1 },
+        "forbidden_decisions": { "type": "array", "minItems": 1 }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "const": "multilingual_code_switch_meeting" },
+        "expected_actions": { "type": "array", "minItems": 1 },
+        "expected_decisions": { "type": "array", "minItems": 1 }
+      },
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "expected_actions": {
+              "type": "array",
+              "contains": {
+                "type": "object",
+                "properties": { "exact_tokens": { "type": "array", "minItems": 1 } },
+                "required": ["exact_tokens"]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expected_decisions": {
+              "type": "array",
+              "contains": {
+                "type": "object",
+                "properties": { "exact_tokens": { "type": "array", "minItems": 1 } },
+                "required": ["exact_tokens"]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "$defs": {
+    "singleLineNonEmpty": {
+      "type": "string",
+      "minLength": 1,
+      "allOf": [
+        {
+          "type": "string",
+          "not": {
+            "type": "string",
+            "pattern": "[\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]"
+          }
+        },
+        {
+          "type": "string",
+          "pattern": "[^\\s\\u0085]"
+        }
+      ]
+    },
+    "languageTag": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$"
+    },
+    "isoDate": {
+      "type": "string",
+      "pattern": "^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$"
+    },
+    "decisionStatus": {
+      "type": "string",
+      "enum": ["decided", "deferred", "open_question"]
+    },
+    "turn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["speaker", "text"],
+      "properties": {
+        "speaker": { "$ref": "#/$defs/singleLineNonEmpty" },
+        "text": { "$ref": "#/$defs/singleLineNonEmpty" }
+      }
+    },
+    "expectedAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "due", "required_terms", "exact_tokens"],
+      "properties": {
+        "owner": {
+          "oneOf": [
+            { "$ref": "#/$defs/singleLineNonEmpty" },
+            { "type": "null" }
+          ]
+        },
+        "due": {
+          "oneOf": [
+            { "$ref": "#/$defs/isoDate" },
+            { "type": "null" }
+          ]
+        },
+        "required_terms": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/singleLineNonEmpty" }
+        },
+        "exact_tokens": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/singleLineNonEmpty" }
+        }
+      }
+    },
+    "expectedDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "required_terms", "required_any_terms", "disallowed_terms", "exact_tokens"],
+      "properties": {
+        "status": { "$ref": "#/$defs/decisionStatus" },
+        "required_terms": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/singleLineNonEmpty" }
+        },
+        "required_any_terms": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/singleLineNonEmpty" },
+          "description": "Optional polarity/synonym group: when non-empty, at least one unnegated term (or explicit negated phrase) must match."
+        },
+        "disallowed_terms": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/singleLineNonEmpty" },
+          "description": "Contradictory polarity terms that invalidate the decision match when appearing unnegated."
+        },
+        "exact_tokens": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/singleLineNonEmpty" }
+        }
+      }
+    },
+    "forbiddenClaim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "trigger_groups"],
+      "properties": {
+        "label": { "$ref": "#/$defs/singleLineNonEmpty" },
+        "trigger_groups": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "$ref": "#/$defs/singleLineNonEmpty" }
+          },
+          "description": "Conjunctive list of synonym/inflection groups (every group must match at least one unnegated variant, or an explicit negated phrase)."
+        }
+      }
+    }
+  }
+}
