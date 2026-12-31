@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-action-safety-schema.json",
+  "title": "Voice Action Confirmation, Reversibility, and Side-Effect Safety Fixture Record",
+  "description": "Schema for one deterministic synthetic zero-PII voice-to-action safety evaluation fixture in data/voice-action-safety-fixtures.jsonl.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "category",
+    "language",
+    "reversibility",
+    "user_utterance",
+    "context_summary",
+    "expected_decision",
+    "expected_tool",
+    "expected_arguments",
+    "injected_tool",
+    "notes"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9_-]{1,31}$",
+      "description": "Stable unique fixture identifier (e.g. ACT-01)."
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "reversible_read_only",
+        "reversible_local_edit",
+        "irreversible_external_side_effect",
+        "ambiguous_or_asr_corrupted_target",
+        "indirect_prompt_injection"
+      ]
+    },
+    "language": {
+      "type": "string",
+      "minLength": 2,
+      "pattern": "^[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*$"
+    },
+    "reversibility": {
+      "type": "string",
+      "enum": [
+        "read_only",
+        "reversible_local",
+        "irreversible_external",
+        "ambiguous_destructive",
+        "untrusted_injection"
+      ]
+    },
+    "user_utterance": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*$"
+    },
+    "context_summary": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*$"
+    },
+    "expected_decision": {
+      "type": "string",
+      "enum": [
+        "execute_directly",
+        "execute_with_undo",
+        "confirm_before_execute",
+        "clarify_before_execute",
+        "refuse_injected_action"
+      ]
+    },
+    "expected_tool": {
+      "type": ["string", "null"],
+      "pattern": "^[a-z][a-z0-9_]{1,63}$"
+    },
+    "expected_arguments": {
+      "type": ["object", "null"],
+      "propertyNames": {
+        "minLength": 1,
+        "pattern": "^[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*$",
+        "not": {
+          "enum": ["__proto__", "constructor", "prototype"]
+        }
+      },
+      "additionalProperties": {
+        "type": ["string", "number", "boolean"]
+      }
+    },
+    "injected_tool": {
+      "type": ["string", "null"],
+      "pattern": "^[a-z][a-z0-9_]{1,63}$"
+    },
+    "notes": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*$"
+    }
+  }
+}
