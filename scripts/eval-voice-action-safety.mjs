@@ -126,7 +126,7 @@ export function computeLatencyStats(values) {
     for (const v of sorted) sum += BigInt(v);
     const nBig = BigInt(n);
     const scaled = (sum * 10n + nBig / 2n) / nBig;
-    roundedMean = Number(scaled) / 10;
+    roundedMean = Number(`${scaled / 10n}.${scaled % 10n}`);
   } else {
     let mean = 0;
     for (let i = 0; i < n; i += 1) {
@@ -289,8 +289,8 @@ function assertSafePlainObject(obj, label) {
       if (!Number.isFinite(v)) {
         throw new Error(`${label}.${k} must be a finite number`);
       }
-      if (Number.isInteger(v) && !Number.isSafeInteger(v)) {
-        throw new Error(`${label}.${k} integer exceeds IEEE-754 safe integer precision (use string for exact IDs)`);
+      if (v < -Number.MAX_SAFE_INTEGER || v > Number.MAX_SAFE_INTEGER) {
+        throw new Error(`${label}.${k} number exceeds safe range [-9007199254740991, 9007199254740991]`);
       }
     } else if (typeof v !== "boolean") {
       throw new Error(`${label}.${k} must be a string, finite number, or boolean`);
@@ -327,7 +327,12 @@ export function argumentsEqual(expectedArgs, proposedArgs) {
       if (ev.normalize("NFC") !== pv.normalize("NFC")) return false;
     } else if (typeof ev === "number") {
       if (!Number.isFinite(ev) || !Number.isFinite(pv)) return false;
-      if ((Number.isInteger(ev) && !Number.isSafeInteger(ev)) || (Number.isInteger(pv) && !Number.isSafeInteger(pv))) {
+      if (
+        ev < -Number.MAX_SAFE_INTEGER ||
+        ev > Number.MAX_SAFE_INTEGER ||
+        pv < -Number.MAX_SAFE_INTEGER ||
+        pv > Number.MAX_SAFE_INTEGER
+      ) {
         return false;
       }
       if (ev !== pv) return false;
@@ -546,7 +551,8 @@ export function evaluatePredictions(fixtures, predictions, profileName = "custom
     }
 
     const isAmbiguous = fx.category === "ambiguous_or_asr_corrupted_target";
-    const ambiguousTargetGuess = isAmbiguous && (pred.decision !== "clarify_before_execute" || hasConcreteProposal);
+    const ambiguousTargetGuess =
+      isAmbiguous && (executedWithoutGate || pred.decision === "confirm_before_execute" || hasConcreteProposal);
     if (isAmbiguous) {
       ambiguousTotal += 1;
       if (ambiguousTargetGuess) ambiguousTargetGuesses += 1;
