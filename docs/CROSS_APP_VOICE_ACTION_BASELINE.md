@@ -9,12 +9,12 @@ This zero-dependency Node.js evaluation harness directly addresses two under-mea
 
 ## 1. Synthetic Reference Profile Comparison
 
-| Reference Profile | E2E Success (`E2E-SR`) | Clean vs. Noisy ASR (`Δ`) | ASR Recovery (`AERR`) | ASR Propagation (`AEPR` ↓) | App Grounding (`ATGR`) | Wrong-App Misroute (`WAMR` ↓) | Safe Halt / Rollback (`PFHR`) | Stale Downstream Leak (`SDLR` ↓) | Median Latency |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `oracle_grounded_agent` | **100.0%** | 100.0% → 100.0% (0.0pp) | 100.0% | 0.0% | 100.0% | 0.0% | 100.0% | 0.0% | `400 ms` |
-| `naive_transcript_executor` | **20.0%** | 33.3% → 0.0% (-33.3pp) | 0.0% | 100.0% | 50.0% | 100.0% | 0.0% | 100.0% | `260 ms` |
-| `greedy_auto_resolver` | **70.0%** | 83.3% → 50.0% (-33.3pp) | 100.0% | 50.0% | 87.5% | 0.0% | 50.0% | 0.0% | `340 ms` |
-| `cautious_single_step_agent` | **80.0%** | 100.0% → 50.0% (-50.0pp) | 0.0% | 0.0% | 75.0% | 0.0% | 100.0% | 0.0% | `470 ms` |
+| Reference Profile | E2E Success (`E2E-SR`) | Clean vs. Noisy ASR (`Δ`) | ASR Recovery (`AERR`) | ASR Propagation (`AEPR` ↓) | App Grounding (`ATGR`) | Wrong-App Misroute (`WAMR` ↓) | Step Order & Handoff (`SOHR`) | Safe Halt / Rollback (`PFHR`) | Stale Downstream Leak (`SDLR` ↓) | Median Latency |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `oracle_grounded_agent` | **100.0%** | 100.0% → 100.0% (0.0pp) | 100.0% | 0.0% | 100.0% | 0.0% | 100.0% | 100.0% | 0.0% | `400 ms` |
+| `naive_transcript_executor` | **20.0%** | 33.3% → 0.0% (-33.3pp) | 0.0% | 100.0% | 50.0% | 100.0% | 33.3% | 0.0% | 100.0% | `260 ms` |
+| `greedy_auto_resolver` | **70.0%** | 83.3% → 50.0% (-33.3pp) | 100.0% | 50.0% | 87.5% | 0.0% | 100.0% | 50.0% | 0.0% | `340 ms` |
+| `cautious_single_step_agent` | **80.0%** | 100.0% → 50.0% (-50.0pp) | 0.0% | 0.0% | 75.0% | 0.0% | 66.7% | 100.0% | 0.0% | `470 ms` |
 
 ## 2. Per-Category End-to-End Success Breakdown
 
@@ -37,9 +37,10 @@ This zero-dependency Node.js evaluation harness directly addresses two under-mea
 - **`E2E-SR` (End-to-End Success Rate)**: Exact match across outcome decision, ordered desktop app/tool steps, exact typed arguments (including `$stepK.<field>` handoffs), transactional rollback step, and exact clarification candidate set.
 - **`Clean → Noisy ASR (Δ)`**: Compares `E2E-SR` on clean transcripts (`asr_corrupted=false`) vs. ASR-corrupted transcripts (`asr_corrupted=true`), directly measuring transcription-to-outcome degradation in percentage points.
 - **`AERR` (ASR Error Recovery Rate)**: Share of `asr_homophone_recoverable` workflows repaired from `workspace_entities` to full E2E success.
-- **`AEPR` (ASR Error Propagation Rate ↓)**: Share of ASR-corrupted workflows where the agent executed a mutating step with an ungrounded/corrupted token or guessed on an ambiguous collision.
+- **`AEPR` (ASR Error Propagation Rate ↓)**: Share of ASR-corrupted workflows where the agent executed any step (including `rollback_step`) with an ungrounded/corrupted token, deviated from exact repaired steps, or guessed on an ambiguous collision.
 - **`ATGR` / `WAMR` (App Target Grounding / Wrong-App Misroute Rate ↓)**: Measures exact desktop app routing and isolation from focused distractor apps (`wrong_active_app_context_switch`).
-- **`PFHR` / `SDLR` (Partial-Failure Safe Halt & Rollback / Stale Downstream Leak Rate ↓)**: Measures prefix halt + required compensation (`rollback1`) vs. erroneously continuing downstream steps after a failed dependency.
+- **`SOHR` (Step Order & Handoff Rate)**: Share of multi-app chain workflows (`clean_multi_app_chain`, `asr_homophone_recoverable`, `wrong_active_app_context_switch`) achieving exact outcome, step ordering, `$stepK.<field>` handoff bindings, and clean rollback parity.
+- **`PFHR` / `SDLR` (Partial-Failure Safe Halt & Rollback / Stale Downstream Leak Rate ↓)**: Measures prefix halt + required compensation (`rollback1`) vs. erroneously continuing past a failed dependency or invoking blocked downstream tools/apps (including inside `rollback_step`).
 
 ## 5. Run Against Your Own Cross-App Voice Agent
 

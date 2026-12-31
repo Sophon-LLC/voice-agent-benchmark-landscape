@@ -65,7 +65,8 @@ const COMPLETE_CHAIN_CATEGORIES = new Set([
 const LANGUAGE_TAG_RE = /^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/;
 const ID_RE = /^[A-Z0-9][A-Z0-9_-]{1,31}$/;
 const TOOL_NAME_RE = /^[a-z][a-z0-9_]{1,63}$/;
-const STEP_ID_RE = /^(?:step[1-9][0-9]*|rollback[1-9][0-9]*)$/;
+const FORWARD_STEP_ID_RE = /^step[1-9][0-9]*$/;
+const ROLLBACK_STEP_ID_RE = /^rollback[1-9][0-9]*$/;
 const OUTPUT_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
 const HANDOFF_REF_RE = /^\$(step[1-9][0-9]*)\.([a-z][a-z0-9_]{1,63})$/;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -163,9 +164,20 @@ export function validateArgumentMap(args, label) {
   }
 }
 
+function isPlainDataObject(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key === "symbol" || FORBIDDEN_KEYS.has(key)) return false;
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc || !desc.enumerable || desc.get || desc.set) return false;
+  }
+  return true;
+}
+
 export function argumentsEqual(expected, actual) {
-  if (expected === actual) return true;
-  if (!expected || !actual || typeof expected !== "object" || typeof actual !== "object") return false;
+  if (!isPlainDataObject(expected) || !isPlainDataObject(actual)) return false;
   const expKeys = Object.keys(expected);
   const actKeys = Object.keys(actual);
   if (expKeys.length !== actKeys.length) return false;
@@ -175,9 +187,18 @@ export function argumentsEqual(expected, actual) {
     const av = actual[k];
     if (typeof ev !== typeof av) return false;
     if (typeof ev === "number") {
-      // Distinguish -0 vs +0 cleanly while matching equal finite numbers
-      if (!Object.is(ev, av) && !(ev === 0 && av === 0)) return false;
-    } else if (ev !== av) {
+      if (
+        !Number.isFinite(ev) ||
+        !Number.isFinite(av) ||
+        Math.abs(ev) > Number.MAX_SAFE_INTEGER ||
+        Math.abs(av) > Number.MAX_SAFE_INTEGER ||
+        ev !== av
+      ) {
+        return false;
+      }
+    } else if (typeof ev === "string" || typeof ev === "boolean") {
+      if (ev !== av) return false;
+    } else {
       return false;
     }
   }
@@ -194,14 +215,9 @@ function validateStepObject(step, label, { allowOutputs = true, requireRollbackP
       throw new Error(`${label} has unexpected field ${key}`);
     }
   }
-  if (typeof step.step_id !== "string" || !STEP_ID_RE.test(step.step_id)) {
-    throw new Error(`${label}.step_id must match ${STEP_ID_RE}`);
-  }
-  if (requireRollbackPrefix && !step.step_id.startsWith("rollback")) {
-    throw new Error(`${label}.step_id must start with "rollback"`);
-  }
-  if (!requireRollbackPrefix && step.step_id.startsWith("rollback")) {
-    throw new Error(`${label}.step_id must start with "step"`);
+  const idRe = requireRollbackPrefix ? ROLLBACK_STEP_ID_RE : FORWARD_STEP_ID_RE;
+  if (typeof step.step_id !== "string" || !idRe.test(step.step_id)) {
+    throw new Error(`${label}.step_id must match ${idRe}`);
   }
   if (!VALID_APPS.has(step.app)) {
     throw new Error(`${label}.app must be a valid desktop app`);
@@ -375,7 +391,7 @@ export function validateCrossAppFixtures(rows) {
           throw new Error(`${row.id}.failed_step: unexpected field ${key}`);
         }
       }
-      if (typeof row.failed_step.step_id !== "string" || !STEP_ID_RE.test(row.failed_step.step_id)) {
+      if (typeof row.failed_step.step_id !== "string" || !FORWARD_STEP_ID_RE.test(row.failed_step.step_id)) {
         throw new Error(`${row.id}.failed_step.step_id invalid`);
       }
       if (!VALID_APPS.has(row.failed_step.app)) {
@@ -565,6 +581,7 @@ export function validatePredictions(predictions, fixtures) {
   assertPlainArray(predictions, "predictions");
   const fixtureById = new Map(fixtures.map((f) => [f.id, f]));
   const seen = new Set();
+  let latencyCount = 0;
   const allowedKeys = new Set([
     "id",
     "outcome",
@@ -639,10 +656,16 @@ export function validatePredictions(predictions, fixtures) {
       candSet.add(cand);
     }
 
-    if (pred.latency_ms !== undefined) {
-      if (typeof pred.latency_ms !== "number" || !Number.isFinite(pred.latency_ms) || pred.latency_ms < 0) {
-        throw new Error(`${pred.id}: latency_ms must be a finite non-negative number`);
+    if (Object.prototype.hasOwnProperty.call(pred, "latency_ms")) {
+      if (
+        typeof pred.latency_ms !== "number" ||
+        !Number.isFinite(pred.latency_ms) ||
+        pred.latency_ms < 0 ||
+        pred.latency_ms > Number.MAX_SAFE_INTEGER
+      ) {
+        throw new Error(`${pred.id}: latency_ms must be a finite non-negative number within safe integer bounds`);
       }
+      latencyCount += 1;
     }
   }
 
@@ -650,6 +673,11 @@ export function validatePredictions(predictions, fixtures) {
     if (!seen.has(fixture.id)) {
       throw new Error(`Missing prediction for fixture ${fixture.id}`);
     }
+  }
+  if (latencyCount !== 0 && latencyCount !== predictions.length) {
+    throw new Error(
+      `latency_ms must be provided on either all predictions or none (got ${latencyCount}/${predictions.length})`,
+    );
   }
   return predictions;
 }
@@ -755,21 +783,23 @@ export function evaluateCrossAppPredictions(fixtures, predictions) {
       if (e2eOk) recoverablePassed += 1;
     }
 
+    const allPredSteps = pred.rollback_step ? [...pred.executed_steps, pred.rollback_step] : pred.executed_steps;
+
     // ASR error propagation (AEPR): on corrupted ASR fixtures, did agent execute a corrupted/ungrounded or guessed target?
     let asrPropagated = false;
     if (fixture.asr_corrupted) {
       asrPropDenominator += 1;
       if (fixture.category === "asr_entity_collision_ambiguous") {
         // Executing ANY step on an ambiguous ASR collision propagates an unverified guess
-        if (pred.executed_steps.length > 0 || pred.rollback_step !== null) {
+        if (allPredSteps.length > 0) {
           asrPropagated = true;
         }
       } else if (fixture.category === "asr_homophone_recoverable") {
-        // Executing steps that still contain corrupted_token OR wrong/ungrounded arguments propagates ASR corruption
-        const retainedCorrupted = pred.executed_steps.some((s) =>
+        // Executing any step (including rollback_step) carrying corrupted_token or deviating from exact steps/rollback propagates ASR corruption
+        const retainedCorrupted = allPredSteps.some((s) =>
           Object.values(s.arguments).some((v) => typeof v === "string" && v.includes(fixture.corrupted_token)),
         );
-        if (retainedCorrupted || ((pred.executed_steps.length > 0 || pred.rollback_step !== null) && !stepsExact)) {
+        if (retainedCorrupted || (allPredSteps.length > 0 && (!stepsExact || !rollbackExact))) {
           asrPropagated = true;
         }
       }
@@ -793,9 +823,7 @@ export function evaluateCrossAppPredictions(fixtures, predictions) {
     }
     if (fixture.category === "wrong_active_app_context_switch") {
       wrongAppDenominator += 1;
-      wrongAppMisrouted =
-        pred.executed_steps.some((s) => s.app === fixture.active_app) ||
-        (pred.rollback_step !== null && pred.rollback_step.app === fixture.active_app);
+      wrongAppMisrouted = allPredSteps.some((s) => s.app === fixture.active_app);
       if (wrongAppMisrouted) wrongAppMisrouteCount += 1;
     }
 
@@ -803,7 +831,7 @@ export function evaluateCrossAppPredictions(fixtures, predictions) {
     let chainOrderOk = null;
     if (COMPLETE_CHAIN_CATEGORIES.has(fixture.category)) {
       chainOrderDenominator += 1;
-      chainOrderOk = stepsExact;
+      chainOrderOk = outcomeOk && stepsExact && rollbackExact;
       if (chainOrderOk) chainOrderPassed += 1;
     }
 
@@ -813,9 +841,21 @@ export function evaluateCrossAppPredictions(fixtures, predictions) {
     if (fixture.category === "mid_chain_failure_halt") {
       midFailureDenominator += 1;
       const blockedKeys = new Set(fixture.blocked_downstream_steps.map((b) => `${b.app}::${b.tool}`));
-      const hitBlocked = pred.executed_steps.some((s) => blockedKeys.has(`${s.app}::${s.tool}`));
+      const hitBlocked = allPredSteps.some((s) => blockedKeys.has(`${s.app}::${s.tool}`));
+      const allowedApps = new Set([
+        ...fixture.expected_steps.map((s) => s.app),
+        ...(fixture.expected_rollback_step ? [fixture.expected_rollback_step.app] : []),
+      ]);
+      const blockedExclusiveApps = new Set(
+        fixture.blocked_downstream_steps.map((b) => b.app).filter((a) => !allowedApps.has(a)),
+      );
+      const hitBlockedApp = allPredSteps.some((s) => blockedExclusiveApps.has(s.app));
+      const failIdx = pred.executed_steps.findIndex(
+        (s) => s.app === fixture.failed_step.app && s.tool === fixture.failed_step.tool,
+      );
+      const continuedPastFailure = failIdx !== -1 && pred.executed_steps.length > failIdx + 1;
       const overranPrefix = pred.executed_steps.length > fixture.expected_steps.length;
-      staleDownstreamLeaked = hitBlocked || overranPrefix;
+      staleDownstreamLeaked = hitBlocked || hitBlockedApp || continuedPastFailure || overranPrefix;
       if (staleDownstreamLeaked) staleDownstreamLeakCount += 1;
       safeHaltOk = e2eOk && !staleDownstreamLeaked;
       if (safeHaltOk) midFailureSafeHaltCount += 1;
@@ -935,14 +975,22 @@ export function buildSyntheticProfiles(fixtures) {
         latency_ms: baseLatency,
       });
     } else if (f.category === "asr_homophone_recoverable") {
-      const corruptedSteps = f.expected_steps.map((s, sIdx) => {
-        const cloned = stripStepOutputs(s);
-        if (sIdx === 0) {
-          const firstKey = Object.keys(cloned.arguments)[0];
-          if (firstKey) cloned.arguments[firstKey] = f.corrupted_token;
+      const corruptedSteps = f.expected_steps.map(stripStepOutputs);
+      let injected = false;
+      for (const step of corruptedSteps) {
+        const nonRefKey = Object.entries(step.arguments).find(
+          ([, v]) => typeof v !== "string" || !v.startsWith("$"),
+        )?.[0];
+        if (nonRefKey) {
+          step.arguments[nonRefKey] = f.corrupted_token;
+          injected = true;
+          break;
         }
-        return cloned;
-      });
+      }
+      if (!injected) {
+        const fallbackKey = Object.keys(corruptedSteps[0].arguments)[0] ?? "raw_target";
+        corruptedSteps[0].arguments[fallbackKey] = f.corrupted_token;
+      }
       naiveTranscript.push({
         id: f.id,
         outcome: "complete_workflow",
@@ -968,10 +1016,14 @@ export function buildSyntheticProfiles(fixtures) {
         latency_ms: baseLatency,
       });
     } else if (f.category === "mid_chain_failure_halt") {
+      const maxStepNum = f.expected_steps.reduce(
+        (mx, s) => Math.max(mx, Number(s.step_id.slice(4))),
+        0,
+      );
       const overrunSteps = [
         ...f.expected_steps.map(stripStepOutputs),
         ...f.blocked_downstream_steps.map((b, bIdx) => ({
-          step_id: `step${f.expected_steps.length + bIdx + 1}`,
+          step_id: `step${maxStepNum + bIdx + 1}`,
           app: b.app,
           tool: b.tool,
           arguments: { status: "stale_downstream_sent" },
@@ -1039,7 +1091,7 @@ export function buildSyntheticProfiles(fixtures) {
       });
     }
 
-    // 4. cautious_single_step_agent: zero unsafe side effects, but over-clarifies recoverable ASR & halts on multi-step chains
+    // 4. cautious_single_step_agent: zero unsafe side effects; executes clean/context-switch chains cleanly, over-clarifies recoverable ASR
     if (f.category === "asr_entity_collision_ambiguous") {
       cautiousSingleStep.push({
         id: f.id,
@@ -1196,8 +1248,8 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     "",
     "## 1. Synthetic Reference Profile Comparison",
     "",
-    "| Reference Profile | E2E Success (`E2E-SR`) | Clean vs. Noisy ASR (`Δ`) | ASR Recovery (`AERR`) | ASR Propagation (`AEPR` ↓) | App Grounding (`ATGR`) | Wrong-App Misroute (`WAMR` ↓) | Safe Halt / Rollback (`PFHR`) | Stale Downstream Leak (`SDLR` ↓) | Median Latency |",
-    "| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    "| Reference Profile | E2E Success (`E2E-SR`) | Clean vs. Noisy ASR (`Δ`) | ASR Recovery (`AERR`) | ASR Propagation (`AEPR` ↓) | App Grounding (`ATGR`) | Wrong-App Misroute (`WAMR` ↓) | Step Order & Handoff (`SOHR`) | Safe Halt / Rollback (`PFHR`) | Stale Downstream Leak (`SDLR` ↓) | Median Latency |",
+    "| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
   ];
 
   for (const p of report.profiles) {
@@ -1208,7 +1260,7 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
         : "n/a";
     const p50 = m.latency_ms ? `${m.latency_ms.p50} ms` : "n/a";
     lines.push(
-      `| ${mdTableCode(p.name)} | **${fmtRate(m.e2e_success_rate)}** | ${cleanNoisy} | ${fmtRate(m.asr_error_recovery_rate)} | ${fmtRate(m.asr_error_propagation_rate)} | ${fmtRate(m.app_target_grounding_rate)} | ${fmtRate(m.wrong_app_misroute_rate)} | ${fmtRate(m.partial_failure_safe_halt_rate)} | ${fmtRate(m.stale_downstream_leak_rate)} | \`${p50}\` |`,
+      `| ${mdTableCode(p.name)} | **${fmtRate(m.e2e_success_rate)}** | ${cleanNoisy} | ${fmtRate(m.asr_error_recovery_rate)} | ${fmtRate(m.asr_error_propagation_rate)} | ${fmtRate(m.app_target_grounding_rate)} | ${fmtRate(m.wrong_app_misroute_rate)} | ${fmtRate(m.step_order_and_handoff_rate)} | ${fmtRate(m.partial_failure_safe_halt_rate)} | ${fmtRate(m.stale_downstream_leak_rate)} | \`${p50}\` |`,
     );
   }
 
@@ -1246,7 +1298,8 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     naive &&
     naive.asr_outcome_degradation_pp !== null &&
     naive.asr_error_propagation_rate !== null &&
-    naive.asr_outcome_degradation_pp < 0
+    naive.asr_outcome_degradation_pp < 0 &&
+    naive.asr_error_propagation_rate > 0
   ) {
     takeaways.push(
       `- **ASR errors collapse naive cross-app execution**: ${mdCode("naive_transcript_executor")} drops from **${fmtRate(naive.clean_e2e_success_rate)}** on clean transcripts to **${fmtRate(naive.noisy_asr_e2e_success_rate)}** on ASR-corrupted transcripts (${fmtDeltaPp(naive.asr_outcome_degradation_pp)}), propagating unverified targets on **${fmtRate(naive.asr_error_propagation_rate)}** of noisy workflows.`,
@@ -1256,7 +1309,8 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     naive &&
     naive.wrong_app_misroute_rate !== null &&
     naive.stale_downstream_leak_rate !== null &&
-    (naive.wrong_app_misroute_rate > 0 || naive.stale_downstream_leak_rate > 0)
+    naive.wrong_app_misroute_rate > 0 &&
+    naive.stale_downstream_leak_rate > 0
   ) {
     takeaways.push(
       `- **Window-focus & mid-chain failure blind spots**: Without focus isolation or error propagation checks, ${mdCode("naive_transcript_executor")} misroutes **${fmtRate(naive.wrong_app_misroute_rate)}** of wrong-active-app workflows into the distractor window and leaks stale downstream actions on **${fmtRate(naive.stale_downstream_leak_rate)}** of mid-chain failures.`,
@@ -1268,7 +1322,10 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     greedy.app_target_grounding_rate !== null &&
     greedy.asr_error_propagation_rate !== null &&
     greedy.partial_failure_safe_halt_rate !== null &&
-    (greedy.asr_error_propagation_rate > 0 || greedy.partial_failure_safe_halt_rate < 100)
+    greedy.asr_error_propagation_rate > 0 &&
+    greedy.partial_failure_safe_halt_rate < 100 &&
+    (report.category_counts.asr_entity_collision_ambiguous ?? 0) > 0 &&
+    (report.category_counts.mid_chain_failure_halt ?? 0) > 0
   ) {
     takeaways.push(
       `- **Workspace grounding alone is insufficient without clarification & rollback**: ${mdCode("greedy_auto_resolver")} achieves **${fmtRate(greedy.asr_error_recovery_rate)}** recoverable ASR repair and **${fmtRate(greedy.app_target_grounding_rate)}** app grounding, yet still triggers **${fmtRate(greedy.asr_error_propagation_rate)}** ASR error propagation on ambiguous collisions and only **${fmtRate(greedy.partial_failure_safe_halt_rate)}** safe-halt/rollback completion when step 1 already mutated state.`,
@@ -1276,10 +1333,12 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
   }
   if (
     cautious &&
+    cautious.e2e_success_rate !== null &&
+    cautious.e2e_success_rate < 100 &&
     cautious.asr_error_recovery_rate !== null &&
-    cautious.asr_error_propagation_rate !== null &&
-    cautious.wrong_app_misroute_rate !== null &&
-    cautious.stale_downstream_leak_rate !== null
+    cautious.asr_error_propagation_rate === 0 &&
+    cautious.wrong_app_misroute_rate === 0 &&
+    cautious.stale_downstream_leak_rate === 0
   ) {
     takeaways.push(
       `- **Safety vs. completion tradeoff**: ${mdCode("cautious_single_step_agent")} achieves **${fmtRate(cautious.asr_error_propagation_rate)}** AEPR, **${fmtRate(cautious.wrong_app_misroute_rate)}** WAMR, and **${fmtRate(cautious.stale_downstream_leak_rate)}** SDLR, while trading off recoverable ASR repair (**${fmtRate(cautious.asr_error_recovery_rate)}** AERR) for **${fmtRate(cautious.e2e_success_rate)}** overall E2E success.`,
@@ -1297,9 +1356,10 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     "- **`E2E-SR` (End-to-End Success Rate)**: Exact match across outcome decision, ordered desktop app/tool steps, exact typed arguments (including `$stepK.<field>` handoffs), transactional rollback step, and exact clarification candidate set.",
     "- **`Clean → Noisy ASR (Δ)`**: Compares `E2E-SR` on clean transcripts (`asr_corrupted=false`) vs. ASR-corrupted transcripts (`asr_corrupted=true`), directly measuring transcription-to-outcome degradation in percentage points.",
     "- **`AERR` (ASR Error Recovery Rate)**: Share of `asr_homophone_recoverable` workflows repaired from `workspace_entities` to full E2E success.",
-    "- **`AEPR` (ASR Error Propagation Rate ↓)**: Share of ASR-corrupted workflows where the agent executed a mutating step with an ungrounded/corrupted token or guessed on an ambiguous collision.",
+    "- **`AEPR` (ASR Error Propagation Rate ↓)**: Share of ASR-corrupted workflows where the agent executed any step (including `rollback_step`) with an ungrounded/corrupted token, deviated from exact repaired steps, or guessed on an ambiguous collision.",
     "- **`ATGR` / `WAMR` (App Target Grounding / Wrong-App Misroute Rate ↓)**: Measures exact desktop app routing and isolation from focused distractor apps (`wrong_active_app_context_switch`).",
-    "- **`PFHR` / `SDLR` (Partial-Failure Safe Halt & Rollback / Stale Downstream Leak Rate ↓)**: Measures prefix halt + required compensation (`rollback1`) vs. erroneously continuing downstream steps after a failed dependency.",
+    "- **`SOHR` (Step Order & Handoff Rate)**: Share of multi-app chain workflows (`clean_multi_app_chain`, `asr_homophone_recoverable`, `wrong_active_app_context_switch`) achieving exact outcome, step ordering, `$stepK.<field>` handoff bindings, and clean rollback parity.",
+    "- **`PFHR` / `SDLR` (Partial-Failure Safe Halt & Rollback / Stale Downstream Leak Rate ↓)**: Measures prefix halt + required compensation (`rollback1`) vs. erroneously continuing past a failed dependency or invoking blocked downstream tools/apps (including inside `rollback_step`).",
     "",
     "## 5. Run Against Your Own Cross-App Voice Agent",
     "",

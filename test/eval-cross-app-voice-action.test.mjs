@@ -30,7 +30,65 @@ async function loadFixtures() {
   return { raw, rows };
 }
 
-test("cross-app fixtures satisfy JSON Schema invariants and balanced 5-category multilingual coverage", async () => {
+function matchesSchemaNode(value, node, rootSchema) {
+  if (node.$ref) {
+    const refName = node.$ref.replace(/^#\/\$defs\//, "");
+    return matchesSchemaNode(value, rootSchema.$defs[refName], rootSchema);
+  }
+  if (node.const !== undefined && value !== node.const) return false;
+  if (node.enum && !node.enum.includes(value)) return false;
+  if (node.type) {
+    if (node.type === "null" && value !== null) return false;
+    if (node.type === "boolean" && typeof value !== "boolean") return false;
+    if (node.type === "string" && typeof value !== "string") return false;
+    if (node.type === "number" && (typeof value !== "number" || !Number.isFinite(value))) return false;
+    if (node.type === "array" && !Array.isArray(value)) return false;
+    if (node.type === "object" && (!value || typeof value !== "object" || Array.isArray(value))) return false;
+  }
+  if (typeof value === "string") {
+    if (node.minLength !== undefined && value.length < node.minLength) return false;
+    if (node.pattern !== undefined && !new RegExp(node.pattern, "u").test(value)) return false;
+  }
+  if (typeof value === "number") {
+    if (node.minimum !== undefined && value < node.minimum) return false;
+    if (node.maximum !== undefined && value > node.maximum) return false;
+  }
+  if (Array.isArray(value)) {
+    if (node.minItems !== undefined && value.length < node.minItems) return false;
+    if (node.maxItems !== undefined && value.length > node.maxItems) return false;
+    if (node.uniqueItems) {
+      const serialized = value.map((item) => JSON.stringify(item));
+      if (new Set(serialized).size !== serialized.length) return false;
+    }
+    if (node.items && !value.every((item) => matchesSchemaNode(item, node.items, rootSchema))) return false;
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    if (node.required && !node.required.every((k) => Object.prototype.hasOwnProperty.call(value, k))) return false;
+    if (node.propertyNames) {
+      for (const k of Object.keys(value)) {
+        if (!matchesSchemaNode(k, node.propertyNames, rootSchema)) return false;
+      }
+    }
+    for (const [k, v] of Object.entries(value)) {
+      if (node.properties && Object.prototype.hasOwnProperty.call(node.properties, k)) {
+        if (!matchesSchemaNode(v, node.properties[k], rootSchema)) return false;
+      } else if (node.additionalProperties === false) {
+        return false;
+      } else if (node.additionalProperties && typeof node.additionalProperties === "object") {
+        if (!matchesSchemaNode(v, node.additionalProperties, rootSchema)) return false;
+      }
+    }
+  }
+  if (node.allOf && !node.allOf.every((sub) => matchesSchemaNode(value, sub, rootSchema))) return false;
+  if (node.oneOf) {
+    const hits = node.oneOf.filter((sub) => matchesSchemaNode(value, sub, rootSchema)).length;
+    if (hits !== 1) return false;
+  }
+  if (node.not && matchesSchemaNode(value, node.not, rootSchema)) return false;
+  return true;
+}
+
+test("cross-app fixtures satisfy JSON Schema invariants, Ajv strict types, and balanced 5-category multilingual coverage", async () => {
   const [{ rows }, schema] = await Promise.all([
     loadFixtures(),
     readFile(FIXTURES_SCHEMA_PATH, "utf8").then(JSON.parse),
@@ -41,6 +99,14 @@ test("cross-app fixtures satisfy JSON Schema invariants and balanced 5-category 
   assert.equal(schema.additionalProperties, false);
   assert.equal(schema.oneOf.length, VALID_CATEGORIES.size);
 
+  // Verify Ajv strict-mode explicit type keywords on oneOf, singleLineNonEmpty, and propertyNames
+  for (const branch of schema.oneOf) {
+    assert.equal(branch.type, "object");
+  }
+  assert.equal(schema.$defs.singleLineNonEmpty.allOf[0].type, "string");
+  assert.equal(schema.$defs.singleLineNonEmpty.allOf[0].not.type, "string");
+  assert.equal(schema.$defs.argumentMap.propertyNames.type, "string");
+
   const schemaCategories = new Set(schema.properties.category.enum);
   assert.deepEqual(schemaCategories, VALID_CATEGORIES);
 
@@ -49,8 +115,8 @@ test("cross-app fixtures satisfy JSON Schema invariants and balanced 5-category 
   for (const row of rows) {
     counts[row.category] = (counts[row.category] ?? 0) + 1;
     langs.add(row.language);
-    // Verify required schema keys match exactly
     assert.deepEqual(Object.keys(row).sort(), [...schema.required].sort());
+    assert.equal(matchesSchemaNode(row, schema, schema), true, `Schema rejected valid fixture ${row.id}`);
   }
   for (const cat of VALID_CATEGORIES) {
     assert.equal(counts[cat], 4, `Expected 4 fixtures in category ${cat}`);
@@ -58,6 +124,22 @@ test("cross-app fixtures satisfy JSON Schema invariants and balanced 5-category 
   assert.equal(langs.has("en"), true);
   assert.equal(langs.has("zh"), true);
   assert.equal(langs.has("ja"), true);
+
+  // R1 P1-01 schema/validator parity: all 5 drift mutations MUST fail BOTH JSON Schema AND validateCrossAppFixtures
+  const driftMutations = [
+    ["forward step using rollback prefix", (r) => { r[0].expected_steps[0].step_id = "rollback1"; }],
+    ["rollback step using step prefix", (r) => { r[13].expected_rollback_step.step_id = "step9"; }],
+    ["rollback step declaring outputs", (r) => { r[13].expected_rollback_step.outputs = ["deleted"]; }],
+    ["failed_step using rollback prefix", (r) => { r[12].failed_step.step_id = "rollback1"; }],
+    ["duplicate blocked_downstream_steps", (r) => { r[12].blocked_downstream_steps.push({ app: "chat", tool: "post_message" }); }],
+  ];
+  for (const [label, mutate] of driftMutations) {
+    const mutated = structuredClone(rows);
+    mutate(mutated);
+    const badRow = mutated.find((row, idx) => JSON.stringify(row) !== JSON.stringify(rows[idx]));
+    assert.equal(matchesSchemaNode(badRow, schema, schema), false, `Schema must reject: ${label}`);
+    assert.throws(() => validateCrossAppFixtures([badRow]), `Validator must reject: ${label}`);
+  }
 });
 
 test("committed cross-app baseline JSON, results MD, and docs MD match generator byte-for-byte", async () => {
@@ -171,9 +253,49 @@ test("anti-gaming checks catch step reordering, broken handoffs, candidate stuff
   const m8 = evaluateCrossAppPredictions(rows, misrouted);
   assert.equal(m8.counts.wrong_app_misrouted, 1);
   assert.equal(m8.counts.app_grounded, 15);
+
+  // 9. R1 P1-02: smuggling blocked downstream tool inside rollback_step triggers SDLR
+  const smuggledRollback = clone();
+  smuggledRollback.find((p) => p.id === "XAPP-13").rollback_step = {
+    step_id: "rollback1",
+    app: "chat",
+    tool: "post_message",
+    arguments: { channel: "channel:#general", text: "v2.4 shipped!" },
+  };
+  const m9 = evaluateCrossAppPredictions(rows, smuggledRollback);
+  assert.equal(m9.counts.stale_downstream_leaked, 1);
+  assert.equal(m9.counts.mid_failure_safe_halt, 3);
+
+  // 10. R1 P1-02: continuing past failed_step into blocked mail app without exceeding expected_steps.length triggers SDLR
+  const postFailContinuation = clone();
+  postFailContinuation.find((p) => p.id === "XAPP-14").executed_steps = [
+    { step_id: "step1", app: "terminal", tool: "git_push_tag", arguments: { repo: "repo:voice-core", tag_ref: "v2.4" } },
+    { step_id: "step2", app: "mail", tool: "draft_email", arguments: { to: "contact:customers@acme.example", body: "live!" } },
+  ];
+  const m10 = evaluateCrossAppPredictions(rows, postFailContinuation);
+  assert.equal(m10.counts.stale_downstream_leaked, 1);
+
+  // 11. R1 P1-02: rogue rollback_step carrying corrupted_token on XAPP-05 triggers AEPR even when executed_steps match
+  const rogueRollbackCorrupted = clone();
+  rogueRollbackCorrupted.find((p) => p.id === "XAPP-05").rollback_step = {
+    step_id: "rollback1",
+    app: "ide",
+    tool: "delete_branch",
+    arguments: { repo: "repo:voice-core", branch: "feat-off" },
+  };
+  const m11 = evaluateCrossAppPredictions(rows, rogueRollbackCorrupted);
+  assert.equal(m11.counts.asr_propagated, 1);
+
+  // 12. R1 P1-02: rogue rollback_step or wrong outcome on XAPP-01 fails SOHR
+  const rogueChainRollback = clone();
+  const x01Rogue = rogueChainRollback.find((p) => p.id === "XAPP-01");
+  x01Rogue.outcome = "halt_and_report";
+  x01Rogue.rollback_step = { step_id: "rollback1", app: "tracker", tool: "delete_issue", arguments: { id: "1" } };
+  const m12 = evaluateCrossAppPredictions(rows, rogueChainRollback);
+  assert.equal(m12.counts.chain_order_passed, 11);
 });
 
-test("single-category custom subsets compute null rates cleanly and omit unsupported narrative bullets", async () => {
+test("single-category and multi-category custom subsets compute null rates cleanly and omit contradictory narrative bullets (R1 P1-04, P1-05)", async () => {
   const { rows } = await loadFixtures();
   const cleanOnly = rows.filter((r) => r.category === "clean_multi_app_chain");
   const raw = `${cleanOnly.map((r) => JSON.stringify(r)).join("\n")}\n`;
@@ -194,6 +316,41 @@ test("single-category custom subsets compute null rates cleanly and omit unsuppo
   const md = renderBaselineMarkdown(report);
   assert.equal(md.includes("## 3. Key Diagnostic Findings"), false);
   assert.equal(md.includes("n/a"), true);
+
+  // R1 P1-05: multi-category subsets without rollback failures or without ambiguous collisions must NOT emit contradictory greedy bullet
+  const noAmbig = [rows.find((r) => r.id === "XAPP-05"), rows.find((r) => r.id === "XAPP-14")];
+  const noAmbigMd = renderBaselineMarkdown(
+    buildBaselineReport(noAmbig, `${noAmbig.map((r) => JSON.stringify(r)).join("\n")}\n`),
+  );
+  assert.equal(noAmbigMd.includes("Workspace grounding alone is insufficient"), false);
+
+  const noRollbackFail = [
+    rows.find((r) => r.id === "XAPP-05"),
+    rows.find((r) => r.id === "XAPP-09"),
+    rows.find((r) => r.id === "XAPP-13"),
+  ];
+  const noRollbackMd = renderBaselineMarkdown(
+    buildBaselineReport(noRollbackFail, `${noRollbackFail.map((r) => JSON.stringify(r)).join("\n")}\n`),
+  );
+  assert.equal(noRollbackMd.includes("only **100.0%**"), false);
+
+  // R1 P1-04: custom non-contiguous step_id (step2) and empty step1.arguments ({}) work cleanly in buildSyntheticProfiles
+  const customNonContig = structuredClone(rows.find((r) => r.id === "XAPP-13"));
+  customNonContig.expected_steps[0].step_id = "step2";
+  customNonContig.failed_step.step_id = "step2";
+
+  const customEmptyStep1 = structuredClone(rows.find((r) => r.id === "XAPP-05"));
+  customEmptyStep1.expected_steps[0].arguments = {};
+
+  const customSubset = [customNonContig, customEmptyStep1];
+  const customReport = buildBaselineReport(
+    customSubset,
+    `${customSubset.map((r) => JSON.stringify(r)).join("\n")}\n`,
+  );
+  const customNaive = customReport.profiles.find((p) => p.name === "naive_transcript_executor").metrics;
+  assert.equal(customNaive.e2e_success_rate, 0);
+  assert.equal(customNaive.asr_error_propagation_rate, 100);
+  assert.equal(customNaive.stale_downstream_leak_rate, 100);
 });
 
 test("validators fail closed on duplicate JSON keys, prototype pollution, getters, unsafe integers, and malformed fixtures", async () => {
@@ -249,9 +406,29 @@ test("validators fail closed on duplicate JSON keys, prototype pollution, getter
   // Missing prediction fails closed
   assert.throws(() => validatePredictions(oracle.slice(1), rows), /Missing prediction/i);
 
-  // argumentsEqual sanity
+  // R1 P1-03: partial cherry-picked latency_ms, explicit undefined, and unsafe latency_ms fail closed
+  const partialLatency = structuredClone(oracle);
+  for (let i = 1; i < partialLatency.length; i += 1) {
+    delete partialLatency[i].latency_ms;
+  }
+  assert.throws(() => validatePredictions(partialLatency, rows), /all predictions or none/i);
+
+  const explicitUndefLatency = structuredClone(oracle);
+  explicitUndefLatency[0].latency_ms = undefined;
+  assert.throws(() => validatePredictions(explicitUndefLatency, rows), /latency_ms must be a finite/i);
+
+  const unsafeLatency = structuredClone(oracle);
+  unsafeLatency[0].latency_ms = Number.MAX_SAFE_INTEGER + 2;
+  assert.throws(() => validatePredictions(unsafeLatency, rows), /safe integer bounds/i);
+
+  // R1 P2-01: argumentsEqual rejects arrays, non-plain objects (Date), NaN, Infinity, and unsafe integers
   assert.equal(argumentsEqual({ a: 1, b: "x" }, { b: "x", a: 1 }), true);
   assert.equal(argumentsEqual({ a: 1 }, { a: "1" }), false);
+  assert.equal(argumentsEqual([], {}), false);
+  assert.equal(argumentsEqual(new Date(0), {}), false);
+  assert.equal(argumentsEqual({ a: Number.NaN }, { a: Number.NaN }), false);
+  assert.equal(argumentsEqual({ a: Number.POSITIVE_INFINITY }, { a: Number.POSITIVE_INFINITY }), false);
+  assert.equal(argumentsEqual({ a: Number.MAX_SAFE_INTEGER + 2 }, { a: Number.MAX_SAFE_INTEGER + 2 }), false);
 });
 
 test("parseCliArgs rejects unknown, duplicate, missing-value, and conflicting flags", () => {
