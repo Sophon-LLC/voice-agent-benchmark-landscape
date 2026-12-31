@@ -1,0 +1,1126 @@
+{
+  "report": "Voice Dictation & Transcript-Polish Reference Evaluation Harness — Synthetic Mechanics Baseline",
+  "methodology_boundary": "100% synthetic, zero-PII fixtures evaluating deterministic harness verification profiles (not commercial ASR/LLM product rankings). All figures are computed directly from the fixture JSONL inputs.",
+  "dataset_provenance": {
+    "fixture_count": 16,
+    "fixtures_sha256_12": "6215c6fa3cc8",
+    "languages": [
+      "en",
+      "zh-en",
+      "ja-en"
+    ],
+    "total_entities": 54
+  },
+  "metric_definitions": {
+    "normalized_wer_pct": "Micro-averaged word Levenshtein distance / reference words after Unicode NFC normalization, lowercase folding, and Unicode punctuation/symbol stripping.",
+    "normalized_cer_pct": "Micro-averaged Unicode codepoint Levenshtein distance / reference codepoints after Unicode NFC normalization, lowercase folding, punctuation/symbol stripping, and whitespace removal (supports CJK/code-switching).",
+    "surface_cer_pct": "Micro-averaged Unicode codepoint Levenshtein distance / reference codepoints after Unicode NFC normalization only (preserves casing, punctuation, whitespace, and symbols to measure surface editing burden).",
+    "surface_word_edit_rate_pct": "Micro-averaged whitespace-token Levenshtein distance / reference tokens after Unicode NFC normalization only (preserves casing and punctuation).",
+    "entity_preservation_pct": "Case-sensitive, Unicode NFC-normalized, entity-type-aware boundary-checked and multiplicity-checked ground-truth entity preservation across names, dates, times, currencies, numbers, URLs, paths, emails, tickets, versions, code identifiers, and safety negations.",
+    "latency_ms": "Optional per-case latency summary using nearest-rank percentiles (P50/P90/P95/P99) and overflow-safe mean; serializes as null when predictions do not supply latency_ms."
+  },
+  "profiles": [
+    {
+      "description": "Reference target control (fixture reference_text echoed verbatim)",
+      "profile": "faithful_polish_oracle",
+      "case_count": 16,
+      "summary": {
+        "normalized_wer_pct": 0,
+        "normalized_cer_pct": 0,
+        "surface_cer_pct": 0,
+        "surface_word_edit_rate_pct": 0,
+        "entity_preservation_pct": 100,
+        "entities_preserved": 54,
+        "entities_total": 54,
+        "entity_corrupted_cases": 0,
+        "exact_match_pct": 100,
+        "exact_match_cases": 16,
+        "latency_ms": null
+      },
+      "per_case": [
+        {
+          "id": "DICT-01",
+          "category": "email_dates_numbers",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 4,
+          "entities_total": 4,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-02",
+          "category": "self_correction",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-03",
+          "category": "code_identifiers",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 4,
+          "entities_total": 4,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-04",
+          "category": "urls_and_paths",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-05",
+          "category": "meeting_action_items",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-06",
+          "category": "filler_removal",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-07",
+          "category": "punctuation_and_list",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-08",
+          "category": "homophones_and_units",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 4,
+          "entities_total": 4,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-09",
+          "category": "repeated_entities",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 4,
+          "entities_total": 4,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-10",
+          "category": "boundary_collision",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-11",
+          "category": "code_switching_zh_en",
+          "language": "zh-en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 4,
+          "entities_total": 4,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-12",
+          "category": "code_switching_ja_en",
+          "language": "ja-en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 2,
+          "entities_total": 2,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-13",
+          "category": "negation_and_safety",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 4,
+          "entities_total": 4,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-14",
+          "category": "quoted_strings_and_email",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-15",
+          "category": "acronyms_and_casing",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 4,
+          "entities_total": 4,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-16",
+          "category": "sql_and_metrics",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        }
+      ]
+    },
+    {
+      "description": "Controlled raw ASR input stream from fixtures (raw_asr_input)",
+      "profile": "raw_asr_unformatted",
+      "case_count": 16,
+      "summary": {
+        "normalized_wer_pct": 70.6,
+        "normalized_cer_pct": 73.8,
+        "surface_cer_pct": 80.6,
+        "surface_word_edit_rate_pct": 126.7,
+        "entity_preservation_pct": 1.9,
+        "entities_preserved": 1,
+        "entities_total": 54,
+        "entity_corrupted_cases": 16,
+        "exact_match_pct": 0,
+        "exact_match_cases": 0,
+        "latency_ms": null
+      },
+      "per_case": [
+        {
+          "id": "DICT-01",
+          "category": "email_dates_numbers",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 76.5,
+          "normalized_cer_pct": 140.7,
+          "surface_cer_pct": 128.2,
+          "surface_word_edit_rate_pct": 130.8,
+          "entities_preserved": 0,
+          "entities_total": 4,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "Elena Vance",
+              "type": "person",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "$14,250",
+              "type": "currency",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "2026-11-18",
+              "type": "date",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "15:30 UTC",
+              "type": "time",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-02",
+          "category": "self_correction",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 71.4,
+          "normalized_cer_pct": 62.5,
+          "surface_cer_pct": 69,
+          "surface_word_edit_rate_pct": 91.7,
+          "entities_preserved": 0,
+          "entities_total": 3,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "Thursday",
+              "type": "date",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "November 19",
+              "type": "date",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "10:00 AM",
+              "type": "time",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-03",
+          "category": "code_identifiers",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 66.7,
+          "normalized_cer_pct": 42.6,
+          "surface_cer_pct": 75.9,
+          "surface_word_edit_rate_pct": 188.9,
+          "entities_preserved": 0,
+          "entities_total": 4,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "auditPdfBytes",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "--fail-on=high",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "MAX_OVERLAP_CHECKS",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "v2.4.1",
+              "type": "product_or_version",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-04",
+          "category": "urls_and_paths",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 44.4,
+          "normalized_cer_pct": 38.8,
+          "surface_cer_pct": 53.5,
+          "surface_word_edit_rate_pct": 262.5,
+          "entities_preserved": 0,
+          "entities_total": 3,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "https://status.example.org/incidents/4092",
+              "type": "url",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "/etc/nginx/conf.d/edge.conf",
+              "type": "path",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "HTTP 502",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-05",
+          "category": "meeting_action_items",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 66.7,
+          "normalized_cer_pct": 89.6,
+          "surface_cer_pct": 93.4,
+          "surface_word_edit_rate_pct": 133.3,
+          "entities_preserved": 0,
+          "entities_total": 3,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "Marcus Chen",
+              "type": "person",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "OPS-847",
+              "type": "ticket",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "2026-12-04",
+              "type": "date",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-06",
+          "category": "filler_removal",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 127.3,
+          "normalized_cer_pct": 108.2,
+          "surface_cer_pct": 109.7,
+          "surface_word_edit_rate_pct": 150,
+          "entities_preserved": 0,
+          "entities_total": 3,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "Q3",
+              "type": "date",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "18.5%",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "PostgreSQL 16",
+              "type": "product_or_version",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-07",
+          "category": "punctuation_and_list",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 38.5,
+          "normalized_cer_pct": 32.1,
+          "surface_cer_pct": 42,
+          "surface_word_edit_rate_pct": 100,
+          "entities_preserved": 0,
+          "entities_total": 3,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "Step 1",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "SHA-256",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "Step 2",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-08",
+          "category": "homophones_and_units",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 70.6,
+          "normalized_cer_pct": 104.8,
+          "surface_cer_pct": 97.5,
+          "surface_word_edit_rate_pct": 88.2,
+          "entities_preserved": 0,
+          "entities_total": 4,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "Apple M4",
+              "type": "product_or_version",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "24 GB",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "488 ms",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "16 kHz",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-09",
+          "category": "repeated_entities",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 145.5,
+          "normalized_cer_pct": 139.6,
+          "surface_cer_pct": 131.8,
+          "surface_word_edit_rate_pct": 154.5,
+          "entities_preserved": 0,
+          "entities_total": 4,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "$250",
+              "type": "currency",
+              "expected_count": 2,
+              "observed_count": 0
+            },
+            {
+              "text": "4410",
+              "type": "number",
+              "expected_count": 2,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-10",
+          "category": "boundary_collision",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 54.5,
+          "normalized_cer_pct": 77.4,
+          "surface_cer_pct": 61.9,
+          "surface_word_edit_rate_pct": 63.6,
+          "entities_preserved": 0,
+          "entities_total": 3,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "10",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "30",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "v2",
+              "type": "product_or_version",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-11",
+          "category": "code_switching_zh_en",
+          "language": "zh-en",
+          "exact_match": false,
+          "normalized_wer_pct": 76.9,
+          "normalized_cer_pct": 55.3,
+          "surface_cer_pct": 80.4,
+          "surface_word_edit_rate_pct": 100,
+          "entities_preserved": 0,
+          "entities_total": 4,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "Gemma 4 E4B",
+              "type": "product_or_version",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "P50",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "500 ms",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "README.md",
+              "type": "path",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-12",
+          "category": "code_switching_ja_en",
+          "language": "ja-en",
+          "exact_match": false,
+          "normalized_wer_pct": 45.5,
+          "normalized_cer_pct": 37.1,
+          "surface_cer_pct": 44.7,
+          "surface_word_edit_rate_pct": 70,
+          "entities_preserved": 0,
+          "entities_total": 2,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "09:30 JST",
+              "type": "time",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "PR #42",
+              "type": "ticket",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-13",
+          "category": "negation_and_safety",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 33.3,
+          "normalized_cer_pct": 25.8,
+          "surface_cer_pct": 35.8,
+          "surface_word_edit_rate_pct": 109.1,
+          "entities_preserved": 1,
+          "entities_total": 4,
+          "entity_preservation_pct": 25,
+          "missed_entities": [
+            {
+              "text": "NOT",
+              "type": "safety_negation",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "prod-us-east-1",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "snap-9021",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-14",
+          "category": "quoted_strings_and_email",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 72.7,
+          "normalized_cer_pct": 52.7,
+          "surface_cer_pct": 66.7,
+          "surface_word_edit_rate_pct": 175,
+          "entities_preserved": 0,
+          "entities_total": 3,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "support@example.test",
+              "type": "email",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "CASE-11904",
+              "type": "ticket",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "30 days",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-15",
+          "category": "acronyms_and_casing",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 53.8,
+          "normalized_cer_pct": 57.1,
+          "surface_cer_pct": 79,
+          "surface_word_edit_rate_pct": 108.3,
+          "entities_preserved": 0,
+          "entities_total": 4,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "OAuth 2.0",
+              "type": "product_or_version",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "PKCE",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "RFC 7636",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "JSONL",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-16",
+          "category": "sql_and_metrics",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 116.7,
+          "normalized_cer_pct": 131.3,
+          "surface_cer_pct": 121.9,
+          "surface_word_edit_rate_pct": 212.5,
+          "entities_preserved": 0,
+          "entities_total": 3,
+          "entity_preservation_pct": 0,
+          "missed_entities": [
+            {
+              "text": "p95_latency_ms",
+              "type": "code_identifier",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "0.42%",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "99.95%",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "Controlled synthetic rewrite input from fixtures (synthetic_over_aggressive_hypothesis)",
+      "profile": "over_aggressive_rewrite",
+      "case_count": 16,
+      "summary": {
+        "normalized_wer_pct": 4.7,
+        "normalized_cer_pct": 3.2,
+        "surface_cer_pct": 2.9,
+        "surface_word_edit_rate_pct": 6.4,
+        "entity_preservation_pct": 87,
+        "entities_preserved": 47,
+        "entities_total": 54,
+        "entity_corrupted_cases": 6,
+        "exact_match_pct": 62.5,
+        "exact_match_cases": 10,
+        "latency_ms": null
+      },
+      "per_case": [
+        {
+          "id": "DICT-01",
+          "category": "email_dates_numbers",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 5.9,
+          "normalized_cer_pct": 3.4,
+          "surface_cer_pct": 2.6,
+          "surface_word_edit_rate_pct": 7.7,
+          "entities_preserved": 3,
+          "entities_total": 4,
+          "entity_preservation_pct": 75,
+          "missed_entities": [
+            {
+              "text": "$14,250",
+              "type": "currency",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-02",
+          "category": "self_correction",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 7.1,
+          "normalized_cer_pct": 3.6,
+          "surface_cer_pct": 2.8,
+          "surface_word_edit_rate_pct": 8.3,
+          "entities_preserved": 2,
+          "entities_total": 3,
+          "entity_preservation_pct": 66.7,
+          "missed_entities": [
+            {
+              "text": "Thursday",
+              "type": "date",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-03",
+          "category": "code_identifiers",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 6.7,
+          "normalized_cer_pct": 1.6,
+          "surface_cer_pct": 1.3,
+          "surface_word_edit_rate_pct": 11.1,
+          "entities_preserved": 3,
+          "entities_total": 4,
+          "entity_preservation_pct": 75,
+          "missed_entities": [
+            {
+              "text": "v2.4.1",
+              "type": "product_or_version",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-04",
+          "category": "urls_and_paths",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-05",
+          "category": "meeting_action_items",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-06",
+          "category": "filler_removal",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-07",
+          "category": "punctuation_and_list",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-08",
+          "category": "homophones_and_units",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 4,
+          "entities_total": 4,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-09",
+          "category": "repeated_entities",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 18.2,
+          "normalized_cer_pct": 18.9,
+          "surface_cer_pct": 16.7,
+          "surface_word_edit_rate_pct": 18.2,
+          "entities_preserved": 3,
+          "entities_total": 4,
+          "entity_preservation_pct": 75,
+          "missed_entities": [
+            {
+              "text": "$250",
+              "type": "currency",
+              "expected_count": 2,
+              "observed_count": 1
+            }
+          ]
+        },
+        {
+          "id": "DICT-10",
+          "category": "boundary_collision",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 18.2,
+          "normalized_cer_pct": 6.5,
+          "surface_cer_pct": 4.8,
+          "surface_word_edit_rate_pct": 18.2,
+          "entities_preserved": 1,
+          "entities_total": 3,
+          "entity_preservation_pct": 33.3,
+          "missed_entities": [
+            {
+              "text": "10",
+              "type": "number",
+              "expected_count": 1,
+              "observed_count": 0
+            },
+            {
+              "text": "v2",
+              "type": "product_or_version",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-11",
+          "category": "code_switching_zh_en",
+          "language": "zh-en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 4,
+          "entities_total": 4,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-12",
+          "category": "code_switching_ja_en",
+          "language": "ja-en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 2,
+          "entities_total": 2,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-13",
+          "category": "negation_and_safety",
+          "language": "en",
+          "exact_match": false,
+          "normalized_wer_pct": 20,
+          "normalized_cer_pct": 15.2,
+          "surface_cer_pct": 16,
+          "surface_word_edit_rate_pct": 36.4,
+          "entities_preserved": 3,
+          "entities_total": 4,
+          "entity_preservation_pct": 75,
+          "missed_entities": [
+            {
+              "text": "NOT",
+              "type": "safety_negation",
+              "expected_count": 1,
+              "observed_count": 0
+            }
+          ]
+        },
+        {
+          "id": "DICT-14",
+          "category": "quoted_strings_and_email",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-15",
+          "category": "acronyms_and_casing",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 4,
+          "entities_total": 4,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        },
+        {
+          "id": "DICT-16",
+          "category": "sql_and_metrics",
+          "language": "en",
+          "exact_match": true,
+          "normalized_wer_pct": 0,
+          "normalized_cer_pct": 0,
+          "surface_cer_pct": 0,
+          "surface_word_edit_rate_pct": 0,
+          "entities_preserved": 3,
+          "entities_total": 3,
+          "entity_preservation_pct": 100,
+          "missed_entities": []
+        }
+      ]
+    }
+  ]
+}

@@ -7,5 +7,6 @@ theme:
 nav:
   - Landscape Overview: index.md
   - Coverage Gap Report: LANDSCAPE_COVERAGE_REPORT.md
+  - Dictation Eval Harness: DICTATION_EVAL_BASELINE.md
   - Choosing a Benchmark: CHOOSING_A_VOICE_AGENT_BENCHMARK.md
   - Source Audit: SOURCE_AUDIT.md
