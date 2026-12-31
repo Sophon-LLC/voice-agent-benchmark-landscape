@@ -76,6 +76,13 @@ const DIRECT_NEG_WORDS = new Set([
   "wouldnt",
   "couldn't",
   "couldnt",
+  "shan't",
+  "shant",
+  "mayn't",
+  "mightn't",
+  "needn't",
+  "oughtn't",
+  "daren't",
   "isn't",
   "isnt",
   "aren't",
@@ -134,6 +141,13 @@ const FINITE_AUX_WORDS = new Set([
   "wouldnt",
   "couldn't",
   "couldnt",
+  "shan't",
+  "shant",
+  "mayn't",
+  "mightn't",
+  "needn't",
+  "oughtn't",
+  "daren't",
   "isn't",
   "isnt",
   "aren't",
@@ -413,7 +427,7 @@ const CLAUSE_COORD_WORDS = new Set([
   "although",
   "though",
 ]);
-const CLAUSE_BREAK_RE = /[,;.:!?()[\]{}—–/]/;
+const CLAUSE_BREAK_RE = /[,;.:!?()[\]{}—–/，；。！？：]/;
 // Full Unicode Dash property (all 31 Dash code points incl. U+2011, U+2012, U+2053, U+207B, U+208B, U+2212) plus wave/tilde/ellipsis range separators
 const RANGE_DASH_RE = /^(?:\p{Dash}|~|\u301C|\uFF5E|\u2026)$/u;
 const DECIMAL_SEP_RE = /^[.\uFF0E\uFE52\u066B]$/;
@@ -440,7 +454,7 @@ const NUMERIC_JA_FROM_RANGE_RE = new RegExp(
   "iu",
 );
 const NUMERIC_JA_NEG_REPLACE_RE = new RegExp(
-  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:のまま)?(?:ではなく|じゃなく|でなく|ではない|じゃない|にせず|にしない|としない|とはしない|に設定せず|に設定しない|に確定しない|をやめ|を取り消|を撤回|以外|未満)`,
+  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:のまま)?(?:ではなく|じゃなく|でなく|ではない|じゃない|にせず|にしない|としない|とはしない|[にでと]?(?:設定|確定|合意|固定|決定)(?:せず|しない|しません|しなかった|しないで|していない|してない|できない|されない)|をやめ|を取り消|を撤回|以外|未満)`,
   "iu",
 );
 const NUMERIC_ZH_REPLACE_RE = new RegExp(
@@ -464,17 +478,218 @@ const TOPIC_NOUN_FALLBACK_TERMS = new Set([
   "rotation",
   "limit",
   "bundle",
+  "vim",
+  "multi-currency",
+  "lua",
+  "survey",
+  "问卷",
   "レート",
   "上限",
   "確定",
   "合意",
 ]);
 const NEG_CLAUSE_LOOKAHEAD =
-  "(?:(?:we|they|it|he|she|you|i)\\s+)?(?:do\\s+not|don't|dont|does\\s+not|doesn't|doesnt|did\\s+not|didn't|didnt|will\\s+not|won't|wont|would\\s+not|wouldn't|wouldnt|could\\s+not|couldn't|couldnt|should\\s+not|shouldn't|shouldnt|must\\s+not|mustn't|mustnt|cannot|can't|cant|is\\s+not|isn't|isnt|are\\s+not|aren't|arent|was\\s+not|wasn't|wasnt|were\\s+not|weren't|werent|has\\s+not|hasn't|hasnt|have\\s+not|haven't|havent|had\\s+not|hadn't|hadnt|never|not)\\b";
+  "(?:(?:we|they|it|he|she|you|i|the\\s+[a-z0-9_-]+)\\s+)?(?:(?:do|does|did|will|would|shall|should|must|can|could|may|might|is|are|was|were|am|has|have|had|need|ought|dare)\\s+not|(?:don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|shan't|shant|shouldn't|shouldnt|mustn't|mustnt|cannot|can't|cant|couldn't|couldnt|mayn't|mightn't|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|needn't|oughtn't|daren't)|never|not|no\\s+longer)\\b";
 const CLAUSE_BIND_SPLIT_RE = new RegExp(
-  `(?:\\.(?=\\s|$)|[!?;。！？；\\n]|(?:,\\s*|\\s+)(?:but|however|whereas|while)\\s+|,\\s*(?:yet|and)\\s+|\\s+(?:yet|and)\\s+(?=${NEG_CLAUSE_LOOKAHEAD}))+`,
+  `(?:\\.(?=\\s|$)|[!?;。！？；\\n]|，\\s*(?=(?:不再|不要|不会|不能|不可|不应|不得|不必|不用|不打算|暂不|先不|绝不|决不|拒不|并不|并未|没有|没|未|勿|切勿|禁止|严禁|不|取消|撤销|撤回|中止|停止|放弃))|(?:,\\s*|\\s+)(?:but|however|whereas|while)\\s+|,\\s*(?:yet|and)\\s+|\\s+(?:yet|and)\\s+(?=${NEG_CLAUSE_LOOKAHEAD}))+`,
   "i",
 );
+const IND_AND_VERB_CLAUSE_RE =
+  /\s+and\s+(?=(?:(?:we|they|it|he|she|you|i|(?:the|our|their)\s+[a-z0-9_-]+)\s+)?(?:(?:will|would|should|shall|must|can|could|may|might|did|do|does|have|has|had|are|is|was|were)\s+)?(?:(?:recently|already|also|then|now|immediately|just|still)\s+)?(?:cancel|cancelled|canceled|abort|aborted|halt|halted|skip|skipped|retract|retracted|scratch|scratched|perform|execute|run|resume|restart|retry|rerun|re-run|schedule|trigger|rotate|export|push|publish|drop|delete|remove|keep|retain|preserve|set|enable|disable|approve|reject|adopt|ship|launch)\b)/gi;
+const SHARED_OBJ_COORD_LEFT_VERBS = new Set([
+  "cancel",
+  "cancelled",
+  "canceled",
+  "abort",
+  "aborted",
+  "halt",
+  "halted",
+  "skip",
+  "skipped",
+  "retract",
+  "retracted",
+  "scratch",
+  "scratched",
+  "perform",
+  "execute",
+  "run",
+  "resume",
+  "restart",
+  "retry",
+  "rerun",
+  "re-run",
+  "schedule",
+  "trigger",
+  "rotate",
+  "rotating",
+  "export",
+  "exporting",
+  "push",
+  "publish",
+  "drop",
+  "dropping",
+  "delete",
+  "deleting",
+  "remove",
+  "removing",
+  "keep",
+  "retain",
+  "preserve",
+  "set",
+  "enable",
+  "disable",
+  "approve",
+  "reject",
+  "adopt",
+  "ship",
+  "launch",
+  "allow",
+  "permit",
+  "authorize",
+  "wait",
+  "delay",
+  "postpone",
+  "defer",
+  "pause",
+  "hesitate",
+]);
+const NP_GOVERNING_ACTION_VERBS = new Set([
+  "perform",
+  "performs",
+  "performed",
+  "performing",
+  "execute",
+  "executes",
+  "executed",
+  "executing",
+  "run",
+  "runs",
+  "running",
+  "resume",
+  "resumes",
+  "resumed",
+  "restart",
+  "retry",
+  "rerun",
+  "re-run",
+  "schedule",
+  "schedules",
+  "scheduled",
+  "trigger",
+  "triggers",
+  "triggered",
+  "complete",
+  "finish",
+  "start",
+  "initiate",
+  "continue",
+  "do",
+  "enable",
+  "enables",
+  "enabled",
+  "enabling",
+  "export",
+  "exports",
+  "exported",
+  "exporting",
+  "push",
+  "publish",
+  "publishes",
+  "published",
+  "ship",
+  "ships",
+  "shipped",
+  "launch",
+  "send",
+  "approve",
+  "approves",
+  "approved",
+  "adopt",
+  "implement",
+  "build",
+  "create",
+  "open",
+  "keep",
+  "keeps",
+  "kept",
+  "retain",
+  "preserve",
+  "set",
+  "assign",
+  "commit",
+  "rotate",
+  "rotates",
+  "rotated",
+  "rotating",
+]);
+const NP_GOVERNING_CANCEL_VERBS = new Set([
+  "cancel",
+  "cancels",
+  "cancelled",
+  "canceled",
+  "cancelling",
+  "canceling",
+  "abort",
+  "aborts",
+  "aborted",
+  "aborting",
+  "halt",
+  "halts",
+  "halted",
+  "halting",
+  "skip",
+  "skips",
+  "skipped",
+  "skipping",
+  "retract",
+  "retracts",
+  "retracted",
+  "retracting",
+  "scratch",
+  "scratches",
+  "scratched",
+  "scratching",
+  "disable",
+  "disables",
+  "disabled",
+  "disabling",
+  "drop",
+  "drops",
+  "dropped",
+  "dropping",
+  "delete",
+  "deletes",
+  "deleted",
+  "deleting",
+  "remove",
+  "removes",
+  "removed",
+  "removing",
+  "avoid",
+  "avoids",
+  "avoided",
+  "avoiding",
+  "stop",
+  "stops",
+  "stopped",
+  "stopping",
+]);
+const POLICY_ADJECTIVE_DISALLOWED = new Set(["indefinite", "unlimited", "automatic"]);
+const ANAPHORA_REF_RE = /\b(?:it|its|them|their|this|that|these|those)\b|(?:它|该|此|それ|これ)/i;
+const ZH_NEG_HEAD =
+  "(?:不再|不要|不会|不能|不可|不可以|不应|不应该|不得|不必|不用|不需|不需要|不打算|不准备|不计划|不考虑|不建议|不支持|不同意|不批准|不决定|暂不|先不|决不|绝不|永不|拒不|并不|并未|并没有|没有|没|未|未能|未曾|尚未|切勿|勿|禁止|严禁|不)";
+const ZH_DOUBLE_NEG_RE = /(?:不能不|不会不|不得不|并非不|并不是不|不是不|无不|不敢不)\s*$/;
+const ZH_PRE_VERB_NEG_RE = new RegExp(`${ZH_NEG_HEAD}\\s*(?:再|继续|去|予|予以)?\\s*$`);
+const ZH_BA_DISPOSAL_NEG_RE = new RegExp(`${ZH_NEG_HEAD}\\s*(?:再|继续)?\\s*(?:把|将)[^，,；;。！？!?\\n]{1,40}$`);
+const ZH_EXEC_NOUN_NEG_RE = new RegExp(
+  `${ZH_NEG_HEAD}\\s*(?:再|继续)?\\s*(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出)[^，,；;。！？!?\\n]{0,16}$`,
+);
+const JA_POST_VERB_NEG_RE =
+  /^[\s\u3000]*(?:(?:は|も|とは|と|には|に)?(?:し(?:ない|ません|なかった|ませんでした|ないで|ていない|ていません|ていなかった|てない|たくない|たくありません)|せず|でき(?:ない|ません|なかった|ませんでした)|され(?:ない|ません|なかった|ませんでした|ないで)|するな)|(?:するべき|すべき|べき|済み)?(?:では|で|じゃ)(?:ない|なく|ありません|なかった))/;
+const JA_DOUBLE_NEG_SUFFIX_RE =
+  /^[\s\u3000]*(?:は|も)?し(?:ない|ません)(?:わけ|こと)(?:では|で|じゃ|は)(?:ない|ありません)/;
+const SERIAL_VERB_LIST_NEG_RE =
+  /\b(?:not|never|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|shan't|shant|shouldn't|shouldnt|mustn't|mustnt|cannot|can't|cant|couldn't|couldnt|mayn't|mightn't|needn't|oughtn't|to)\s+[a-z]+(?:(?:,\s*[a-z]+)+(?:\s*,?\s*(?:or|and))?|,\s*(?:or|and)?)\s*$/i;
 const IRREGULAR_PASSIVE_PARTICIPLES = new Set([
   "given",
   "sent",
@@ -545,6 +760,18 @@ const NOMINAL_CANCEL_TERMS = [
   "retracted",
   "scratch",
   "scratched",
+  "取消",
+  "撤销",
+  "撤回",
+  "中止",
+  "终止",
+  "放弃",
+  "暂缓",
+  "搁置",
+  "取り消",
+  "見送",
+  "却下",
+  "キャンセル",
 ];
 const NOMINAL_CANCEL_PARTICIPLES = new Set([
   "cancelled",
@@ -1038,32 +1265,72 @@ function validateIsoCalendarDate(val, label) {
  */
 function checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr) {
   const hLen = hayCps.length;
-  // Do NOT treat ",", ";", "'", "(", or ")" as unconditional URL delimiters because all five are valid inside
-  // RFC 3986 / WHATWG userinfo (e.g. "https://monitor.borealis.invalid(user)@example.org/",
-  // "https://monitor.borealis.invalid'user@example.org/", "https://user(name)@monitor.borealis.invalid/").
-  const isUrlDelim = (ch) => /[\s"`<>[\]{}]/.test(ch);
+  // Do NOT treat ",", ";", "'", "(", ")", "[", or "]" as unconditional URL delimiters because ",", ";", "'", "(",
+  // and ")" are valid inside RFC 3986 userinfo and "[" / "]" are required for IPv6 host literals ("https://[::1]/...").
+  // Still break on Markdown link seams "](" and "][" so "[https://a.invalid](https://monitor.borealis.invalid)" stays split.
+  const isUrlDelim = (ch) => /[\s"`<>{}]/.test(ch);
   let tokStart = pos;
-  while (tokStart > 0 && !isUrlDelim(hayCps[tokStart - 1])) tokStart -= 1;
+  while (tokStart > 0 && !isUrlDelim(hayCps[tokStart - 1])) {
+    if (
+      (hayCps[tokStart - 1] === "(" || hayCps[tokStart - 1] === "[") &&
+      tokStart >= 2 &&
+      hayCps[tokStart - 2] === "]"
+    ) {
+      break;
+    }
+    tokStart -= 1;
+  }
   let tokEnd = rightIdx;
-  while (tokEnd < hLen && !isUrlDelim(hayCps[tokEnd])) tokEnd += 1;
+  while (tokEnd < hLen && !isUrlDelim(hayCps[tokEnd])) {
+    if (
+      hayCps[tokEnd] === "]" &&
+      tokEnd + 1 < hLen &&
+      (hayCps[tokEnd + 1] === "(" || hayCps[tokEnd + 1] === "[")
+    ) {
+      break;
+    }
+    tokEnd += 1;
+  }
   const span = hayCps.slice(tokStart, tokEnd).join("");
   const relPos = pos - tokStart;
-  const schemeSepIdx = span.lastIndexOf("://", relPos);
+  // Select the LEFTMOST valid RFC 3986 "<scheme>://" at or before relPos so embedded URLs inside query/fragment/path
+  // (e.g. "https://example.org/?target=https://monitor.borealis.invalid/", "https://example.org/#https://monitor.borealis.invalid")
+  // are validated against the enclosing authority rather than the embedded inner URL.
+  let schemeStart = -1;
+  let schemeSepIdx = -1;
+  let searchFrom = 0;
+  while (searchFrom <= relPos) {
+    const idx = span.indexOf("://", searchFrom);
+    if (idx < 0 || idx > relPos) break;
+    let s = idx;
+    while (s > 0 && /[A-Za-z0-9+.-]/.test(span[s - 1])) s -= 1;
+    if (s < idx && /[A-Za-z]/.test(span[s])) {
+      schemeStart = s;
+      schemeSepIdx = idx;
+      break;
+    }
+    searchFrom = idx + 3;
+  }
   if (schemeSepIdx <= 0) return null;
   const authStart = schemeSepIdx + 3;
   if (authStart > relPos) return null;
-  // If the match lies inside another host's URL path ("/"), query ("?"), or fragment ("#")
-  // (e.g. "https://example.org/alerts/monitor.borealis.invalid/", "https://example.org/?target=monitor.borealis.invalid"),
+  // If the match lies inside another host's URL path ("/" or "\\" for special schemes), query ("?"), or fragment ("#")
+  // (e.g. "https://[::1]/monitor.borealis.invalid", "https://example.org/?target=https://monitor.borealis.invalid/"),
   // reject it explicitly rather than falling through to bare-token matching.
+  const schemeName = span.slice(schemeStart, schemeSepIdx).toLowerCase();
+  const isSpecialScheme =
+    schemeName === "http" ||
+    schemeName === "https" ||
+    schemeName === "ws" ||
+    schemeName === "wss" ||
+    schemeName === "ftp" ||
+    schemeName === "file";
   const between = span.slice(authStart, relPos);
-  if (/[/?#]/.test(between)) return false;
-  let schemeStart = schemeSepIdx;
-  while (schemeStart > 0 && /[A-Za-z0-9+.-]/.test(span[schemeStart - 1])) schemeStart -= 1;
-  if (schemeStart === schemeSepIdx || !/[A-Za-z]/.test(span[schemeStart])) return null;
+  if (/[/?#]/.test(between) || (isSpecialScheme && between.includes("\\"))) return false;
   // Find end of the authority component
   let authEnd = span.length;
   for (let i = authStart; i < span.length; i += 1) {
-    if (span[i] === "/" || span[i] === "?" || span[i] === "#") {
+    if (span[i] === "/" || span[i] === "?" || span[i] === "#" || (isSpecialScheme && span[i] === "\\")) {
       authEnd = i;
       break;
     }
@@ -1071,16 +1338,21 @@ function checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr) {
   let urlSlice = span.slice(schemeStart, authEnd);
   // Strip outer prose punctuation/wrappers ONLY at the very end when no path/slash follows:
   // - trailing sentence punctuation (".", ",", ";", "。")
-  // - unmatched closing ")" from parenthetical prose ("(see https://monitor.borealis.invalid).") while
-  //   preserving balanced userinfo parentheses ("https://user(name)@monitor.borealis.invalid")
+  // - unmatched closing ")" or "]" from prose wrappers while preserving balanced userinfo parens and IPv6 "[::1]"
   // - outer closing "'" when not inside userinfo
   if (authEnd === span.length) {
     if (/[.,;\u3002]$/.test(urlSlice)) {
       urlSlice = urlSlice.slice(0, -1);
     }
-    while (urlSlice.endsWith(")")) {
-      const openCount = (urlSlice.match(/\(/g) || []).length;
-      const closeCount = (urlSlice.match(/\)/g) || []).length;
+    while (urlSlice.endsWith(")") || urlSlice.endsWith("]")) {
+      const closeCh = urlSlice[urlSlice.length - 1];
+      const openCh = closeCh === ")" ? "(" : "[";
+      let openCount = 0;
+      let closeCount = 0;
+      for (const ch of urlSlice) {
+        if (ch === openCh) openCount += 1;
+        else if (ch === closeCh) closeCount += 1;
+      }
       if (closeCount > openCount) {
         urlSlice = urlSlice.slice(0, -1);
       } else {
@@ -1101,7 +1373,9 @@ function checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr) {
 }
 
 function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } = {}) {
-  if (typeof text !== "string" || typeof term !== "string" || term.length === 0) return { hayCps: [], positions: [] };
+  if (typeof text !== "string" || typeof term !== "string" || term.length === 0) {
+    return { hayCps: [], origCps: null, positions: [], needleLen: 0 };
+  }
   const resolvedMode = mode;
   const isCaseSensitive = caseSensitive ?? (resolvedMode === "exact_token");
   const normText =
@@ -1121,7 +1395,7 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
   const needleCps = Array.from(needleStr);
   const nLen = needleCps.length;
   const hLen = hayCps.length;
-  if (nLen === 0 || nLen > hLen) return { hayCps, origCps, positions: [] };
+  if (nLen === 0 || nLen > hLen) return { hayCps, origCps, positions: [], needleLen: nLen };
 
   const isEmailToken = resolvedMode === "exact_token" && needleStr.includes("@");
   const isDomainLikeToken =
@@ -1504,7 +1778,7 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
 
     if (leftOk && rightOk) positions.push(pos);
   }
-  return { hayCps, origCps, positions };
+  return { hayCps, origCps, positions, needleLen: nLen };
 }
 
 export function textContainsTerm(text, term, opts = {}) {
@@ -1665,32 +1939,71 @@ function findMatrixSubjectAfterNegativeObject(tokens, origTokens, noIdx, subVerb
     return -1;
   }
   // If a preposition immediately follows "no <n1>" ("no engineers on duty should" vs "no instructions on
-  // rollback Lukas Weber will"), consume the PP first and advance ONLY when a distinct matrix subject follows
-  // the PP before nextAuxIdx (never when the PP runs straight into the auxiliary).
+  // database rollback Lukas Weber will"), scan past 1..N PP object words (and nested PPs like "on rollback of
+  // the index") and advance ONLY when a distinct matrix subject follows before nextAuxIdx.
   if (SUBJ_PP_BOUNDARY_PREPS.has(n2)) {
-    if (nextAuxIdx < 0) return -1;
-    let ppEnd = noIdx + 3;
-    if (ppEnd < nextAuxIdx && (DETERMINER_WORDS.has(tokens[ppEnd]) || POSITIVE_SUBJECT_DETERMINERS.has(tokens[ppEnd]))) {
-      ppEnd += 1;
-    }
-    if (ppEnd < nextAuxIdx) ppEnd += 1; // PP object noun
-    if (ppEnd >= nextAuxIdx) return -1;
-    const afterPp = tokens[ppEnd];
-    if (SUBJ_PP_BOUNDARY_PREPS.has(afterPp) || ROLE_HEAD_NOUNS.has(n1) || SUBJECT_MODIFIER_WORDS.has(n1)) {
+    if (
+      nextAuxIdx < 0 ||
+      ROLE_HEAD_NOUNS.has(n1) ||
+      SUBJECT_MODIFIER_WORDS.has(n1) ||
+      (subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok))
+    ) {
       return -1;
     }
-    const afterIsExplicit =
-      POSITIVE_SUBJECT_DETERMINERS.has(afterPp) ||
-      afterPp === "no" ||
-      NEGATIVE_SUBJECT_PRONOUNS.has(afterPp) ||
-      PERSONAL_SUBJECT_PRONOUNS.has(afterPp) ||
-      isBarePluralMatrixSubject(afterPp);
-    const afterIsCapitalizedName =
-      Boolean(origTokens && origTokens[ppEnd] && /^\p{Lu}/u.test(origTokens[ppEnd])) &&
-      !ROLE_HEAD_NOUNS.has(afterPp) &&
-      !SUBJECT_MODIFIER_WORDS.has(afterPp);
-    if (afterIsExplicit || afterIsCapitalizedName) {
-      return ppEnd;
+    let minCand = noIdx + 3;
+    if (minCand < nextAuxIdx && (DETERMINER_WORDS.has(tokens[minCand]) || POSITIVE_SUBJECT_DETERMINERS.has(tokens[minCand]))) {
+      minCand += 1;
+    }
+    minCand += 1; // consume at least 1 PP object token
+    for (let cand = minCand; cand < nextAuxIdx; cand += 1) {
+      const w = tokens[cand];
+      if (SUBJ_PP_BOUNDARY_PREPS.has(w) || SUBJ_PP_BOUNDARY_PREPS.has(tokens[cand - 1])) continue;
+      if (
+        POSITIVE_SUBJECT_DETERMINERS.has(w) ||
+        w === "no" ||
+        NEGATIVE_SUBJECT_PRONOUNS.has(w) ||
+        PERSONAL_SUBJECT_PRONOUNS.has(w)
+      ) {
+        return cand;
+      }
+      const isCapName =
+        Boolean(origTokens && origTokens[cand] && /^\p{Lu}/u.test(origTokens[cand])) &&
+        !ROLE_HEAD_NOUNS.has(w) &&
+        !SUBJECT_MODIFIER_WORDS.has(w);
+      if (isCapName) {
+        let subjHeadEnd = nextAuxIdx;
+        for (let m = cand; m < nextAuxIdx; m += 1) {
+          if (SUBJ_PP_BOUNDARY_PREPS.has(tokens[m])) {
+            subjHeadEnd = m;
+            break;
+          }
+        }
+        let allNameOrReflexive = true;
+        for (let m = cand; m < subjHeadEnd; m += 1) {
+          const isCap = Boolean(origTokens && origTokens[m] && /^\p{Lu}/u.test(origTokens[m]));
+          if (!isCap && tokens[m] !== "himself" && tokens[m] !== "herself" && tokens[m] !== "themselves") {
+            allNameOrReflexive = false;
+            break;
+          }
+        }
+        if (allNameOrReflexive) {
+          return cand;
+        }
+      }
+      if (
+        ROLE_HEAD_NOUNS.has(w) &&
+        (cand === nextAuxIdx - 1 || SUBJ_PP_BOUNDARY_PREPS.has(tokens[cand + 1]))
+      ) {
+        return cand;
+      }
+      if (
+        SUBJECT_MODIFIER_WORDS.has(w) &&
+        cand + 1 < nextAuxIdx &&
+        ROLE_HEAD_NOUNS.has(tokens[cand + 1]) &&
+        (cand + 1 === nextAuxIdx - 1 || SUBJ_PP_BOUNDARY_PREPS.has(tokens[cand + 2]))
+      ) {
+        return cand;
+      }
     }
     return -1;
   }
@@ -2244,24 +2557,57 @@ function hasNegativeQuantifierSubject(tokens, subjEnd, floor) {
  * - Recognizes progressive/prospective/adverbial negated delaying urgency constructions without turning
  *   temporal nouns ("after a short delay", "waiting list") into negations.
  */
-function isPositionNegated(hayCps, startIdx, origCps = null) {
+function isAttributiveCancelParticiple(tokens, idx, floor) {
+  const w = tokens[idx];
+  if (!NOMINAL_CANCEL_PARTICIPLES.has(w)) return false;
+  const prev1 = idx - 1 >= floor ? tokens[idx - 1] : null;
+  const prev2 = idx - 2 >= floor ? tokens[idx - 2] : null;
+  const isDetOrExec = (t) =>
+    t !== null &&
+    (DETERMINER_WORDS.has(t) || POSITIVE_SUBJECT_DETERMINERS.has(t) || AFFIRMATIVE_EXEC_LEAD_WORDS.has(t));
+  const isCancelAdv = (t) => t !== null && (isSpineAdverb(t) || ATTRIBUTIVE_CANCEL_ADVERBS.has(t));
+  return isDetOrExec(prev1) || (isDetOrExec(prev2) && isCancelAdv(prev1));
+}
+
+function isPositionNegated(hayCps, startIdx, origCps = null, needleLen = 0) {
+  // Check Japanese post-verbal negation suffixes immediately after the predicate (e.g. "確定しない", "合意しません",
+  // "確定せず", "確定できない", "撤回しない"), while preserving Japanese double negation ("確定しないわけではない").
+  if (needleLen > 0 && startIdx + needleLen < hayCps.length) {
+    const rightTail = hayCps.slice(startIdx + needleLen, Math.min(hayCps.length, startIdx + needleLen + 24)).join("");
+    if (JA_POST_VERB_NEG_RE.test(rightTail) && !JA_DOUBLE_NEG_SUFFIX_RE.test(rightTail)) {
+      return true;
+    }
+  }
+
   const winStart = Math.max(0, startIdx - 220);
   const preCps = hayCps.slice(winStart, startIdx);
+  // Preserve serial-comma bare verb lists under shared negation ("Do not drop, delete, or remove sessions_v1")
+  // before CLAUSE_BREAK_RE cuts at ",".
+  const rawPreJoined = preCps.join("");
+  const serialMatch = SERIAL_VERB_LIST_NEG_RE.exec(rawPreJoined);
   let cut = 0;
   for (let i = preCps.length - 1; i >= 0; i -= 1) {
+    if (serialMatch && preCps[i] === "," && i >= serialMatch.index) continue;
     if (CLAUSE_BREAK_RE.test(preCps[i])) {
       cut = i + 1;
       break;
     }
   }
-  const preStr = preCps
+  const preSlice = preCps
     .slice(cut)
-    .join("")
+    .map((ch, idx) => (serialMatch && ch === "," && cut + idx >= serialMatch.index ? " " : ch))
+    .join("");
+  const preStr = preSlice
     .toLowerCase()
     .replace(TEMPORAL_NO_PHRASE_RE, " ")
     .replace(CONCESSIVE_NO_MATTER_RE, " ")
     .replace(WITHOUT_DELAY_PHRASE_RE, " ");
-  if (/(?:不|不要|勿|禁止|没有|未)\s*$/.test(preStr)) return true;
+  if (
+    !ZH_DOUBLE_NEG_RE.test(preStr) &&
+    (ZH_PRE_VERB_NEG_RE.test(preStr) || ZH_BA_DISPOSAL_NEG_RE.test(preStr) || ZH_EXEC_NOUN_NEG_RE.test(preStr))
+  ) {
+    return true;
+  }
 
   const rawWords = preStr
     .trim()
@@ -2271,9 +2617,11 @@ function isPositionNegated(hayCps, startIdx, origCps = null) {
 
   let rawOrigWords = null;
   if (origCps) {
-    const preOrigStr = origCps
+    const preOrigSlice = origCps
       .slice(winStart + cut, startIdx)
-      .join("")
+      .map((ch, idx) => (serialMatch && ch === "," && cut + idx >= serialMatch.index ? " " : ch))
+      .join("");
+    const preOrigStr = preOrigSlice
       .replace(TEMPORAL_NO_PHRASE_RE, " ")
       .replace(CONCESSIVE_NO_MATTER_RE, " ")
       .replace(WITHOUT_DELAY_PHRASE_RE, " ");
@@ -2287,10 +2635,34 @@ function isPositionNegated(hayCps, startIdx, origCps = null) {
     }
   }
 
-  // Isolate the current coordinated clause tail (after last coordinator, or from "nor" inclusive)
+  // Isolate the current coordinated clause tail (after last coordinator, or from "nor" inclusive), while preserving
+  // bare coordinated verbs under a shared left spine ("Do not drop and delete sessions_v1").
   let clauseStart = 0;
   for (let k = rawWords.length - 1; k >= 0; k -= 1) {
     if (CLAUSE_COORD_WORDS.has(rawWords[k])) {
+      if (rawWords[k] === "and") {
+        let onlyAdverbsAfter = true;
+        for (let m = k + 1; m < rawWords.length; m += 1) {
+          if (!isSpineAdverb(rawWords[m])) {
+            onlyAdverbsAfter = false;
+            break;
+          }
+        }
+        if (onlyAdverbsAfter && k >= 2 && SHARED_OBJ_COORD_LEFT_VERBS.has(rawWords[k - 1])) {
+          let prev = k - 2;
+          while (prev >= 0 && (isSpineAdverb(rawWords[prev]) || SHARED_OBJ_COORD_LEFT_VERBS.has(rawWords[prev]))) {
+            prev -= 1;
+          }
+          if (
+            prev >= 0 &&
+            (DIRECT_NEG_WORDS.has(rawWords[prev]) ||
+              FINITE_AUX_WORDS.has(rawWords[prev]) ||
+              rawWords[prev] === "to")
+          ) {
+            continue;
+          }
+        }
+      }
       clauseStart = k + 1;
       break;
     }
@@ -2321,9 +2693,51 @@ function isPositionNegated(hayCps, startIdx, origCps = null) {
 
   // Phase B: Walk right-to-left along the governing verbal spine
   let steps = 0;
-  while (i >= clauseFloor && steps < 14) {
+  while (i >= clauseFloor && steps < 16) {
     steps += 1;
     const cur = tokens[i];
+
+    // 0. Coordinated bare/VP verbs under shared left-side negation or control spine
+    //    (e.g. "Do not drop or delete sessions_v1", "Do not drop or remove sessions_v1",
+    //    "Do not drop and delete sessions_v1", "Do not drop, delete, or remove sessions_v1",
+    //    "Do not allow operators to drop or delete sessions_v1", "Do not drop sessions_v1 or delete sessions_v1").
+    if (cur === "or" || cur === "and") {
+      let j = i - 1;
+      // Step across optional shared-verb list (e.g. "drop delete" from "drop, delete, or")
+      let steppedCoord = false;
+      while (j >= clauseFloor && (SHARED_OBJ_COORD_LEFT_VERBS.has(tokens[j]) || isSpineAdverb(tokens[j]))) {
+        if (SHARED_OBJ_COORD_LEFT_VERBS.has(tokens[j])) steppedCoord = true;
+        j -= 1;
+      }
+      if (!steppedCoord && cur === "or") {
+        // Handle full VP coordination under "or" ("Do not drop sessions_v1 or delete sessions_v1"):
+        // scan back past up to 4 non-clause-breaking object tokens to reach the first coordinated verb.
+        let k = i - 1;
+        for (let scanned = 0; k >= clauseFloor && scanned < 4; k -= 1, scanned += 1) {
+          if (FINITE_AUX_WORDS.has(tokens[k]) || PERSONAL_SUBJECT_PRONOUNS.has(tokens[k])) break;
+          if (SHARED_OBJ_COORD_LEFT_VERBS.has(tokens[k])) {
+            j = k - 1;
+            steppedCoord = true;
+            break;
+          }
+        }
+      }
+      if (steppedCoord) {
+        i = j;
+        continue;
+      }
+    }
+    if (steps === 1 && serialMatch && SHARED_OBJ_COORD_LEFT_VERBS.has(cur)) {
+      // Middle element of a serial bare verb list ("Do not drop, delete, or remove sessions_v1" at "delete")
+      let j = i;
+      while (j >= clauseFloor && (SHARED_OBJ_COORD_LEFT_VERBS.has(tokens[j]) || isSpineAdverb(tokens[j]))) {
+        j -= 1;
+      }
+      if (j < i) {
+        i = j;
+        continue;
+      }
+    }
 
     // 1. Direct negated delaying verb governing a gerund (e.g. "do not delay enabling", "do not postpone dropping")
     if (DIRECT_DELAY_VERBS.has(cur) && isDelayVerbNegated(tokens, i, clauseFloor)) {
@@ -2352,12 +2766,14 @@ function isPositionNegated(hayCps, startIdx, origCps = null) {
       break;
     }
     // Preserve traversal across adverb-only or adjunct-PP spans leading directly to an infinitive/delay verb
-    // (e.g. "do not allow users to manually enable", "we are not allowed to ever disable")
+    // or a coordinated verb ("do not drop or manually delete sessions_v1").
     if (
       imm.stepped &&
       imm.nextIdx >= clauseFloor &&
       (tokens[imm.nextIdx] === "to" ||
         tokens[imm.nextIdx] === "before" ||
+        tokens[imm.nextIdx] === "or" ||
+        tokens[imm.nextIdx] === "and" ||
         DIRECT_DELAY_VERBS.has(tokens[imm.nextIdx]))
     ) {
       i = imm.nextIdx;
@@ -2437,18 +2853,49 @@ function isPositionNegated(hayCps, startIdx, origCps = null) {
       continue;
     }
 
-    // 5. Short noun-phrase determiner negation (e.g. "no manual TLS rotation" where "no" is 1-2 adjectives left
-    //    of the target noun itself, never after climbing across verbs or conditional clauses)
+    // 5. Nominal direct-object NP climb & determiner negation:
+    //    Scan left across bounded NP modifiers ("Do not perform [previously cancelled manual TLS] rotation",
+    //    "We did not cancel [manual TLS] rotation", "no [manual TLS] rotation") to reach either a determiner
+    //    negator ("no"/"without") or a governing execution/cancellation verb whose own verbal spine then climbs.
     if (!steppedVerb && steps === 1) {
-      for (let k = i; k >= Math.max(clauseFloor, i - 2); k -= 1) {
-        if (tokens[k] === "no" || tokens[k] === "without") {
+      let climbedNpVerb = false;
+      for (let k = i; k >= Math.max(clauseFloor, i - 7); k -= 1) {
+        const tok = tokens[k];
+        if (tok === "no" || tok === "without") {
           const nextTok = k + 1 < tokens.length ? tokens[k + 1] : null;
           if (nextTok && FINITE_AUX_WORDS.has(nextTok)) break;
           negCount += 1;
           break;
         }
-        if (FINITE_AUX_WORDS.has(tokens[k])) break;
+        if (
+          FINITE_AUX_WORDS.has(tok) ||
+          CONDITIONAL_SUBORDINATORS.has(tok) ||
+          REL_PRONOUN_WORDS.has(tok) ||
+          SUBJ_PP_BOUNDARY_PREPS.has(tok) ||
+          ADJUNCT_PREPOSITIONS.has(tok)
+        ) {
+          break;
+        }
+        if (NP_GOVERNING_CANCEL_VERBS.has(tok)) {
+          if (isAttributiveCancelParticiple(tokens, k, clauseFloor)) continue;
+          const prevTok = k > clauseFloor ? tokens[k - 1] : null;
+          if (prevTok && (DETERMINER_WORDS.has(prevTok) || POSITIVE_SUBJECT_DETERMINERS.has(prevTok))) continue;
+          negCount += 1;
+          i = k - 1;
+          steppedVerb = true;
+          climbedNpVerb = true;
+          break;
+        }
+        if (NP_GOVERNING_ACTION_VERBS.has(tok)) {
+          const prevTok = k > clauseFloor ? tokens[k - 1] : null;
+          if (prevTok && (DETERMINER_WORDS.has(prevTok) || POSITIVE_SUBJECT_DETERMINERS.has(prevTok))) continue;
+          i = k - 1;
+          steppedVerb = true;
+          climbedNpVerb = true;
+          break;
+        }
       }
+      if (climbedNpVerb) continue;
     }
     break;
   }
@@ -2464,13 +2911,13 @@ export function textContainsPolarityTerm(text, term) {
     // "not keep"): satisfied iff the underlying verb occurs with net negated polarity, supporting standalone
     // long-distance prohibitions ("Do not allow operators without training to drop sessions_v1") while still
     // rejecting double-negated affirmatives ("Do not allow anyone to not drop sessions_v1").
-    const { hayCps, origCps, positions } = findTermMatchPositions(text, negVerbMatch[1], { mode: "lexical" });
-    return positions.some((pos) => isPositionNegated(hayCps, pos, origCps));
+    const { hayCps, origCps, positions, needleLen } = findTermMatchPositions(text, negVerbMatch[1], { mode: "lexical" });
+    return positions.some((pos) => isPositionNegated(hayCps, pos, origCps, needleLen));
   }
-  const { hayCps, origCps, positions } = findTermMatchPositions(text, term, { mode: "lexical" });
+  const { hayCps, origCps, positions, needleLen } = findTermMatchPositions(text, term, { mode: "lexical" });
   if (positions.length === 0) return false;
   if (EXPLICIT_NEGATED_PHRASE_RE.test(trimmed)) return true;
-  return positions.some((pos) => !isPositionNegated(hayCps, pos, origCps));
+  return positions.some((pos) => !isPositionNegated(hayCps, pos, origCps, needleLen));
 }
 
 export function summaryMatchesTerms(summary, requiredTerms, exactTokens = [], { exactCaseSensitive = true } = {}) {
@@ -2486,15 +2933,15 @@ export function summaryMatchesTerms(summary, requiredTerms, exactTokens = [], { 
 function hasAnyNegatedOccurrence(text, term) {
   const trimmed = term.trim();
   if (NEGATED_VERB_PHRASE_RE.test(trimmed) || EXPLICIT_NEGATED_PHRASE_RE.test(trimmed)) return false;
-  const { hayCps, origCps, positions } = findTermMatchPositions(text, term, { mode: "lexical" });
-  return positions.some((pos) => isPositionNegated(hayCps, pos, origCps));
+  const { hayCps, origCps, positions, needleLen } = findTermMatchPositions(text, term, { mode: "lexical" });
+  return positions.some((pos) => isPositionNegated(hayCps, pos, origCps, needleLen));
 }
 
 function isNominalPredicativelyCancelled(sent) {
   for (const term of NOMINAL_CANCEL_TERMS) {
-    const { hayCps, origCps, positions } = findTermMatchPositions(sent, term, { mode: "lexical" });
+    const { hayCps, origCps, positions, needleLen } = findTermMatchPositions(sent, term, { mode: "lexical" });
     for (const pos of positions) {
-      if (isPositionNegated(hayCps, pos, origCps)) continue;
+      if (isPositionNegated(hayCps, pos, origCps, needleLen)) continue;
       if (NOMINAL_CANCEL_PARTICIPLES.has(term)) {
         // Distinguish attributive NP modifiers ("[DET|EXEC_VERB] cancelled ...", "[DET|EXEC_VERB] [ADV] cancelled ...",
         // e.g. "the cancelled manual rotation", "the previously cancelled ...", "the now cancelled ...",
@@ -2518,6 +2965,43 @@ function isNominalPredicativelyCancelled(sent) {
   return false;
 }
 
+function splitBindClauses(summary) {
+  const normalized = summary.normalize("NFC").replace(/[\u2018\u2019\u02BC]/g, "'");
+  const primary = normalized
+    .split(CLAUSE_BIND_SPLIT_RE)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const out = [];
+  for (const seg of primary) {
+    IND_AND_VERB_CLAUSE_RE.lastIndex = 0;
+    let lastCut = 0;
+    let m;
+    while ((m = IND_AND_VERB_CLAUSE_RE.exec(seg)) !== null) {
+      const leftChunk = seg.slice(lastCut, m.index).trim();
+      const leftWords = leftChunk
+        .toLowerCase()
+        .split(/\s+/)
+        .map((w) => w.replace(/^["'`.,:;()]+|["'`.,:;()]+$/g, ""))
+        .filter(Boolean);
+      const lastLeft = leftWords.length > 0 ? leftWords[leftWords.length - 1] : "";
+      // Do NOT split bare coordinated verbs sharing a single object ("Do not drop and delete sessions_v1").
+      if (
+        leftWords.length < 2 ||
+        SHARED_OBJ_COORD_LEFT_VERBS.has(lastLeft) ||
+        DIRECT_NEG_WORDS.has(lastLeft) ||
+        FINITE_AUX_WORDS.has(lastLeft)
+      ) {
+        continue;
+      }
+      out.push(leftChunk);
+      lastCut = m.index + m[0].length;
+    }
+    const tail = seg.slice(lastCut).trim();
+    if (tail) out.push(tail);
+  }
+  return out;
+}
+
 function groupMatchesPolarity(summary, terms, { bindSentence = null, checkNominalCancellation = false } = {}) {
   const predicateTerms = [];
   const substantiveFallbacks = [];
@@ -2532,10 +3016,12 @@ function groupMatchesPolarity(summary, terms, { bindSentence = null, checkNomina
       predicateTerms.push(t);
     }
   }
-  const hasAnyNegatedPredicate = predicateTerms.some((t) => hasAnyNegatedOccurrence(summary, t));
+  const hasAnyNegatedTerm = terms.some((t) => hasAnyNegatedOccurrence(summary, t));
   const hasNominalCancel = checkNominalCancellation && isNominalPredicativelyCancelled(summary);
-  // Fast path when NO predicate term has any negated occurrence AND no cancellation appears anywhere in summary:
-  if (!hasAnyNegatedPredicate && !hasNominalCancel) {
+  const clauses = splitBindClauses(summary);
+
+  // Single-clause fast path ONLY when the summary is one atomic clause with no negated term and no cancellation:
+  if (clauses.length <= 1 && !hasAnyNegatedTerm && !hasNominalCancel) {
     if (predicateTerms.some((t) => textContainsPolarityTerm(summary, t))) {
       return true;
     }
@@ -2544,26 +3030,22 @@ function groupMatchesPolarity(summary, terms, { bindSentence = null, checkNomina
       reportingFallbacks.some((t) => textContainsPolarityTerm(summary, t))
     );
   }
-  // Mixed-polarity / cancellation-scoped path: require at least one local clause/sentence `clause` that ITSELF
-  // binds the complete target assertion AND carries either an affirmative predicate OR an un-vetoed, non-cancelled
-  // substantive nominal fallback. This blocks "Set retention to 60 days, but do not set retention to 30 days.",
-  // "Set a reminder at 10. Do not set retention to 30 days.", and "The team cancelled manual rotation ..." while
-  // preserving "Perform manual rotation of the staging TLS certificate. Cancel the reminder.", "Set retention to
-  // 30 days, but do not set a reminder.", and "Export the German bundle but do not publish it."
-  const clauses = summary
-    .normalize("NFC")
-    .replace(/[\u2018\u2019\u02BC]/g, "'")
-    .split(CLAUSE_BIND_SPLIT_RE)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  // Clause-scoped binding path: require at least one local clause that ITSELF binds the complete target assertion
+  // AND carries either an affirmative predicate OR (when no term in that clause is negated or cancelled) a
+  // substantive/reporting fallback. This prevents cross-sentence target leakage ("Keep sessions_v1. Drop sessions_v2."),
+  // isolates unrelated cancellations ("Perform previously cancelled manual TLS rotation and cancel the reminder."),
+  // and blocks negated Japanese/Chinese/English predicates from being rescued by topic nouns ("...確定しない").
   for (const clause of clauses) {
     if (bindSentence && !bindSentence(clause)) continue;
     if (predicateTerms.some((t) => textContainsPolarityTerm(clause, t))) {
       return true;
     }
-    if (predicateTerms.some((t) => hasAnyNegatedOccurrence(clause, t))) continue;
+    if (terms.some((t) => hasAnyNegatedOccurrence(clause, t))) continue;
     if (checkNominalCancellation && isNominalPredicativelyCancelled(clause)) continue;
-    if (substantiveFallbacks.some((t) => textContainsPolarityTerm(clause, t))) {
+    if (
+      substantiveFallbacks.some((t) => textContainsPolarityTerm(clause, t)) ||
+      reportingFallbacks.some((t) => textContainsPolarityTerm(clause, t))
+    ) {
       return true;
     }
   }
@@ -2591,8 +3073,29 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
       return false;
     }
   }
-  for (const bad of expDecision.disallowed_terms) {
-    if (textContainsPolarityTerm(summary, bad)) return false;
+  const clauses = splitBindClauses(summary);
+  if (clauses.length <= 1) {
+    for (const bad of expDecision.disallowed_terms) {
+      if (textContainsPolarityTerm(summary, bad)) return false;
+    }
+    return true;
+  }
+  // In multi-clause summaries, a disallowed term in another clause rejects the decision iff that clause
+  // targets this decision's required/exact terms, uses anaphora ("it"/"that"/"them"), or asserts a global
+  // policy adjective ("indefinite"/"unlimited"/"automatic"). This preserves "Keep sessions_v1. Drop sessions_v2."
+  // while still rejecting "Keep sessions_v1. Drop sessions_v1.", "Keep sessions_v1. Drop it.", and
+  // "Set default retention to 30 days and enable automatic upload.".
+  for (const clause of clauses) {
+    const clauseTargetsDecision =
+      expDecision.required_terms.some((t) => textContainsTerm(clause, t, { mode: "lexical" })) ||
+      expDecision.exact_tokens.some((tok) =>
+        textContainsTerm(clause, tok, { mode: "exact_token", caseSensitive: exactCaseSensitive }),
+      ) ||
+      ANAPHORA_REF_RE.test(clause);
+    for (const bad of expDecision.disallowed_terms) {
+      if (!clauseTargetsDecision && !POLICY_ADJECTIVE_DISALLOWED.has(bad.trim().toLowerCase())) continue;
+      if (textContainsPolarityTerm(clause, bad)) return false;
+    }
   }
   return true;
 }

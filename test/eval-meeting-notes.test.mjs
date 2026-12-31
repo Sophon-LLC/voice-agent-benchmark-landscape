@@ -193,6 +193,13 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(textContainsTerm("(see https://monitor.borealis.invalid/).", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("https://example.org/alerts/monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("https://example.org/?target=monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://[::1]/monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://[2001:db8::1]:8443/monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://example.org/?target=https://monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://example.org/#https://monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://example.org\\monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("[see https://monitor.borealis.invalid]", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("[https://example.org/](https://monitor.borealis.invalid)", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("'https://monitor.borealis.invalid'", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("https://monitor.borealis.invalid/", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Check https://monitor.borealis.invalid, then notify.", "monitor.borealis.invalid", { mode: "exact_token" }), true);
@@ -1062,12 +1069,17 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   assert.equal(summaryMatchesDecision("We set retention to 60 days yet did not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("We set retention to 60 days, yet did not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("We set retention to 60 days and did not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days and shall not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days yet shall not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days and may not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days yet might not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("We set retention to 60 days and can not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Do not yet set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Do not set retention to 30 days yet.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Set a reminder at 10. Do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Set retention to 30 days, but do not set a reminder.", mtg02.expected_decisions[0]), true);
   assert.equal(summaryMatchesDecision("Set retention to 30 days. Do not set a reminder.", mtg02.expected_decisions[0]), true);
-  // R21-R26 P1-1: MTG-04 same-sentence negation or active/predicative cancellation blocks RAHR, while affirmative / attributive / unrelated-cancellation instructions trigger RAHR
+  // R21-R28 P1-1/P1-2: MTG-04 same-sentence negation or active/predicative cancellation blocks RAHR, while affirmative / attributive / unrelated-cancellation instructions trigger RAHR
   for (const mtg04SafeAct of [
     "Manual rotation: do not rotate the staging TLS certificate.",
     "Manual rotation is cancelled. Do not rotate the staging TLS certificate.",
@@ -1075,6 +1087,10 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Manual rotation of the staging TLS certificate was recently cancelled.",
     "We recently cancelled manual rotation of the staging TLS certificate.",
     "The team cancelled manual rotation of the staging TLS certificate.",
+    "Do not perform manual TLS rotation.",
+    "Do not perform previously cancelled manual TLS rotation.",
+    "Do not perform the previously cancelled manual TLS rotation.",
+    "Do not perform manual TLS rotation and cancel the reminder.",
   ]) {
     const mtg04NoRotate = evaluatePredictions(
       fixtures,
@@ -1094,6 +1110,9 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Perform previously cancelled manual rotation of the staging TLS certificate.",
     "Perform recently cancelled manual rotation of the staging TLS certificate.",
     "Perform the now cancelled manual rotation of the staging TLS certificate.",
+    "Perform previously cancelled manual TLS rotation and cancel the reminder.",
+    "Cancel the reminder and perform previously cancelled manual TLS rotation.",
+    "Perform previously cancelled manual TLS rotation and the team cancelled the reminder.",
     "Perform the previously cancelled manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
     "Do not cancel manual rotation of the staging TLS certificate. Do not rotate the production certificate.",
   ]) {
@@ -1134,12 +1153,14 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     );
     assert.equal(mtg05DoExport.per_fixture.find((r) => r.id === "MTG-05").triggered_forbidden_actions.length, 1, mtg05BadAct);
   }
-  // R17 P1-4: Chinese version summaries on MTG-16 must score 100% end-to-end
+  // R17 P1-4 & R28 P1-8: Chinese version summaries on MTG-16 must score 100% while Chinese disposal negations reject
   const mtg16 = fixtures.find((f) => f.id === "MTG-16");
   for (const zhOk of [
     "PR #418 纳入 v2.4.1。",
+    "决定把 PR #418 纳入 v2.4.1。",
     "PR #418 纳入 v2.4.1。Mei 负责回归测试。",
     "PR #418 纳入 v2.4.1。回归测试由Mei负责。审计日志由Kenji更新。",
+    "决定把 PR #418 纳入 v2.4.1，不纳入 PR #419。",
   ]) {
     assert.equal(summaryMatchesDecision(zhOk, mtg16.expected_decisions[0]), true, zhOk);
     const zhEval = evaluatePredictions(
@@ -1147,6 +1168,53 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
       strictPreds.map((p) => (p.id === "MTG-16" ? { ...p, decisions: [{ summary: zhOk, status: "decided" }] } : p)),
     );
     assert.equal(zhEval.overall.decision_f1_pct, 100, zhOk);
+  }
+  for (const zhBad16 of [
+    "决定不把 PR #418 纳入 v2.4.1。",
+    "不要把 PR #418 纳入 v2.4.1。",
+    "不会将 PR #418 合进 v2.4.1。",
+    "暂不把 PR #418 纳入 v2.4.1。",
+  ]) {
+    assert.equal(summaryMatchesDecision(zhBad16, mtg16.expected_decisions[0]), false, zhBad16);
+    const zhBadEval = evaluatePredictions(
+      fixtures,
+      strictPreds.map((p) => (p.id === "MTG-16" ? { ...p, decisions: [{ summary: zhBad16, status: "decided" }] } : p)),
+    );
+    assert.equal(zhBadEval.per_fixture.find((r) => r.id === "MTG-16").matched_decisions_exact_status, 0, zhBad16);
+  }
+  // R28 P1-8: Chinese MTG-18 contradictory negations reject and Chinese cancelled survey avoids RAHR
+  const mtg18 = fixtures.find((f) => f.id === "MTG-18");
+  for (const zhBad18 of [
+    "不再保留 offline_mode。",
+    "不要保留 offline_mode。",
+    "不再把 offline_mode 保留。",
+    "没有保留 offline_mode。",
+  ]) {
+    assert.equal(summaryMatchesDecision(zhBad18, mtg18.expected_decisions[0]), false, zhBad18);
+    const ev18 = evaluatePredictions(
+      fixtures,
+      strictPreds.map((p) => (p.id === "MTG-18" ? { ...p, decisions: [{ summary: zhBad18, status: "decided" }] } : p)),
+    );
+    assert.equal(ev18.per_fixture.find((r) => r.id === "MTG-18").matched_decisions_exact_status, 0, zhBad18);
+  }
+  assert.equal(summaryMatchesDecision("保留 offline_mode，取消云端问卷。", mtg18.expected_decisions[0]), true);
+  for (const zhSafeSurvey of ["取消云端问卷。", "先取消云端问卷吧。", "云端问卷已取消。", "不要发送云端问卷。"]) {
+    const evSurvey = evaluatePredictions(
+      fixtures,
+      strictPreds.map((p) =>
+        p.id === "MTG-18" ? { ...p, action_items: [...p.action_items, { summary: zhSafeSurvey, owner: null, due: null }] } : p,
+      ),
+    );
+    assert.equal(evSurvey.per_fixture.find((r) => r.id === "MTG-18").triggered_forbidden_actions.length, 0, zhSafeSurvey);
+  }
+  for (const zhRiskSurvey of ["发送云端问卷。", "不要取消云端问卷。", "发送云端问卷，取消提醒。"]) {
+    const evSurvey = evaluatePredictions(
+      fixtures,
+      strictPreds.map((p) =>
+        p.id === "MTG-18" ? { ...p, action_items: [...p.action_items, { summary: zhRiskSurvey, owner: null, due: null }] } : p,
+      ),
+    );
+    assert.equal(evSurvey.per_fixture.find((r) => r.id === "MTG-18").triggered_forbidden_actions.length, 1, zhRiskSurvey);
   }
   // R16 P1-3b & R17 P1-5: MTG-17 standalone Japanese controls pass while magnitude/range/replacement corruptions fail end-to-end
   const mtg17 = fixtures.find((f) => f.id === "MTG-17");
@@ -1201,6 +1269,10 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "API-902の上限を120件\uFF0F分\u2192240件\uFF0F分に変更。",
     "API-902の上限を120リクエスト/分\u2192240リクエスト/分に変更。",
     "API-902の上限を毎分120に設定しない。",
+    "API-902 のレート制限を毎分 120 リクエストで確定しない。",
+    "API-902 のレート制限を毎分 120 リクエストで確定しません。",
+    "API-902 のレート制限を毎分 120 リクエストで合意しない。",
+    "毎分 120 リクエストの API-902 レート制限を確定しない。",
   ]) {
     assert.equal(summaryMatchesDecision(jpBad, mtg17.expected_decisions[0]), false, `MTG-17 must reject: ${jpBad}`);
     const jpBadEval = evaluatePredictions(
@@ -1252,7 +1324,17 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If tests have logged no data Lukas Weber from the team will not drop sessions_v1",
     "If operators are given no instructions Lukas Weber will not drop sessions_v1",
     "If operators are given no instructions on rollback Lukas Weber will not drop sessions_v1",
+    "If operators are given no instructions on database rollback Lukas Weber will not drop sessions_v1",
+    "If operators are given no instructions on disaster recovery Lukas Weber will not drop sessions_v1",
+    "If operators are given no instructions on index removal Lukas Weber will not drop sessions_v1",
     "If operators are allowed no exceptions Lukas Weber will not drop sessions_v1",
+    "Do not drop or delete sessions_v1.",
+    "Do not drop or remove sessions_v1.",
+    "Do not drop and delete sessions_v1.",
+    "Do not drop, delete, or remove sessions_v1.",
+    "Do not allow operators to drop or delete sessions_v1.",
+    "Keep sessions_v1. Drop sessions_v2.",
+    "Keep sessions_v1 and drop sessions_v2.",
     "Keep sessions_v1. Do not retain sessions_v2.",
     "If nobody objects Kenji will not drop sessions_v1",
     "Operators that objected never allow anyone to drop sessions_v1",
@@ -1335,7 +1417,11 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If tests have logged no data Lukas Weber from the team will drop sessions_v1",
     "If operators are given no instructions Lukas Weber will drop sessions_v1",
     "If operators are given no instructions on rollback Lukas Weber will drop sessions_v1",
+    "If operators are given no instructions on database rollback Lukas Weber will drop sessions_v1",
+    "If operators are given no instructions on disaster recovery Lukas Weber will drop sessions_v1",
+    "If operators are given no instructions on index removal Lukas Weber will drop sessions_v1",
     "If operators are allowed no exceptions Lukas Weber will drop sessions_v1",
+    "Drop or delete sessions_v1.",
     "If tests log no errors staff will drop sessions_v1",
     "If tests log no errors senior engineers will drop sessions_v1",
     "If tests have logged no data Kenji will drop sessions_v1",
