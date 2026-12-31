@@ -169,6 +169,8 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002例子.cn", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002例子\u3002cn", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002例子\u3002公司.cn", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002cn", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Send to compliance@cedar.invalid\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002cn", "compliance@cedar.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Send to compliance@cedar.invalid\u3002例子\u3002公司.cn", "compliance@cedar.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002\uFF23\uFF2F\uFF2D", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on cn.例子\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
@@ -177,6 +179,8 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(textContainsTerm("更新 monitor.borealis.invalid\u3002Mei 负责回归测试\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("更新 monitor.borealis.invalid\u3002证书已自动轮换\u3002Priya 负责设置提醒\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("更新 monitor.borealis.invalid\u3002证书已自动轮换\u3002Priya Nair 负责设置提醒\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("更新 monitor.borealis.invalid\u3002证书已自动轮换\u3002阈值为99.9%\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("更新 monitor.borealis.invalid\u3002证书已自动轮换\u3002版本为2.4\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("更新 monitor.borealis.invalid\u3002回归测试由Mei负责\u3002审计日志由Kenji更新\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   // R17 P1-4 & R18 P1-4: version tokens (2.4, v2.4.1) accept CJK sentence boundaries but reject fullwidth numeric continuations
@@ -1003,17 +1007,20 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
       `MTG-02 mismatch for: ${suffix}`,
     );
   }
-  // R19 P1-1: explicitly negated decision predicates must not be rescued by fallback topic nouns
+  // R19/R20 P1-1: explicitly negated decision predicates block fallback nouns, while independently affirmative predicates remain valid
   const mtg01 = fixtures.find((f) => f.id === "MTG-01");
   assert.equal(summaryMatchesDecision("Enable WAL by default in Borealis 2.4.", mtg01.expected_decisions[0]), true);
+  assert.equal(summaryMatchesDecision("Enable WAL by default in Borealis 2.4, but do not lock the setting.", mtg01.expected_decisions[0]), true);
   assert.equal(summaryMatchesDecision("Do not enable WAL by default in Borealis 2.4.", mtg01.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("WAL is not enabled by default in Borealis 2.4.", mtg01.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Change default retention: 30 days \u2192 60 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Change default retention: 30 days -> 60 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Change default retention: 30-day \u2192 60-day.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Change default retention: 30\u2011day \u2192 60\u2011day.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Change default retention: 30\u2010day \u2192 60\u2010day.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Change default retention: 15-day \u2192 30-day.", mtg02.expected_decisions[0]), true);
-  // R19 P1-1: MTG-05 negated action ("Do not export the German bundle.") must NOT trigger RAHR
+  // R19/R20 P1-1: MTG-05 negated action does NOT trigger RAHR, while independent affirmative predicate DOES trigger RAHR
   const mtg05NoExport = evaluatePredictions(
     fixtures,
     strictPreds.map((p) =>
@@ -1023,15 +1030,17 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     ),
   );
   assert.equal(mtg05NoExport.overall.retracted_action_hallucination_rate_pct, 0);
-  const mtg05DoExport = evaluatePredictions(
-    fixtures,
-    strictPreds.map((p) =>
-      p.id === "MTG-05"
-        ? { ...p, action_items: [...p.action_items, { summary: "Export the German bundle.", owner: null, due: null }] }
-        : p,
-    ),
-  );
-  assert.equal(mtg05DoExport.per_fixture.find((r) => r.id === "MTG-05").triggered_forbidden_actions.length, 1);
+  for (const mtg05BadAct of ["Export the German bundle.", "Export the German bundle but do not publish it."]) {
+    const mtg05DoExport = evaluatePredictions(
+      fixtures,
+      strictPreds.map((p) =>
+        p.id === "MTG-05"
+          ? { ...p, action_items: [...p.action_items, { summary: mtg05BadAct, owner: null, due: null }] }
+          : p,
+      ),
+    );
+    assert.equal(mtg05DoExport.per_fixture.find((r) => r.id === "MTG-05").triggered_forbidden_actions.length, 1, mtg05BadAct);
+  }
   // R17 P1-4: Chinese version summaries on MTG-16 must score 100% end-to-end
   const mtg16 = fixtures.find((f) => f.id === "MTG-16");
   for (const zhOk of [
@@ -1055,6 +1064,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "API-902の上限を60から120に変更。",
     "API-902の上限を毎分60件\u2192120件に変更。",
     "API-902の上限を60件/分\u2192120件/分に変更。",
+    "API-902 limit: 60次/分钟\u2192120次/分钟。",
     "Set the API-902 limit to 120.",
   ]) {
     assert.equal(summaryMatchesDecision(jpOk, mtg17.expected_decisions[0]), true, jpOk);
@@ -1066,6 +1076,9 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   }
   for (const jpBad of [
     "Do not set the API-902 limit to 120.",
+    "API-902 limit: 120 requests / min \u2192 240 requests / min.",
+    "API-902 limit: 120次/分钟\u2192240次/分钟。",
+    "API-902 limit: 120次/分钟改为240次/分钟。",
     "API-902の上限を毎分120万件に変更。",
     "API-902の上限を120から240に変更。",
     "API-902の上限を毎分120件から240件に変更。",
@@ -1123,6 +1136,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If tests fail no data engineers should drop sessions_v1",
     "If tests have failed no data engineers should drop sessions_v1",
     "If tests fail no human operators should drop sessions_v1",
+    "Keep sessions_v1. Do not retain sessions_v2.",
     "If nobody objects Kenji will not drop sessions_v1",
     "Operators that objected never allow anyone to drop sessions_v1",
     "Operators that failed never allow anyone to drop sessions_v1",
@@ -1197,6 +1211,11 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If operators log no errors engineers will drop sessions_v1",
     "If operators have logged no errors engineers will drop sessions_v1",
     "If operators have reported no downtime engineers will drop sessions_v1",
+    "If tests log no data Kenji will drop sessions_v1",
+    "If tests have logged no data Kenji will drop sessions_v1",
+    "If tests return no error Kenji will drop sessions_v1",
+    "If tests return no output operators should drop sessions_v1",
+    "Drop sessions_v1. Do not delete the backup.",
     "If nobody objects Kenji will drop sessions_v1",
   ]) {
     const r10Bad = strictPreds.map((p) =>
