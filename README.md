@@ -49,6 +49,10 @@ The public landscape is strongest in conversational customer service, spoken too
 
 That gap is a useful research direction, not a claim that any existing benchmark is deficient. Each project was designed for a different evaluation question.
 
+![Voice Agent Benchmark Coverage Matrix](docs/voice-benchmark-coverage-matrix.svg)
+
+See the reproducible quantitative breakdown in [`results/LANDSCAPE-COVERAGE-REPORT.md`](results/LANDSCAPE-COVERAGE-REPORT.md) ([JSON](results/landscape-coverage-report.json)), generated directly from `data/benchmarks.jsonl` via `npm run analyze`.
+
 ## Data
 
 The machine-readable source is [`data/benchmarks.jsonl`](data/benchmarks.jsonl). Its stable field contract is documented in [`data/schema.json`](data/schema.json). Each row records capability coverage, public assets, licenses, and evidence notes. The values are intentionally conservative:
@@ -58,10 +62,11 @@ The machine-readable source is [`data/benchmarks.jsonl`](data/benchmarks.jsonl).
 - `partial`: supported by only part of the suite or evaluated indirectly;
 - `unclear`: the public material was insufficient to classify confidently.
 
-Run the validator with:
+Run the validator and reproducible coverage-gap audit with:
 
 ```bash
 npm run check
+npm run analyze:check
 ```
 
 Maintainers can also recheck every first-party source link. The auditor retries a failed `HEAD` with a limited `GET`, revalidates every redirect, and only contacts the approved source hosts represented by the dataset fields. Definitive `404` and `410` responses fail the audit; authentication, rate-limit, and transient server responses are reported separately instead of being mislabeled as broken. A weekly strict audit fails on warnings or when no source can be verified; pull requests never run network checks on contributor-controlled data.
@@ -104,6 +109,7 @@ Versioned releases are permanently archived on [Zenodo](https://doi.org/10.5281/
 
 ## Practical guides
 
+- [Coverage Gap & Open-Access Audit](results/LANDSCAPE-COVERAGE-REPORT.md) quantifies per-dimension coverage, multi-dimensional evaluation white spaces, and documented source/license openness directly from `data/benchmarks.jsonl`.
 - [Choosing a Voice Agent Benchmark](docs/CHOOSING_A_VOICE_AGENT_BENCHMARK.md) separates evaluation plans for action-taking voice agents, desktop voice typing, and meeting transcription.
 - [Source Audit](docs/SOURCE_AUDIT.md) records the first-party capability and license evidence behind each row.
 

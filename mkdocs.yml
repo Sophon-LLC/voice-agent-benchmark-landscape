@@ -6,5 +6,6 @@ theme:
   name: readthedocs
 nav:
   - Landscape Overview: index.md
+  - Coverage Gap Report: LANDSCAPE_COVERAGE_REPORT.md
   - Choosing a Benchmark: CHOOSING_A_VOICE_AGENT_BENCHMARK.md
   - Source Audit: SOURCE_AUDIT.md
