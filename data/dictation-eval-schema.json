@@ -26,7 +26,7 @@
     "language": {
       "type": "string",
       "minLength": 2,
-      "pattern": "^\\S[^\\r\\n\\u2028\\u2029]*\\S$"
+      "pattern": "^\\S[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S$"
     },
     "raw_asr_input": {
       "type": "string",

@@ -42,21 +42,26 @@ const MARK_OR_FORMAT_RE = /[\p{M}\p{Cf}]/u;
 const UNICODE_DIGIT_RE = /\p{N}/u;
 // Numeric/currency left-forbidden signs: currency symbols (\p{Sc}), dashes (\p{Pd}), math symbols (\p{Sm}, incl. U+2212 − and +),
 // and decimal/group/fraction/ratio separators.
-const NUMERIC_LEFT_FORBIDDEN_RE = /[\p{Sc}\p{Pd}\p{Sm}.．,，٫٬/／⁄\u2044:]/u;
-const DECIMAL_OR_GROUP_SEP_RE = /[.．,，٫٬\u00A0\u202F\u2009]/u;
+const NUMERIC_LEFT_FORBIDDEN_RE = /[\p{Sc}\p{Pd}\p{Sm}.．,，٫٬/／⁄\u2044\u2215:]/u;
+const UNARY_SIGN_RE = /[-+\u2212\uFF0D\uFF0B\uFE63\uFE62]/u;
+const INLINE_SPACE_RE = /^[\p{Zs}\t]$/u;
+const DECIMAL_OR_GROUP_SEP_RE = /[.．,，٫٬'\u2019\u00A0\u202F\u2009]/u;
 const PERCENT_OR_RATIO_RE = /[%％٪‰‱]/u;
-const SLASH_RE = /[/／⁄\u2044]/u;
+const SLASH_RE = /[/／⁄\u2044\u2215]/u;
 const SIGN_OR_DASH_RE = /[\p{Pd}\u2212]/u;
 
 // Positive allowlists for valid natural-prose boundaries around structured entities
 // (path, url, email, code_identifier, ticket, product_or_version).
+// Accepts Unicode prose whitespace (\p{Zs}, incl. U+00A0 NBSP) while keeping numeric grouping rules separate.
 const PROSE_LEFT_DELIM_RE =
-  /^[ \t\r\n([{"'`«‹\u201C\u2018「『（【《<，。、：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
+  /^[\p{Zs}\t\r\n([{"'`«‹\u201C\u2018「『（【《<，。、：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
 const PROSE_RIGHT_DELIM_RE =
-  /^[ \t\r\n)\]}"'`»›\u201D\u2019」』）】》>\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
-const PROSE_CLOSING_OR_SPACE_RE = /^[ \t\r\n)\]}"'`»›\u201D\u2019」』）】》>]$/u;
+  /^[\p{Zs}\t\r\n)\]}"'`»›\u201D\u2019」』）】》>\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
+const PROSE_CLOSING_OR_SPACE_RE = /^[\p{Zs}\t\r\n)\]}"'`»›\u201D\u2019」』）】》>]$/u;
 const ASCII_CLAUSE_PUNCT_RE = /^[.,;:!?]$/;
 const CJK_CLAUSE_PUNCT_RE = /^[。，、：；！？｡]$/u;
+const IDNA_DOT_EXT_RE = /[.．。｡][\p{L}\p{N}]/u;
+const TIME_SEP_RE = /^[:：.]$/;
 
 const KNOWN_CLI_FLAGS = new Set([
   "-h",
@@ -121,18 +126,33 @@ export function levenshteinDistance(seqA, seqB) {
   return prev[sLen];
 }
 
-function isAllowedStructuredRightBoundary(next, next2) {
+function isAllowedStructuredRightBoundary(hayCPs, endIdx, entityType) {
+  const next = endIdx < hayCPs.length ? hayCPs[endIdx] : "";
+  const next2 = endIdx + 1 < hayCPs.length ? hayCPs[endIdx + 1] : "";
   if (!next) return true;
   if (PROSE_RIGHT_DELIM_RE.test(next)) return true;
-  // ASCII clause punctuation (. , ; : ! ?) is valid ONLY at sentence/clause end (followed by EOS, space, or closing quote/bracket),
+  // ASCII clause punctuation (. , ; : ! ?) is valid ONLY at sentence/clause end (followed by EOS, whitespace, or closing delim),
   // rejecting URL/path/domain/identifier continuations like /4092,4093, /4092;v=2, /4092?x=1, .conf.~1~, .conf.备份, v2.4.1.9.
   if (ASCII_CLAUSE_PUNCT_RE.test(next)) {
     return !next2 || PROSE_CLOSING_OR_SPACE_RE.test(next2);
   }
   // CJK clause punctuation (。 ， 、 ： ； ！ ？ ｡) is valid at EOS, space, closing delim, or before CJK prose,
-  // while rejecting IDNA-like Latin/digit domain continuations such as support@example.test。com.
+  // while rejecting IDNA domain extensions such as support@example.test。com and support@example.test。公司.cn.
   if (CJK_CLAUSE_PUNCT_RE.test(next)) {
-    return !next2 || PROSE_CLOSING_OR_SPACE_RE.test(next2) || CJK_SCRIPT_RE.test(next2);
+    if (!next2 || PROSE_CLOSING_OR_SPACE_RE.test(next2)) return true;
+    if (CJK_SCRIPT_RE.test(next2)) {
+      if (entityType === "email" && (next === "。" || next === "｡")) {
+        let k = endIdx + 1;
+        let run = "";
+        while (k < hayCPs.length && !PROSE_CLOSING_OR_SPACE_RE.test(hayCPs[k])) {
+          run += hayCPs[k];
+          k += 1;
+        }
+        if (IDNA_DOT_EXT_RE.test(run)) return false;
+      }
+      return true;
+    }
+    return false;
   }
   return false;
 }
@@ -156,19 +176,41 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
     return false;
   }
 
-  // 2. Numeric & currency boundary checks (blocks ASCII/Unicode/math signs, fractions, percent/permille, decimal & thin-NBSP grouping)
+  // 2. Numeric & currency boundary checks (handles contiguous & spaced unary signs, fractions, percent/permille,
+  // decimal/apostrophe/thin-NBSP grouping, and attached compound-unit extensions like 24 GB/s)
   if (entityType === "currency" || entityType === "number") {
     if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || NUMERIC_LEFT_FORBIDDEN_RE.test(prev))) {
       return false;
     }
+    // Reject unary sign separated by inline formatting whitespace (e.g. "− $14,250", "− 10 s", "−\u00A018.5%")
+    let pIdx = startIdx - 1;
+    while (pIdx >= 0 && INLINE_SPACE_RE.test(hayCPs[pIdx])) pIdx -= 1;
+    if (pIdx >= 0 && UNARY_SIGN_RE.test(hayCPs[pIdx])) {
+      const beforeSign = pIdx > 0 ? hayCPs[pIdx - 1] : "";
+      if (!beforeSign || !NON_CJK_WORD_CHAR_RE.test(beforeSign)) return false;
+    }
+
     if (next && (NON_CJK_WORD_CHAR_RE.test(next) || PERCENT_OR_RATIO_RE.test(next))) return false;
+    // Reject percent/ratio sign after narrow/nonbreaking formatting space (e.g. "10\u202F%")
+    let nIdx = endIdx;
+    while (nIdx < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[nIdx])) nIdx += 1;
+    if (nIdx > endIdx && nIdx < hayCPs.length && PERCENT_OR_RATIO_RE.test(hayCPs[nIdx])) return false;
+
     if (next && DECIMAL_OR_GROUP_SEP_RE.test(next) && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
-    if (next && SLASH_RE.test(next) && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
+    if (next && SLASH_RE.test(next) && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
     if (next && SIGN_OR_DASH_RE.test(next) && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
     return true;
   }
 
-  // 3. Structured token allowlist (path, url, email, code_identifier, ticket, product_or_version)
+  // 3. Timestamp / time boundary checks (prevent matching suffix/prefix of extended clock values like 09:15:30 UTC)
+  if (entityType === "time") {
+    if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || TIME_SEP_RE.test(prev))) return false;
+    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || next === ":" || next === "：")) return false;
+    if ((next === "." || next === "．") && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
+    return true;
+  }
+
+  // 4. Structured token allowlist (path, url, email, code_identifier, ticket, product_or_version)
   if (
     entityType === "path" ||
     entityType === "url" ||
@@ -177,11 +219,17 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
     entityType === "ticket" ||
     entityType === "product_or_version"
   ) {
-    if (prev && !PROSE_LEFT_DELIM_RE.test(prev)) return false;
-    return isAllowedStructuredRightBoundary(next, next2);
+    if (prev) {
+      if (!PROSE_LEFT_DELIM_RE.test(prev)) return false;
+      // Inside an email local-part, an apostrophe preceded by a word character (e.g. ops'support@example.test) is not a prose delimiter
+      if (entityType === "email" && prev === "'" && startIdx > 1 && NON_CJK_WORD_CHAR_RE.test(hayCPs[startIdx - 2])) {
+        return false;
+      }
+    }
+    return isAllowedStructuredRightBoundary(hayCPs, endIdx, entityType);
   }
 
-  // 4. Default / person / date / time / safety_negation: prevent hyphenated extensions
+  // 5. Default / person / date / safety_negation: prevent hyphenated extensions
   if (prev && SIGN_OR_DASH_RE.test(prev) && startIdx > 1 && NON_CJK_WORD_CHAR_RE.test(hayCPs[startIdx - 2])) return false;
   if (next && SIGN_OR_DASH_RE.test(next) && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
   return true;
@@ -276,7 +324,7 @@ export function validateFixtures(fixtures, { requireBaselineFields = false } = {
         throw new Error(`Fixture line ${line}: ${strField} must be a non-empty string`);
       }
     }
-    if (Array.from(row.language).length < 2 || !/^\S[^\r\n\u2028\u2029]*\S$/u.test(row.language)) {
+    if (Array.from(row.language).length < 2 || !/^\S[^\r\n\u000B\u000C\u0085\u2028\u2029]*\S$/u.test(row.language)) {
       throw new Error(`Fixture line ${line}: language must be a single-line trimmed string of >= 2 Unicode code points`);
     }
     // Validate optional baseline fields whenever present (even on custom reference corpora)

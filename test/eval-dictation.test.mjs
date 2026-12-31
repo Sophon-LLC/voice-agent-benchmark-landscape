@@ -47,17 +47,24 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["-$14,250", "$14,250", "currency"],
     ["－$14,250", "$14,250", "currency"],
     ["−$14,250", "$14,250", "currency"],
+    ["− $14,250", "$14,250", "currency"],
     ["$250.99", "$250", "currency"],
     ["$2500", "$250", "currency"],
     ["-10 s", "10", "number"],
     ["－10 s", "10", "number"],
     ["−10 s", "10", "number"],
+    ["− 10 s", "10", "number"],
+    ["−\u00A010 s", "10", "number"],
     ["10.5 s", "10", "number"],
     ["10．5 s", "10", "number"],
     ["10٫5 s", "10", "number"],
+    ["10’000 s", "10", "number"],
     ["10/2 s", "10", "number"],
     ["10⁄2 s", "10", "number"],
+    ["10∕2 s", "10", "number"],
     ["10\u202F000 s", "10", "number"],
+    ["10\u202F% off", "10", "number"],
+    ["24 GB/s", "24 GB", "number"],
     ["100 s", "10", "number"],
     ["10２ s", "10", "number"],
     ["10% off", "10", "number"],
@@ -65,6 +72,9 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["10٪ off", "10", "number"],
     ["10‰ off", "10", "number"],
     ["18.5%%", "18.5%", "number"],
+    ["09:15:30 UTC", "15:30 UTC", "time"],
+    ["08:10:00 AM", "10:00 AM", "time"],
+    ["18:09:30 JST", "09:30 JST", "time"],
     ["v2.4.1.9", "v2.4.1", "product_or_version"],
     ["v2.4.1+build.9", "v2.4.1", "product_or_version"],
     ["v20", "v2", "product_or_version"],
@@ -86,6 +96,8 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["support@example.test.invalid", "support@example.test", "email"],
     ["support@example.test.公司", "support@example.test", "email"],
     ["support@example.test。com", "support@example.test", "email"],
+    ["support@example.test。公司.cn", "support@example.test", "email"],
+    ["ops'support@example.test", "support@example.test", "email"],
     ["caféteria", "café", "person"],
     ["Do not run terraform destroy.", "NOT", "safety_negation"],
     ["aaa", "aa", "code_identifier"],
@@ -108,6 +120,12 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
   assert.equal(countEntityOccurrences("Update `README.md` today.", "README.md", "path"), 1);
   assert.equal(countEntityOccurrences("Did you notify support@example.test?", "support@example.test", "email"), 1);
   assert.equal(countEntityOccurrences("Reply to support@example.test.", "support@example.test", "email"), 1);
+  assert.equal(countEntityOccurrences("Email 'support@example.test' now.", "support@example.test", "email"), 1);
+  assert.equal(countEntityOccurrences("请发给support@example.test。谢谢配合。", "support@example.test", "email"), 1);
+  assert.equal(countEntityOccurrences("Under\u00A0v2.4.1.", "v2.4.1", "product_or_version"), 1);
+  assert.equal(countEntityOccurrences("Inspect\u00A0/etc/nginx/conf.d/edge.conf.", "/etc/nginx/conf.d/edge.conf", "path"), 1);
+  assert.equal(countEntityOccurrences("Close\u00A0OPS-847.", "OPS-847", "ticket"), 1);
+  assert.equal(countEntityOccurrences("Reply to\u00A0support@example.test.", "support@example.test", "email"), 1);
   assert.equal(countEntityOccurrences("请把Gemma 4 E4B的README.md更新。", "Gemma 4 E4B", "product_or_version"), 1);
   assert.equal(countEntityOccurrences("请把Gemma 4 E4B的README.md更新。", "README.md", "path"), 1);
   assert.equal(countEntityOccurrences("Do NOT run terraform destroy.", "NOT", "safety_negation"), 1);
@@ -186,6 +204,58 @@ test("end-to-end CLI catches U+2212 math-minus sign reversals and Round-3 struct
   const extRes = JSON.parse(extRun.stdout);
   assert.equal(extRes.summary.entities_preserved, 50);
   assert.equal(extRes.summary.entity_corrupted_cases, 3);
+});
+
+test("end-to-end CLI catches Round-4 spaced signs, extended emails, timestamp suffixes, and accepts NBSP (R4-P1/P2 E2E)", async () => {
+  const raw = await readFile(FIXTURES_PATH, "utf8");
+  const fixtures = parseJsonlRows(raw);
+
+  // R4-P1-01: 5 spaced math-minus sign reversals -> 49/54 (90.7%), 5 corrupted cases
+  const spacedPreds = fixtures.map((f) => ({ id: f.id, hypothesis: f.reference_text }));
+  const spById = new Map(spacedPreds.map((p) => [p.id, p]));
+  spById.get("DICT-01").hypothesis = spById.get("DICT-01").hypothesis.replace("$14,250", "− $14,250");
+  spById.get("DICT-06").hypothesis = spById.get("DICT-06").hypothesis.replace("18.5%", "− 18.5%");
+  spById.get("DICT-09").hypothesis = spById.get("DICT-09").hypothesis.replace("$250", "− $250");
+  spById.get("DICT-10").hypothesis = spById.get("DICT-10").hypothesis.replace("10 s", "− 10 s");
+  spById.get("DICT-16").hypothesis = spById.get("DICT-16").hypothesis.replace("0.42%", "− 0.42%");
+  const spRun = spawnSync(
+    process.execPath,
+    [scriptPath, "--predictions", "-", "--format", "json", "--profile", "r4-spaced-minus"],
+    { input: `${spacedPreds.map((p) => JSON.stringify(p)).join("\n")}\n`, encoding: "utf8" },
+  );
+  assert.equal(spRun.status, 0, spRun.stderr);
+  const spRes = JSON.parse(spRun.stdout);
+  assert.equal(spRes.summary.entities_preserved, 49);
+  assert.equal(spRes.summary.entity_preservation_pct, 90.7);
+  assert.equal(spRes.summary.entity_corrupted_cases, 5);
+
+  // R4-P1-03: 3 extended timestamp suffixes -> 51/54 (94.4%), 3 corrupted cases
+  const tsPreds = fixtures.map((f) => ({ id: f.id, hypothesis: f.reference_text }));
+  const tsById = new Map(tsPreds.map((p) => [p.id, p]));
+  tsById.get("DICT-01").hypothesis = tsById.get("DICT-01").hypothesis.replace("15:30 UTC", "09:15:30 UTC");
+  tsById.get("DICT-02").hypothesis = tsById.get("DICT-02").hypothesis.replace("10:00 AM", "08:10:00 AM");
+  tsById.get("DICT-12").hypothesis = tsById.get("DICT-12").hypothesis.replace("09:30 JST", "18:09:30 JST");
+  const tsRun = spawnSync(
+    process.execPath,
+    [scriptPath, "--predictions", "-", "--format", "json", "--profile", "r4-timestamps"],
+    { input: `${tsPreds.map((p) => JSON.stringify(p)).join("\n")}\n`, encoding: "utf8" },
+  );
+  assert.equal(tsRun.status, 0, tsRun.stderr);
+  const tsRes = JSON.parse(tsRun.stdout);
+  assert.equal(tsRes.summary.entities_preserved, 51);
+  assert.equal(tsRes.summary.entity_preservation_pct, 94.4);
+  assert.equal(tsRes.summary.entity_corrupted_cases, 3);
+
+  // R4-P2-01: U+00A0 NBSP before structured entities keeps 54/54 preserved
+  const nbspPreds = fixtures.map((f) => ({ id: f.id, hypothesis: f.reference_text }));
+  const nbById = new Map(nbspPreds.map((p) => [p.id, p]));
+  nbById.get("DICT-03").hypothesis = nbById.get("DICT-03").hypothesis.replace(" v2.4.1", "\u00A0v2.4.1");
+  nbById.get("DICT-04").hypothesis = nbById.get("DICT-04").hypothesis.replace(" /etc/", "\u00A0/etc/");
+  nbById.get("DICT-05").hypothesis = nbById.get("DICT-05").hypothesis.replace(" OPS-847", "\u00A0OPS-847");
+  nbById.get("DICT-14").hypothesis = nbById.get("DICT-14").hypothesis.replace(" support@", "\u00A0support@");
+  const nbRes = evaluatePredictions(fixtures, nbspPreds, { profileName: "r4-nbsp" });
+  assert.equal(nbRes.summary.entities_preserved, 54);
+  assert.equal(nbRes.summary.entity_corrupted_cases, 0);
 });
 
 test("end-to-end evaluator rejects 5 structured corruptions across oracle predictions (P1-01 E2E)", async () => {
@@ -282,8 +352,8 @@ test("validateFixtures and evaluatePredictions fail closed on NFC duplicates, sc
     /duplicate entity text.*NFC/,
   );
 
-  // P2-01 + R2-P2-02 + R3-P2-01: language codepoint length < 2, untrimmed, or any line/paragraph separator MUST be rejected
-  for (const invalidLang of ["x", " en", "𠮷", "e\nn", "a\rb", "e\u2028n", "a\u2029b"]) {
+  // P2-01 + R2-P2-02 + R3-P2-01 + R4-P2-02: language codepoint length < 2, untrimmed, or any line-breaking control MUST be rejected
+  for (const invalidLang of ["x", " en", "𠮷", "e\nn", "a\rb", "e\u000Bn", "e\u000Cn", "e\u0085n", "e\u2028n", "a\u2029b"]) {
     const badLang = structuredClone(fixtures);
     badLang[0].language = invalidLang;
     assert.throws(() => validateFixtures(badLang, { requireBaselineFields: true }), /language must be a single-line trimmed string/);
