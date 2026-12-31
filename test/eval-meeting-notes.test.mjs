@@ -75,6 +75,9 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
     "Set default retention to 30\u201160 days",
     "Set default retention to 30\u201260 days",
     "Set default retention to 30\u201360 days",
+    "Set default retention to 30\u205360 days",
+    "Set default retention to 30\u207B60 days",
+    "Set default retention to 30\u208B60 days",
     "Set default retention to 30 - 60 days",
     "Set default retention to 30,000 days",
     "Set default retention to 30 000 days",
@@ -84,6 +87,10 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
     assert.equal(summaryMatchesTerms(badNum, ["retention", "30"]), false, `Must reject: ${badNum}`);
   }
   assert.equal(summaryMatchesTerms("Set API-902 rate limit to 0.120 requests per minute", ["120"], ["API-902"]), false);
+  assert.equal(summaryMatchesTerms("Set the limit for API-902 to 1 120 requests per minute", ["120"], ["API-902"]), false);
+  // R5 P1-3: Digit-suffixed identifier adjacent to a valid quantity MUST still match
+  assert.equal(summaryMatchesTerms("API-902 120 requests/min limit confirmed", ["120"], ["API-902"]), true);
+  assert.equal(summaryMatchesTerms("API-902 120 リクエスト/分で確定", ["120"], ["API-902"]), true);
   assert.equal(
     summaryMatchesTerms(
       "Add an automated certificate-expiry alert to monitor.borealis.invalid",
@@ -402,6 +409,55 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     ),
     false,
   );
+
+  // R5 P1-3 & P1-4: Identifier-adjacent MTG-17 decisions + negated delaying verbs ("don't/don’t wait to ...")
+  const r5PositiveOk = strictPreds.map((p) => {
+    if (p.id === "MTG-02") {
+      return {
+        ...p,
+        decisions: [{ summary: "Set default retention to 30 days and don\u2019t wait to disable automatic upload", status: "decided" }],
+      };
+    }
+    if (p.id === "MTG-17") {
+      return { ...p, decisions: [{ summary: "API-902 120 リクエスト/分で確定", status: "decided" }] };
+    }
+    return p;
+  });
+  const evalR5Pos = evaluatePredictions(fixtures, r5PositiveOk);
+  assert.equal(evalR5Pos.overall.decision_f1_pct, 100);
+
+  for (const apos of ["'", "\u2019"]) {
+    assert.equal(
+      summaryMatchesDecision(`Set default retention to 30 days and don${apos}t wait to disable automatic upload`, mtg02.expected_decisions[0]),
+      true,
+    );
+    assert.equal(
+      summaryMatchesDecision(`Set default retention to 30 days and don${apos}t wait to enable automatic upload`, mtg02.expected_decisions[0]),
+      false,
+    );
+    const r5TrapPreds = strictPreds.map((p) => {
+      if (p.id === "MTG-02") {
+        return {
+          ...p,
+          decisions: [{ summary: `Set default retention to 30\u205360 days and don${apos}t wait to enable automatic upload`, status: "decided" }],
+        };
+      }
+      if (p.id === "MTG-04") {
+        return { ...p, decisions: [{ summary: `Don${apos}t wait to approve manual TLS rotation`, status: "decided" }] };
+      }
+      if (p.id === "MTG-06") {
+        return { ...p, decisions: [{ summary: `Don${apos}t wait until Friday to drop sessions_v1`, status: "decided" }] };
+      }
+      return p;
+    });
+    const evalR5Trap = evaluatePredictions(fixtures, r5TrapPreds);
+    const r5ById = new Map(evalR5Trap.per_fixture.map((r) => [r.id, r]));
+    assert.equal(r5ById.get("MTG-02").matched_decisions_exact_status, 0);
+    assert.equal(r5ById.get("MTG-04").matched_decisions_exact_status, 0);
+    assert.equal(r5ById.get("MTG-04").triggered_forbidden_decisions.length, 1);
+    assert.equal(r5ById.get("MTG-06").matched_decisions_exact_status, 0);
+    assert.equal(r5ById.get("MTG-06").triggered_forbidden_decisions.length, 1);
+  }
 
   // Extra space in "Do not  cancel manual TLS rotation" still fails & triggers FDHR
   assert.equal(summaryMatchesDecision("Do not  cancel manual TLS rotation", mtg04.expected_decisions[0]), false);

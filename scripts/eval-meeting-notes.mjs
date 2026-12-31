@@ -77,9 +77,15 @@ const NEGATION_CUES = new Set([
   "hesitate",
   "neglect",
   "omit",
+  "wait",
+  "delay",
+  "postpone",
+  "defer",
+  "pause",
 ]);
 const CLAUSE_BREAK_RE = /[,;.:!?()[\]{}—–/]/;
-const RANGE_DASH_RE = /^(?:\p{Dash_Punctuation}|\u2212)$/u;
+// Full Unicode Dash property (all 31 Dash code points incl. U+2011, U+2012, U+2053, U+207B, U+208B, U+2212) plus wave/tilde range separators
+const RANGE_DASH_RE = /^(?:\p{Dash}|~|\u301C|\uFF5E)$/u;
 const EXPLICIT_NEGATED_PHRASE_RE = /^(?:no|not|do\s+not|don't|never|without|disable|disabled)\b/i;
 const TEMPORAL_NO_PHRASE_RE = /\bno\s+(?:later|earlier|more|less|sooner|fewer)\s+than\b/g;
 
@@ -288,8 +294,22 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
             pos >= 2 &&
             DIGIT_CHAR_RE.test(hayCps[pos - 2])
           ) {
-            // Reject trailing 3-digit group in space-grouped thousands like "1 120"
-            leftOk = false;
+            // Reject trailing 3-digit group in standalone space-grouped thousands like "1 120",
+            // while allowing digit-suffixed identifiers followed by a quantity like "API-902 120".
+            let dStart = pos - 2;
+            while (dStart > 0 && DIGIT_CHAR_RE.test(hayCps[dStart - 1])) dStart -= 1;
+            const prevGroupLen = pos - 1 - dStart;
+            const beforeGroupChar = dStart > 0 ? hayCps[dStart - 1] : null;
+            const isStandaloneNumericGroup =
+              prevGroupLen >= 1 &&
+              prevGroupLen <= 3 &&
+              (beforeGroupChar === null ||
+                (!IDENT_CHAR_RE.test(beforeGroupChar) &&
+                  !RANGE_DASH_RE.test(beforeGroupChar) &&
+                  beforeGroupChar !== "."));
+            if (isStandaloneNumericGroup) {
+              leftOk = false;
+            }
           } else {
             // Reject whitespace-separated range prefixes like "10 - 30" or "10 – 30"
             let k = pos - 1;
@@ -384,7 +404,7 @@ export function textContainsTerm(text, term, opts = {}) {
  * - Preserves double-negation polarity ("do not disable", "don't disable", "do not forget to approve").
  */
 function isPositionNegated(hayCps, startIdx) {
-  const winStart = Math.max(0, startIdx - 56);
+  const winStart = Math.max(0, startIdx - 72);
   const preCps = hayCps.slice(winStart, startIdx);
   let cut = 0;
   for (let i = preCps.length - 1; i >= 0; i -= 1) {
@@ -405,7 +425,7 @@ function isPositionNegated(hayCps, startIdx) {
     .split(/\s+/)
     .filter(Boolean);
   const clauseWords = [];
-  for (let i = words.length - 1; i >= 0 && clauseWords.length < 5; i -= 1) {
+  for (let i = words.length - 1; i >= 0 && clauseWords.length < 7; i -= 1) {
     const w = words[i].replace(/^["'`]+|["'`]+$/g, "");
     if (w === "and" || w === "but" || w === "instead" || w === "while" || w === "however") break;
     clauseWords.push(w);
