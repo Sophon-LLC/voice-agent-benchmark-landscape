@@ -470,7 +470,43 @@ const TOPIC_NOUN_FALLBACK_TERMS = new Set([
   "合意",
 ]);
 const CLAUSE_BIND_SPLIT_RE =
-  /(?:\.(?=\s|$)|[!?;。！？；\n]|(?:,\s*|\s+)(?:but|however|whereas|while|yet)\s+|(?:,\s*|\s+)and\s+(?=(?:do\s+not|don't|dont|never|not)\b))+/i;
+  /(?:\.(?=\s|$)|[!?;。！？；\n]|(?:,\s*|\s+)(?:but|however|whereas|while)\s+|,\s*yet\s+|,\s+and\s+|(?:,\s*|\s+)and\s+(?=(?:(?:we|they|it|he|she|you|i)\s+)?(?:do\s+not|don't|dont|never|not|won't|will\s+not|cannot|can't|should\s+not|shouldn't|is\s+not|isn't|are\s+not|aren't)\b))+/i;
+const PASSIVE_DITRANSITIVE_PARTICIPLES = new Set([
+  "given",
+  "sent",
+  "shown",
+  "told",
+  "asked",
+  "offered",
+  "granted",
+  "provided",
+  "assigned",
+  "handed",
+  "issued",
+  "left",
+  "paid",
+  "owed",
+  "denied",
+  "promised",
+  "brought",
+  "fed",
+  "taught",
+  "lent",
+  "awarded",
+  "allocated",
+  "delivered",
+  "served",
+  "mailed",
+  "emailed",
+  "forwarded",
+  "passed",
+  "returned",
+  "reported",
+  "logged",
+  "raised",
+  "filed",
+  "submitted",
+]);
 const NOMINAL_CANCEL_TERMS = [
   "cancel",
   "cancelled",
@@ -976,9 +1012,10 @@ function validateIsoCalendarDate(val, label) {
  */
 function checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr) {
   const hLen = hayCps.length;
-  // Do NOT treat "," or ";" as URL delimiters because both are valid inside RFC 3986 / WHATWG userinfo
-  // (e.g. "https://monitor.borealis.invalid;user@example.org/", "https://user;id@中国monitor.borealis.invalid/").
-  const isUrlDelim = (ch) => /[\s"'`<>()[\]{}]/.test(ch);
+  // Do NOT treat ",", ";", "'", "(", or ")" as unconditional URL delimiters because all five are valid inside
+  // RFC 3986 / WHATWG userinfo (e.g. "https://monitor.borealis.invalid(user)@example.org/",
+  // "https://monitor.borealis.invalid'user@example.org/", "https://user(name)@monitor.borealis.invalid/").
+  const isUrlDelim = (ch) => /[\s"`<>[\]{}]/.test(ch);
   let tokStart = pos;
   while (tokStart > 0 && !isUrlDelim(hayCps[tokStart - 1])) tokStart -= 1;
   let tokEnd = rightIdx;
@@ -1004,10 +1041,17 @@ function checkExplicitUrlAuthority(hayCps, pos, rightIdx, needleStr) {
     }
   }
   let urlSlice = span.slice(schemeStart, authEnd);
-  // Allow a single trailing sentence punctuation mark at the very end of the token when no path/slash follows
-  // (e.g. "Visit https://monitor.borealis.invalid.", "Check https://monitor.borealis.invalid, then notify.")
-  if (authEnd === span.length && /[.,;\u3002]$/.test(urlSlice)) {
-    urlSlice = urlSlice.slice(0, -1);
+  // Strip balanced prose wrapper/sentence punctuation ONLY at the very end when no path/slash follows
+  // (e.g. "(https://monitor.borealis.invalid)", "'https://monitor.borealis.invalid'", "https://monitor.borealis.invalid,")
+  if (authEnd === span.length) {
+    if (/[.,;\u3002]$/.test(urlSlice)) {
+      urlSlice = urlSlice.slice(0, -1);
+    }
+    if (schemeStart > 0 && span[schemeStart - 1] === "(" && urlSlice.endsWith(")")) {
+      urlSlice = urlSlice.slice(0, -1);
+    } else if (schemeStart > 0 && span[schemeStart - 1] === "'" && urlSlice.endsWith("'")) {
+      urlSlice = urlSlice.slice(0, -1);
+    }
   }
   try {
     const parsedHost = new URL(urlSlice).hostname;
@@ -1579,7 +1623,9 @@ function isSubordinateNegativeObject(tokens, origTokens, noIdx, subVerbTok, sawI
   if (subVerbTok && INTRANSITIVE_SUB_VERBS.has(subVerbTok)) return false;
   const n1 = tokens[noIdx + 1];
   const n2 = tokens[noIdx + 2];
-  if (PARTICIPIAL_OBJECT_CONTROL_VERBS.has(n1) || FINITE_AUX_WORDS.has(n1)) {
+  // A preposition immediately after "no <n1>" ("no engineers on duty", "no operator without training") is a
+  // post-nominal modifier of ONE negative subject NP, never the start of a separate matrix subject.
+  if (PARTICIPIAL_OBJECT_CONTROL_VERBS.has(n1) || FINITE_AUX_WORDS.has(n1) || SUBJ_PP_BOUNDARY_PREPS.has(n2)) {
     return false;
   }
   const n1IsPluralObj = isBarePluralMatrixSubject(n1) && !SUBJECT_MODIFIER_WORDS.has(n1);
@@ -1849,9 +1895,15 @@ function findInnerClauseFloor(tokens, origTokens = null) {
       predEnd += 1;
     }
     // Advance past a subordinate negative direct object ("have raised no objections | Kenji will ...",
-    // "are given no instructions | Lukas Weber will ...", "have given no consent | the team will ...") while
-    // preserving modified singular and plural negative matrix subjects ("no senior Linux engineers on duty should ...").
-    if (!sawSubNeg && predEnd + 2 < tokens.length && tokens[predEnd] === "no") {
+    // "are given no instructions | Lukas Weber will ...", "are logging no errors | staff will ...") while
+    // skipping non-passive copular predicates ("if tests are green no Linux engineers should ...",
+    // "if tests are green no engineers on duty should ...").
+    const isCopularAdjPredicate =
+      COPULA_WORDS.has(tokens[subAuxIdx]) &&
+      Boolean(predVerbTok) &&
+      !predVerbTok.endsWith("ing") &&
+      !PASSIVE_DITRANSITIVE_PARTICIPLES.has(predVerbTok);
+    if (!sawSubNeg && !isCopularAdjPredicate && predEnd + 2 < tokens.length && tokens[predEnd] === "no") {
       let nextAuxIdx = -1;
       for (let m = predEnd + 2; m < tokens.length; m += 1) {
         if (FINITE_AUX_WORDS.has(tokens[m])) {
@@ -2371,18 +2423,17 @@ function isNominalPredicativelyCancelled(sent) {
     for (const pos of positions) {
       if (isPositionNegated(hayCps, pos, origCps)) continue;
       if (NOMINAL_CANCEL_PARTICIPLES.has(term)) {
-        // Distinguish attributive NP modifiers ("the previously cancelled manual rotation", "the cancelled rotation")
-        // from active or passive cancellation predicates ("The team cancelled manual rotation...",
-        // "Manual rotation ... is cancelled").
+        // Distinguish attributive NP modifiers ("[DET] cancelled ...", "[DET] [ADV] cancelled ...", e.g.
+        // "the cancelled manual rotation", "the previously cancelled ...", "the now cancelled ...") from
+        // active or passive cancellation predicates ("Manual rotation ... was recently cancelled",
+        // "We recently cancelled manual rotation ...", "The team cancelled manual rotation ...").
         const beforeStr = hayCps.slice(Math.max(0, pos - 40), pos).join("");
         const beforeWords = beforeStr.trim().split(/\s+/).filter(Boolean);
         const prev1 = beforeWords.length >= 1 ? beforeWords[beforeWords.length - 1] : null;
-        const isAttributiveMod =
-          prev1 !== null &&
-          !COPULA_WORDS.has(prev1) &&
-          (DETERMINER_WORDS.has(prev1) ||
-            POSITIVE_SUBJECT_DETERMINERS.has(prev1) ||
-            ATTRIBUTIVE_CANCEL_ADVERBS.has(prev1));
+        const prev2 = beforeWords.length >= 2 ? beforeWords[beforeWords.length - 2] : null;
+        const isDet = (w) => w !== null && (DETERMINER_WORDS.has(w) || POSITIVE_SUBJECT_DETERMINERS.has(w));
+        const isCancelAdv = (w) => w !== null && (isSpineAdverb(w) || ATTRIBUTIVE_CANCEL_ADVERBS.has(w));
+        const isAttributiveMod = isDet(prev1) || (isDet(prev2) && isCancelAdv(prev1));
         if (isAttributiveMod) continue;
       }
       return true;
@@ -2424,6 +2475,8 @@ function groupMatchesPolarity(summary, terms, { bindSentence = null, checkNomina
   // preserving "Perform manual rotation of the staging TLS certificate. Cancel the reminder.", "Set retention to
   // 30 days, but do not set a reminder.", and "Export the German bundle but do not publish it."
   const clauses = summary
+    .normalize("NFC")
+    .replace(/[\u2018\u2019\u02BC]/g, "'")
     .split(CLAUSE_BIND_SPLIT_RE)
     .map((s) => s.trim())
     .filter(Boolean);
