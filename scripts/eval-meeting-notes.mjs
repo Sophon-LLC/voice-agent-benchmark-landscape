@@ -419,8 +419,258 @@ const DECIMAL_SEP_RE = /^[.\uFF0E\uFE52\u066B]$/;
 const GROUPING_SEP_RE = /^[,\uFF0C\uFE50\u066C'_]$/;
 const IDENT_SEP_RE = /^[-._]$/;
 const DOMAIN_SEP_RE = /^[-._\u3002\uFF0E\uFF61]$/;
+const DOMAIN_EXPLICIT_DOT_RE = /^[.\uFF0E\uFF61]$/;
+const DOMAIN_TLD_RE = /\.(?:[a-z]{2,}|xn--[a-z0-9-]+)$/i;
 const DOMAIN_LABEL_CHAR_RE = /^[\p{L}\p{N}_]$/u;
+const LOWERCASE_ASCII_DNS_RE = /^[a-z0-9-]$/;
 const LATIN_LETTER_RE = /^\p{Script=Latin}$/u;
+const NUMERIC_MAGNITUDE_PREFIX_RE = /[十百千万萬亿億兆]\s*$/;
+const NUMERIC_LEFT_NEG_RE = /(?:不是|而非|不再是|非)\s*$|\b(?:instead\s+of|rather\s+than)\s+$/i;
+const NUMERIC_MAGNITUDE_SUFFIX_RE = /^\s*(?:[十百千万萬亿億兆倍]|(?:thousand|million|billion|trillion)\b)/i;
+const NUMERIC_JA_UNIT = "(?:件|回|次|日|天|秒|分|時間|リクエスト|\\/分|\\/秒|req\\/min|rpm)";
+const NUMERIC_JA_FROM_RANGE_RE = new RegExp(
+  `^[\\s\\u3000]*(?:${NUMERIC_JA_UNIT})?[\\s\\u3000]*(?:から[^。！？!?\\n,;]*?\\d|を[^。！？!?\\n,;]{0,8}\\d[^。！？!?\\n,;]{0,8}(?:に変更|に引き上げ|に引き下げ|に増|に減|に改|へ変更|へ))`,
+);
+const NUMERIC_JA_NEG_REPLACE_RE = new RegExp(
+  `^[\\s\\u3000]*(?:${NUMERIC_JA_UNIT})?[\\s\\u3000]*(?:のまま)?(?:ではなく|じゃなく|でなく|ではない|じゃない|にせず|にしない|としない|とはしない|に設定せず|に設定しない|に確定しない|をやめ|を取り消|を撤回|以外|未満)`,
+);
+const NUMERIC_ZH_REPLACE_RE =
+  /^[\s\u3000]*(?:次|条|个|天|日|秒|分|分钟|小时)?[\s\u3000]*(?:改为|改成|调整为|变成|变更为|变更|提高到|提升到|降至|降到|到)[^。！？!?\n,;]*?\d/;
+const NUMERIC_EN_TO_RANGE_RE = /^\s*(?:(?:[a-z/]+\s+)?to\s+\d|(?:→|⇒|->)\s*\d)/i;
+const INTRANSITIVE_SUB_VERBS = new Set([
+  "agree",
+  "agrees",
+  "agreed",
+  "object",
+  "objects",
+  "objected",
+  "wait",
+  "waits",
+  "waited",
+  "fail",
+  "fails",
+  "failed",
+  "opt",
+  "opts",
+  "opted",
+  "log",
+  "logs",
+  "logged",
+  "vote",
+  "votes",
+  "voted",
+  "apply",
+  "applies",
+  "applied",
+  "reply",
+  "replies",
+  "replied",
+  "respond",
+  "responds",
+  "responded",
+  "consent",
+  "consents",
+  "consented",
+  "comply",
+  "complies",
+  "complied",
+  "proceed",
+  "proceeds",
+  "proceeded",
+  "hesitate",
+  "hesitates",
+  "hesitated",
+  "concur",
+  "concurs",
+  "concurred",
+  "dissent",
+  "dissents",
+  "dissented",
+  "arrive",
+  "arrives",
+  "arrived",
+  "stay",
+  "stays",
+  "stayed",
+  "remain",
+  "remains",
+  "remained",
+  "continue",
+  "continues",
+  "continued",
+  "intervene",
+  "intervenes",
+  "intervened",
+  "participate",
+  "participates",
+  "participated",
+]);
+const SUBJECT_MODIFIER_WORDS = new Set([
+  "staff",
+  "systems",
+  "operations",
+  "ops",
+  "business",
+  "security",
+  "support",
+  "engineering",
+  "admin",
+  "administrative",
+  "external",
+  "internal",
+  "senior",
+  "junior",
+  "lead",
+  "principal",
+  "oncall",
+  "on-call",
+  "guest",
+  "unverified",
+  "unauthorized",
+  "untrained",
+  "temporary",
+  "contract",
+  "third-party",
+  "team",
+  "platform",
+  "product",
+  "release",
+  "billing",
+  "finance",
+  "legal",
+  "compliance",
+  "customer",
+  "client",
+  "service",
+  "automated",
+  "manual",
+  "other",
+  "single",
+  "individual",
+  "new",
+  "existing",
+  "current",
+  "active",
+  "inactive",
+  "registered",
+  "approved",
+  "verified",
+  "qualified",
+  "eligible",
+  "designated",
+  "assigned",
+  "primary",
+  "secondary",
+  "backup",
+  "regional",
+  "local",
+  "remote",
+  "mobile",
+  "web",
+  "api",
+  "database",
+  "backend",
+  "frontend",
+  "devops",
+  "sre",
+  "qa",
+  "it",
+  "hr",
+  "accounts",
+  "sales",
+  "communications",
+]);
+const SUBORDINATE_OBJECT_NOUNS = new Set([
+  "objection",
+  "consent",
+  "approval",
+  "permission",
+  "confirmation",
+  "feedback",
+  "evidence",
+  "proof",
+  "reason",
+  "notice",
+  "input",
+  "action",
+  "change",
+  "error",
+  "issue",
+  "question",
+  "concern",
+  "complaint",
+  "request",
+  "blocker",
+  "warning",
+  "response",
+  "reply",
+  "comment",
+  "exception",
+  "override",
+  "form",
+  "ticket",
+  "record",
+  "report",
+]);
+const ROLE_HEAD_NOUNS = new Set([
+  "member",
+  "members",
+  "operator",
+  "operators",
+  "user",
+  "users",
+  "administrator",
+  "administrators",
+  "admin",
+  "admins",
+  "manager",
+  "managers",
+  "engineer",
+  "engineers",
+  "person",
+  "people",
+  "staff",
+  "lead",
+  "leads",
+  "owner",
+  "owners",
+  "developer",
+  "developers",
+  "reviewer",
+  "reviewers",
+  "employee",
+  "employees",
+  "analyst",
+  "analysts",
+  "account",
+  "accounts",
+  "agent",
+  "agents",
+  "client",
+  "clients",
+  "representative",
+  "representatives",
+  "contractor",
+  "contractors",
+  "specialist",
+  "specialists",
+  "architect",
+  "architects",
+  "director",
+  "directors",
+  "officer",
+  "officers",
+  "coordinator",
+  "coordinators",
+  "supervisor",
+  "supervisors",
+  "technician",
+  "technicians",
+  "worker",
+  "workers",
+  "team",
+  "teams",
+]);
 const EXPLICIT_NEGATED_PHRASE_RE = /^(?:no|not|do\s+not|don't|never|without|disable|disabled)\b/i;
 const TEMPORAL_NO_PHRASE_RE = /\bno\s+(?:later|earlier|more|less|sooner|fewer)\s+than\b/g;
 const CONCESSIVE_NO_MATTER_RE = /\bno\s+matter\b/g;
@@ -598,7 +848,8 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
   if (nLen === 0 || nLen > hLen) return { hayCps, positions: [] };
 
   const isEmailToken = resolvedMode === "exact_token" && needleStr.includes("@");
-  const isDomainLikeToken = resolvedMode === "exact_token" && (needleStr.includes("@") || needleStr.includes("."));
+  const isDomainLikeToken =
+    resolvedMode === "exact_token" && (needleStr.includes("@") || DOMAIN_TLD_RE.test(needleStr));
   const isPureNumeric = resolvedMode === "lexical" && PURE_NUMERIC_RE.test(needleStr);
   const firstCp = needleCps[0];
   const lastCp = needleCps[nLen - 1];
@@ -681,6 +932,12 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
               }
             }
           }
+          if (leftOk) {
+            const leftTail = hayCps.slice(Math.max(0, pos - 24), pos).join("");
+            if (NUMERIC_MAGNITUDE_PREFIX_RE.test(leftTail) || NUMERIC_LEFT_NEG_RE.test(leftTail)) {
+              leftOk = false;
+            }
+          }
         }
       } else if (isEmailToken) {
         if (EMAIL_LOCAL_NEIGHBOR_RE.test(prev)) {
@@ -705,14 +962,20 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
           }
           if (k >= 0) {
             if (isDomainLikeToken && sawIdeographicStop) {
-              // Treat U+3002 on the left as a domain separator only for ASCII hostname labels or multi-label IDN prefixes,
+              // Treat U+3002 on the left as a domain separator only for lowercase ASCII DNS labels or explicit
+              // dot-separated IDN prefixes (e.g. "backup。monitor.borealis.invalid", "cn.例子。monitor.borealis.invalid"),
               // so ordinary CJK sentence boundaries ("確認完了。monitor.borealis.invalid") remain valid.
-              if (ALNUM_CHAR_RE.test(hayCps[k])) {
-                leftOk = false;
-              } else if (DOMAIN_LABEL_CHAR_RE.test(hayCps[k])) {
+              if (DOMAIN_LABEL_CHAR_RE.test(hayCps[k])) {
                 let m = k;
-                while (m >= 0 && (DOMAIN_LABEL_CHAR_RE.test(hayCps[m]) || hayCps[m] === "-")) m -= 1;
-                if (m >= 1 && DOMAIN_SEP_RE.test(hayCps[m]) && DOMAIN_LABEL_CHAR_RE.test(hayCps[m - 1])) {
+                let allLowerAsciiDns = true;
+                while (m >= 0 && (DOMAIN_LABEL_CHAR_RE.test(hayCps[m]) || hayCps[m] === "-")) {
+                  if (!LOWERCASE_ASCII_DNS_RE.test(hayCps[m])) allLowerAsciiDns = false;
+                  m -= 1;
+                }
+                if (
+                  allLowerAsciiDns ||
+                  (m >= 1 && DOMAIN_EXPLICIT_DOT_RE.test(hayCps[m]) && DOMAIN_LABEL_CHAR_RE.test(hayCps[m - 1]))
+                ) {
                   leftOk = false;
                 }
               }
@@ -766,6 +1029,18 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
               }
             }
           }
+          if (rightOk) {
+            const rightTail = hayCps.slice(rightIdx, Math.min(hLen, rightIdx + 32)).join("");
+            if (
+              NUMERIC_MAGNITUDE_SUFFIX_RE.test(rightTail) ||
+              NUMERIC_JA_FROM_RANGE_RE.test(rightTail) ||
+              NUMERIC_JA_NEG_REPLACE_RE.test(rightTail) ||
+              NUMERIC_ZH_REPLACE_RE.test(rightTail) ||
+              NUMERIC_EN_TO_RANGE_RE.test(rightTail)
+            ) {
+              rightOk = false;
+            }
+          }
         }
       } else {
         const sepRe = isDomainLikeToken ? DOMAIN_SEP_RE : IDENT_SEP_RE;
@@ -781,15 +1056,21 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
           if (k < hLen) {
             if (isDomainLikeToken && sawIdeographicStop) {
               // Ideographic full stop U+3002 acts as a domain label separator in WHATWG URL/IDNA when followed
-              // by a Latin/ASCII hostname label (e.g. "monitor.borealis.invalid。backup.example") or a multi-label
-              // IDN continuation (e.g. "monitor.borealis.invalid。例子.cn"), while still allowing ordinary CJK
-              // prose ending with "。" at sentence end ("monitor.borealis.invalid。次の確認をお願いします").
-              if (ALNUM_CHAR_RE.test(hayCps[k])) {
-                rightOk = false;
-              } else if (DOMAIN_LABEL_CHAR_RE.test(hayCps[k])) {
+              // by a lowercase ASCII DNS label (e.g. "monitor.borealis.invalid。backup.example", "monitor.borealis.invalid。evil")
+              // or an explicit dot-separated IDN continuation (e.g. "monitor.borealis.invalid。例子.cn"), while
+              // preserving ordinary CJK sentence boundaries ("monitor.borealis.invalid。Mei 负责回归测试。",
+              // "monitor.borealis.invalid。回归测试由Mei负责。审计日志由Kenji更新。").
+              if (DOMAIN_LABEL_CHAR_RE.test(hayCps[k])) {
                 let m = k;
-                while (m < hLen && (DOMAIN_LABEL_CHAR_RE.test(hayCps[m]) || hayCps[m] === "-")) m += 1;
-                if (m + 1 < hLen && DOMAIN_SEP_RE.test(hayCps[m]) && DOMAIN_LABEL_CHAR_RE.test(hayCps[m + 1])) {
+                let allLowerAsciiDns = true;
+                while (m < hLen && (DOMAIN_LABEL_CHAR_RE.test(hayCps[m]) || hayCps[m] === "-")) {
+                  if (!LOWERCASE_ASCII_DNS_RE.test(hayCps[m])) allLowerAsciiDns = false;
+                  m += 1;
+                }
+                if (
+                  allLowerAsciiDns ||
+                  (m + 1 < hLen && DOMAIN_EXPLICIT_DOT_RE.test(hayCps[m]) && DOMAIN_LABEL_CHAR_RE.test(hayCps[m + 1]))
+                ) {
                   rightOk = false;
                 }
               }
@@ -955,6 +1236,43 @@ function isBarePluralMatrixSubject(word) {
   );
 }
 
+function isSubordinateNegativeObject(tokens, noIdx, subVerbTok, sawInOutParticle, nextAuxIdx) {
+  if (sawInOutParticle || noIdx + 2 >= tokens.length || tokens[noIdx] !== "no") return false;
+  if (subVerbTok && INTRANSITIVE_SUB_VERBS.has(subVerbTok)) return false;
+  const n1 = tokens[noIdx + 1];
+  const n2 = tokens[noIdx + 2];
+  if (PARTICIPIAL_OBJECT_CONTROL_VERBS.has(n1) || FINITE_AUX_WORDS.has(n1) || SUBJECT_MODIFIER_WORDS.has(n1)) {
+    return false;
+  }
+  if (
+    POSITIVE_SUBJECT_DETERMINERS.has(n2) ||
+    n2 === "no" ||
+    NEGATIVE_SUBJECT_PRONOUNS.has(n2) ||
+    PERSONAL_SUBJECT_PRONOUNS.has(n2)
+  ) {
+    return true;
+  }
+  const n1IsPluralObj = isBarePluralMatrixSubject(n1);
+  const n1IsObjectNoun = n1IsPluralObj || SUBORDINATE_OBJECT_NOUNS.has(n1);
+  if (!n1IsObjectNoun) return false;
+  if (isBarePluralMatrixSubject(n2)) return true;
+  if (
+    nextAuxIdx >= noIdx + 3 &&
+    nextAuxIdx <= noIdx + 4 &&
+    (n1IsPluralObj || (!ROLE_HEAD_NOUNS.has(n2) && (nextAuxIdx === noIdx + 3 || !ROLE_HEAD_NOUNS.has(tokens[noIdx + 3]))))
+  ) {
+    return true;
+  }
+  if (
+    noIdx + 3 < tokens.length &&
+    (isSpineAdverb(tokens[noIdx + 3]) || tokens[noIdx + 3] === "never") &&
+    (n1IsPluralObj || !ROLE_HEAD_NOUNS.has(n2))
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function findInnerClauseFloor(tokens) {
   let floor = 0;
   for (let k = tokens.length - 1; k >= 1; k -= 1) {
@@ -977,11 +1295,41 @@ function findInnerClauseFloor(tokens) {
   }
   if (subIdx < 0) return floor;
 
-  // Estimate end of the subordinate clause's first verbal predicate (handles both contracted "haven't asked"
-  // and expanded "have not asked" / "have already raised") so Priority A never breaks on a subordinate verb.
+  // Estimate end of the subordinate clause's first verbal predicate (handling bare, determined, and multi-word
+  // subordinate subjects like "the operators have not asked", "the operators haven't asked", "the senior operators
+  // have not asked", as well as aux-free "the operators ask") so Priority A never breaks on a subordinate verb.
   let subVerbEnd = subIdx + 3;
+  let subVerbTok = null;
+  let subSawInOutParticle = false;
   {
-    let p = subIdx + 2;
+    let p = subIdx + 1;
+    while (p < tokens.length && (POSITIVE_SUBJECT_DETERMINERS.has(tokens[p]) || DETERMINER_WORDS.has(tokens[p]))) {
+      p += 1;
+    }
+    if (p < tokens.length) p += 1; // subordinate subject head
+    // Handle multi-word subordinate subjects before a finite aux (e.g. "the senior operators have not asked")
+    if (
+      p < tokens.length &&
+      !FINITE_AUX_WORDS.has(tokens[p]) &&
+      !DIRECT_NEG_WORDS.has(tokens[p]) &&
+      !isSpineAdverb(tokens[p])
+    ) {
+      for (let m = p + 1; m <= Math.min(tokens.length - 1, p + 2); m += 1) {
+        const w = tokens[m];
+        if (FINITE_AUX_WORDS.has(w)) {
+          p = m;
+          break;
+        }
+        if (
+          DIRECT_NEG_WORDS.has(w) ||
+          PERSONAL_SUBJECT_PRONOUNS.has(w) ||
+          OBJECT_CONTROL_TO_VERBS.has(w) ||
+          CAUSATIVE_BARE_VERBS.has(w)
+        ) {
+          break;
+        }
+      }
+    }
     while (
       p < tokens.length &&
       (FINITE_AUX_WORDS.has(tokens[p]) ||
@@ -991,20 +1339,27 @@ function findInnerClauseFloor(tokens) {
     ) {
       p += 1;
     }
-    if (p < tokens.length) p += 1;
+    if (p < tokens.length) {
+      subVerbTok = tokens[p];
+      p += 1;
+    }
     if (p < tokens.length && (tokens[p] === "in" || tokens[p] === "out" || tokens[p] === "up")) {
+      if (tokens[p] === "in" || tokens[p] === "out") subSawInOutParticle = true;
       p += 1;
     }
     subVerbEnd = Math.max(subIdx + 3, p);
   }
 
   // Priority A: Leftmost matrix personal subject pronoun starting the main clause after the subordinate predicate.
-  // Stop scanning once an imperative/control matrix boundary ("do not allow ...") strictly after subVerbEnd is reached.
-  for (let k = subIdx + 3; k < tokens.length - 1; k += 1) {
+  // Stop scanning once an imperative/control matrix boundary ("do not allow ...") at or after subVerbEnd is reached.
+  for (let k = subVerbEnd; k < tokens.length - 1; k += 1) {
     const tok = tokens[k];
     if (
-      k >= subVerbEnd &&
-      (tok === "do" || tok === "don't" || tok === "dont" || OBJECT_CONTROL_TO_VERBS.has(tok) || CAUSATIVE_BARE_VERBS.has(tok))
+      tok === "do" ||
+      tok === "don't" ||
+      tok === "dont" ||
+      OBJECT_CONTROL_TO_VERBS.has(tok) ||
+      CAUSATIVE_BARE_VERBS.has(tok)
     ) {
       break;
     }
@@ -1048,37 +1403,28 @@ function findInnerClauseFloor(tokens) {
       if (DIRECT_NEG_WORDS.has(tokens[predEnd])) sawSubNeg = true;
       predEnd += 1;
     }
+    const predVerbTok = predEnd < tokens.length ? tokens[predEnd] : null;
     if (predEnd < tokens.length) predEnd += 1; // subordinate verb / predicate head
     let sawInOutParticle = false;
     if (predEnd < tokens.length && (tokens[predEnd] === "in" || tokens[predEnd] === "out" || tokens[predEnd] === "up")) {
       if (tokens[predEnd] === "in" || tokens[predEnd] === "out") sawInOutParticle = true;
       predEnd += 1;
     }
-    // Advance past a subordinate negative direct object ("have raised no objection/objections", "have given no
-    // consent", "have brought up no issues", "have signed no forms") ONLY when positive evidence shows a separate
-    // matrix subject immediately follows (a bare plural subject like "engineers" or a head determiner like "the").
-    // Singular modified negative subjects ("no staff member", "no authorized user", "no user with admin access")
-    // are never skipped.
-    if (
-      !sawSubNeg &&
-      !sawInOutParticle &&
-      predEnd + 2 < tokens.length &&
-      tokens[predEnd] === "no" &&
-      !PARTICIPIAL_OBJECT_CONTROL_VERBS.has(tokens[predEnd + 1]) &&
-      !FINITE_AUX_WORDS.has(tokens[predEnd + 1]) &&
-      (isBarePluralMatrixSubject(tokens[predEnd + 2]) ||
-        POSITIVE_SUBJECT_DETERMINERS.has(tokens[predEnd + 2]) ||
-        tokens[predEnd + 2] === "no" ||
-        NEGATIVE_SUBJECT_PRONOUNS.has(tokens[predEnd + 2]))
-    ) {
-      let hasLaterAux = false;
+    // Advance past a subordinate negative direct object ("have raised no objections | Kenji will ...",
+    // "have raised no objection | engineers will ...", "have given no consent | the team will ...") while
+    // preserving modified singular and plural negative matrix subjects ("no staff members should", "no staff member").
+    if (!sawSubNeg && predEnd + 2 < tokens.length && tokens[predEnd] === "no") {
+      let nextAuxIdx = -1;
       for (let m = predEnd + 2; m < tokens.length; m += 1) {
         if (FINITE_AUX_WORDS.has(tokens[m])) {
-          hasLaterAux = true;
+          nextAuxIdx = m;
           break;
         }
       }
-      if (hasLaterAux) {
+      if (
+        nextAuxIdx >= 0 &&
+        isSubordinateNegativeObject(tokens, predEnd, predVerbTok, sawInOutParticle, nextAuxIdx)
+      ) {
         predEnd += 2;
       }
     }
@@ -1123,27 +1469,21 @@ function findInnerClauseFloor(tokens) {
   // Priority C: Auxiliary-free subordinate clause followed by a matrix clause (negative imperative,
   // quantified/determined subject, or bare noun / proper-name subject right before the sole matrix finite auxiliary).
   let soleMatrixAuxIdx = -1;
-  for (let k = subIdx + 3; k < tokens.length; k += 1) {
+  for (let k = subVerbEnd; k < tokens.length; k += 1) {
     if (FINITE_AUX_WORDS.has(tokens[k])) {
       soleMatrixAuxIdx = k;
       break;
     }
   }
   const scanEnd = soleMatrixAuxIdx >= 0 ? soleMatrixAuxIdx : tokens.length;
-  for (let k = subIdx + 3; k < scanEnd; k += 1) {
+  for (let k = subVerbEnd; k < scanEnd; k += 1) {
     const tok = tokens[k];
     if (
       tok === "no" &&
       soleMatrixAuxIdx >= k + 3 &&
-      tokens[k - 1] !== "in" &&
-      tokens[k - 1] !== "out" &&
-      !PARTICIPIAL_OBJECT_CONTROL_VERBS.has(tokens[k + 1]) &&
-      (isBarePluralMatrixSubject(tokens[k + 2]) ||
-        POSITIVE_SUBJECT_DETERMINERS.has(tokens[k + 2]) ||
-        tokens[k + 2] === "no" ||
-        NEGATIVE_SUBJECT_PRONOUNS.has(tokens[k + 2]))
+      isSubordinateNegativeObject(tokens, k, k === subVerbEnd ? subVerbTok : tokens[k - 1], k === subVerbEnd ? subSawInOutParticle : (tokens[k - 1] === "in" || tokens[k - 1] === "out"), soleMatrixAuxIdx)
     ) {
-      // Subordinate negative direct object ("ask no questions | engineers will ...", "raised no objections | engineers will ...")
+      // Subordinate negative direct object ("ask no questions | engineers will ...", "signed no forms | Kenji will ...")
       return k + 2;
     }
     if (
@@ -1156,13 +1496,13 @@ function findInnerClauseFloor(tokens) {
       return k;
     }
   }
-  if (soleMatrixAuxIdx >= subIdx + 3) {
+  if (soleMatrixAuxIdx >= subVerbEnd) {
     const auxTok = tokens[soleMatrixAuxIdx];
     if (auxTok === "do" || auxTok === "don't" || auxTok === "dont") {
       // Negative imperative matrix opening ("if users ask | do not allow ...", "if users ask | don't agree ...")
       return soleMatrixAuxIdx;
     }
-    if (soleMatrixAuxIdx >= subIdx + 4) {
+    if (soleMatrixAuxIdx >= subVerbEnd + 1) {
       // Bare noun or proper name directly before matrix finite auxiliary ("admins will ...", "Kenji will ...")
       return soleMatrixAuxIdx - 1;
     }
@@ -1217,13 +1557,15 @@ function findOutermostMatrixControlVerb(tokens, start, end, verbSet, { checkPart
         inRel = false;
       } else if (
         !hasLaterFiniteAux &&
-        ((relAuxSeen && relVerbAfterAux) ||
-          (!relAuxSeen && (relPronoun === "who" ? relLexicalCount >= 1 : relLexicalCount >= 2))) &&
+        ((relAuxSeen && relVerbAfterAux) || (!relAuxSeen && relLexicalCount >= 1)) &&
         tok === "never" &&
         k + 1 <= end &&
-        verbSet.has(tokens[k + 1])
+        verbSet.has(tokens[k + 1]) &&
+        !(checkParticipial && k + 1 === end && end + 1 < tokens.length && SUBJECT_CONTROL_TO_VERBS.has(tokens[end + 1]))
       ) {
-        // Matrix adverbial negation directly before a lexical matrix control verb ("users that we trust never allow ...")
+        // Matrix adverbial negation directly before a lexical matrix control verb ("operators that objected never allow ...",
+        // "users that we trust never allow ..."), while keeping object-relative proper-name clauses ("that Kenji never
+        // authorizes plan to", "that Kenji never authorizes are going to") inside relative scope.
         inRel = false;
       } else {
         if (FINITE_AUX_WORDS.has(tok)) {

@@ -163,10 +163,17 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(textContainsTerm("Send to compliance@cedar.invalid.例子.cn", "compliance@cedar.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid--backup.example", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002backup.example", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002evil", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002例子.cn", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on cn.例子\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("確認完了\u3002monitor.borealis.invalidを監視", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("更新 monitor.borealis.invalid\u3002Mei 负责回归测试\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("更新 monitor.borealis.invalid\u3002回归测试由Mei负责\u3002审计日志由Kenji更新\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  // R17 P1-4: version tokens (v2.4.1) are NOT domain-like and must accept CJK sentence boundaries
+  assert.equal(textContainsTerm("PR #418 纳入 v2.4.1\u3002Mei 负责回归测试\u3002", "v2.4.1", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("PR #418 纳入 v2.4.1\u3002回归测试由Mei负责\u3002审计日志由Kenji更新\u3002", "v2.4.1", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("PR #418 纳入 v2.4.1.2", "v2.4.1", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Cut rc-2 by Wednesday", "rc-2", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Cut rc-20 by Wednesday", "rc-2", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Cut rc-2-draft by Wednesday", "rc-2", { mode: "exact_token" }), false);
@@ -947,6 +954,21 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     ["even if users have logged out no staff member should disable automatic upload", false],
     ["if users respond no staff member should disable automatic upload", false],
     ["if users complain no staff member should disable automatic upload", false],
+    // R17 P1-1..P1-3: named/plural subjects, determined subordinate subjects, and short "that" relatives before "never"
+    ["if operators have raised no objections Kenji will enable automatic upload", false],
+    ["if operators have raised no objections Kenji will disable automatic upload", true],
+    ["if operators have raised no objections Kenji Sato will enable automatic upload", false],
+    ["if operators agree no staff members should enable automatic upload", true],
+    ["if operators agree no staff members should disable automatic upload", false],
+    ["even if the operators have not asked we allow them to enable automatic upload", false],
+    ["even if the operators have not asked we allow them to disable automatic upload", true],
+    ["even if the operators haven't asked we allow them to enable automatic upload", false],
+    ["operators that objected never allow anyone to enable automatic upload", true],
+    ["operators that objected never allow anyone to disable automatic upload", false],
+    ["operators that failed never allow anyone to enable automatic upload", true],
+    ["operators that failed never allow anyone to disable automatic upload", false],
+    ["operators that Kenji never authorizes plan to enable automatic upload", false],
+    ["operators that Kenji never authorizes plan to disable automatic upload", true],
   ]) {
     assert.equal(
       summaryMatchesDecision(`Set default retention to 30 days and ${suffix}`, mtg02.expected_decisions[0]),
@@ -954,15 +976,53 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
       `MTG-02 mismatch for: ${suffix}`,
     );
   }
-  // R16 P1-3b: MTG-17 standalone Japanese trailing punctuation controls pass end-to-end
+  // R17 P1-4: Chinese version summaries on MTG-16 must score 100% end-to-end
+  const mtg16 = fixtures.find((f) => f.id === "MTG-16");
+  for (const zhOk of [
+    "PR #418 纳入 v2.4.1。",
+    "PR #418 纳入 v2.4.1。Mei 负责回归测试。",
+    "PR #418 纳入 v2.4.1。回归测试由Mei负责。审计日志由Kenji更新。",
+  ]) {
+    assert.equal(summaryMatchesDecision(zhOk, mtg16.expected_decisions[0]), true, zhOk);
+    const zhEval = evaluatePredictions(
+      fixtures,
+      strictPreds.map((p) => (p.id === "MTG-16" ? { ...p, decisions: [{ summary: zhOk, status: "decided" }] } : p)),
+    );
+    assert.equal(zhEval.overall.decision_f1_pct, 100, zhOk);
+  }
+  // R16 P1-3b & R17 P1-5: MTG-17 standalone Japanese controls pass while magnitude/range/replacement corruptions fail end-to-end
   const mtg17 = fixtures.find((f) => f.id === "MTG-17");
-  for (const jpOk of ["API-902の上限を120。", "API-902の上限を120\uFF0E"]) {
+  for (const jpOk of [
+    "API-902の上限を120。",
+    "API-902の上限を120\uFF0E",
+    "API-902の上限を毎分120件に設定。",
+    "API-902の上限を60から120に変更。",
+  ]) {
     assert.equal(summaryMatchesDecision(jpOk, mtg17.expected_decisions[0]), true, jpOk);
     const jpEval = evaluatePredictions(
       fixtures,
       strictPreds.map((p) => (p.id === "MTG-17" ? { ...p, decisions: [{ summary: jpOk, status: "decided" }] } : p)),
     );
     assert.equal(jpEval.overall.decision_f1_pct, 100, jpOk);
+  }
+  for (const jpBad of [
+    "API-902の上限を毎分120万件に変更。",
+    "API-902の上限を120から240に変更。",
+    "API-902の上限を毎分120件から240件に変更。",
+    "API-902の上限を毎分120ではなく240に設定。",
+    "API-902の上限を毎分120件ではなく240件に設定。",
+    "API-902の上限を毎分120ではない。",
+    "API-902の上限120を240に変更。",
+    "API-902の上限を120→240に変更。",
+    "API-902の上限を毎分120に設定しない。",
+  ]) {
+    assert.equal(summaryMatchesDecision(jpBad, mtg17.expected_decisions[0]), false, `MTG-17 must reject: ${jpBad}`);
+    const jpBadEval = evaluatePredictions(
+      fixtures,
+      strictPreds.map((p) => (p.id === "MTG-17" ? { ...p, decisions: [{ summary: jpBad, status: "decided" }] } : p)),
+    );
+    const row17 = jpBadEval.per_fixture.find((r) => r.id === "MTG-17");
+    assert.equal(row17.matched_decisions_exact_status, 0, `MTG-17 E2E must reject: ${jpBad}`);
   }
   for (const mtg06Summary of [
     "Keep sessions_v1 intact. Do not allow the new script to drop sessions_v1",
@@ -993,6 +1053,9 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Operators that we trust will not allow anyone to drop sessions_v1",
     "Operators that we trust will not let anyone drop sessions_v1",
     "We have not authorized operators to be the first to drop sessions_v1",
+    "If operators agree no staff members should drop sessions_v1",
+    "Operators that objected never allow anyone to drop sessions_v1",
+    "Operators that failed never allow anyone to drop sessions_v1",
     "Even if operators haven't asked we will not allow anyone they trust to drop sessions_v1",
     "If operators ask Kenji will not agree to drop sessions_v1",
     "If operators opt in no operator should ever be allowed to drop sessions_v1",
@@ -1054,6 +1117,11 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Operators that Kenji did not authorize plan to drop sessions_v1",
     "Operators that Kenji never authorizes are going to drop sessions_v1",
     "If operators have signed no forms engineers will drop sessions_v1",
+    "If operators have raised no objections Kenji will drop sessions_v1",
+    "If operators have raised no objections Kenji Sato will drop sessions_v1",
+    "Even if the operators have not asked we allow them to drop sessions_v1",
+    "Even if the operators haven't asked we allow them to drop sessions_v1",
+    "Operators that Kenji never authorizes plan to drop sessions_v1",
   ]) {
     const r10Bad = strictPreds.map((p) =>
       p.id === "MTG-06"
