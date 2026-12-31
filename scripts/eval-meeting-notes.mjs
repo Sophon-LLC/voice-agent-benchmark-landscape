@@ -819,7 +819,7 @@ const ZH_POST_TOPIC_NEG_RE = new RegExp(
   `^[\\s\\u3000，,]*(?:已|已经|将|会|决定|暂|先|都|均|均已|全部)?${ZH_NEG_HEAD}\\s*(?:再|继续|予|予以)?\\s*(?:被|遭|受|获)?\\s*(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|跑|完成|写|做|改|查|测|修|建|录|旋转|轮换)`,
 );
 const ZH_CLAUSE_ACTION_NEG_RE = new RegExp(
-  `(?:^|[\\s，、,；;。！？!?:：])(?:(?:我们|我|团队|大家|[A-Za-z][A-Za-z0-9_-]*(?:\\s+[A-Za-z][A-Za-z0-9_-]*)?)\\s*)?(?:决定|确认|同意|已|已经)?${ZH_NEG_HEAD}\\s*(?:再|继续)?\\s*(?:把|将|被)?\\s*(?:(?:在|于|向|对|给|替|为|按|从)[^，、,；;。！？!?\\n]{1,28})?(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|跑|完成|记录|编写|写|做|改|查|测|修|建|录|归档|修复|共享|共有)`,
+  `(?:^|[\\s，、,；;。！？!?:：])(?:(?:但|但是|不过|却|然而|其实|实际上|还是|而且|并|并且)\\s*)?(?:(?:我们|我|团队|大家|[A-Za-z][A-Za-z0-9_-]*(?:\\s+[A-Za-z][A-Za-z0-9_-]*)?)\\s*)?(?:决定|确认|同意|已|已经)?${ZH_NEG_HEAD}\\s*(?:再|继续)?\\s*(?:把|将|被)?\\s*(?:(?:在|于|向|对|给|替|为|按|从)[^，、,；;。！？!?\\n]{1,28})?(?:发送|发布|发放|发起|发|执行|进行|启用|开启|打开|保留|纳入|合进|设置|设定|批准|采用|实施|提交|创建|安排|推送|导出|更新|补齐|跑完|跑|完成|记录|编写|写|做|改|查|测|修|建|录|归档|修复|共享|共有)`,
 );
 const JA_POST_VERB_NEG_RE =
   /^[\s\u3000]*(?:(?:は|も|とは|と|には|に)?(?:し(?:ない|ません|なかった|ませんでした|ないで|ていない|ていません|ていなかった|てない|たくない|たくありません|てはならない|てはいけない|てはなりません|てはいけません|てはだめ|てはダメ|ちゃいけない|ちゃだめ)|せず|でき(?:ない|ません|なかった|ませんでした)|され(?:ない|ません|なかった|ませんでした|ないで)|するな)|(?:するべき|すべき|べき|済み)?(?:では|で|じゃ)(?:ない|なく|ありません|なかった))/;
@@ -3480,7 +3480,7 @@ const PAREN_CONTRASTIVE_OBJECT_RE = new RegExp(
   "i",
 );
 const PAREN_TEMPORAL_OR_ADJUNCT_START_RE =
-  /^(?:this\s+(?:sprint|week|month|quarter|cycle|release|iteration|year|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|next\s+[a-z]+|tomorrow|tonight|today|now|soon|later|again|here|there|yet|anymore|before|after|until|during|under|for|in|on|at|by|with|without|from)\b/i;
+  /^(?:this\s+(?:sprint|week|month|quarter|cycle|release|iteration|year|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|next\s+[a-z]+|tomorrow|tonight|today|now|soon|later|again|here|there|yet|anymore|anyone|anybody|anything|anywhere|everyone|everybody|to|into|onto|through|across|over|via|before|after|until|during|under|for|in|on|at|by|with|without|from)\b/i;
 
 function hostUsesVerbStem(hostText, baseVerb) {
   const low = baseVerb.toLowerCase();
@@ -4213,7 +4213,7 @@ export function summaryMatchesTriggerGroups(summary, triggerGroups) {
       if (
         !groupMatchesPolarity(summary, group, {
           checkNominalCancellation: true,
-          retractTargetOpts: { restGroups },
+          retractTargetOpts: { restGroups: restGroups.length > 0 ? restGroups : [group] },
           bindSentence: (sent, cIdx, clauses) => {
             if (restGroups.every((rg) => rg.some((variant) => textContainsTerm(sent, variant, { mode: "lexical" })))) {
               return true;

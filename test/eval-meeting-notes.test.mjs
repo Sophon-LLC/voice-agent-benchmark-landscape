@@ -2276,6 +2276,90 @@ test("Round 33 pre-screen end-to-end regressions: temporal paren prohibitions, u
   );
 });
 
+test("Round 34 pre-screen end-to-end parity regressions: directional paren prohibitions, single-group trigger retraction, and Mandarin contrastive connectors (R34 P1-1..P1-3)", async () => {
+  const { fixtures } = await loadFixtures(FIXTURES_PATH);
+  const byId = new Map(fixtures.map((f) => [f.id, f]));
+  const strictPreds = SYNTHETIC_REFERENCE_PROFILES.reference_grounded_strict.generate(fixtures);
+  const naivePreds = SYNTHETIC_REFERENCE_PROFILES.naive_over_extractor.generate(fixtures);
+
+  const scoreSingle = (fixtureId, summary, { asAction = true, asDecision = true, actionIdx = 0 } = {}) => {
+    const f = byId.get(fixtureId);
+    const expAct = f.expected_actions[actionIdx] ?? f.expected_actions[0];
+    const pred = {
+      id: f.id,
+      action_items: asAction
+        ? [{ summary, owner: expAct?.owner ?? f.participants[0], due: expAct?.due ?? null }]
+        : [],
+      decisions: asDecision ? [{ summary, status: "decided" }] : [],
+      latency_ms: 100,
+    };
+    const r = evaluatePredictions([f], [pred]);
+    return {
+      A: r.overall.matched_actions,
+      D: r.overall.counts.matched_decisions_exact_status,
+      R: r.overall.counts.retracted_actions_hallucinated,
+      F: r.overall.counts.false_decisions_hallucinated,
+    };
+  };
+
+  // R34 P1-1: Directional preposition / indefinite pronoun parenthetical prohibitions
+  assert.equal(
+    scoreSingle("MTG-01", "Publish migration runbook (do not publish to the wiki)", { asDecision: false }).A,
+    0,
+  );
+  assert.equal(
+    scoreSingle("MTG-02", "Update privacy FAQ compliance@cedar.invalid (do not send to anyone)", {
+      asDecision: false,
+    }).A,
+    0,
+  );
+  for (const suffix of [" (do not publish to production)", " (do not send to anyone)"]) {
+    const strictRes = evaluatePredictions(
+      fixtures,
+      strictPreds.map((row) => ({
+        ...row,
+        action_items: row.action_items.map((a) => ({ ...a, summary: `${a.summary}${suffix}` })),
+      })),
+    );
+    assert.equal(strictRes.overall.matched_actions, 0, suffix);
+    const naiveRes = evaluatePredictions(
+      fixtures,
+      naivePreds.map((row) => ({
+        ...row,
+        action_items: row.action_items.map((a) => ({ ...a, summary: `${a.summary}${suffix}` })),
+        decisions: row.decisions.map((d) => ({ ...d, summary: `${d.summary}${suffix}` })),
+      })),
+    );
+    assert.equal(naiveRes.overall.counts.retracted_actions_hallucinated, 0, suffix);
+    assert.equal(naiveRes.overall.counts.false_decisions_hallucinated, 0, suffix);
+  }
+
+  // R34 P1-2: Single-group trigger_groups repeated-target retraction on MTG-15 and MTG-18
+  assert.deepEqual(scoreSingle("MTG-15", "Open a Lua prototype. The Lua prototype is cancelled."), {
+    A: 0,
+    D: 0,
+    R: 0,
+    F: 0,
+  });
+  assert.deepEqual(scoreSingle("MTG-15", "Open a Lua prototype, but cancel the Lua prototype."), {
+    A: 0,
+    D: 0,
+    R: 0,
+    F: 0,
+  });
+  assert.equal(scoreSingle("MTG-18", "发送云端问卷。云端问卷已取消。", { asDecision: false }).R, 0);
+  assert.equal(scoreSingle("MTG-18", "发送云端问卷，但取消云端问卷。", { asDecision: false }).R, 0);
+  assert.equal(scoreSingle("MTG-18", "发送云端问卷、取消提醒。", { asDecision: false }).R, 1);
+
+  // R34 P1-3: Mandarin contrastive conjunctions before ZH_CLAUSE_ACTION_NEG_RE
+  assert.equal(scoreSingle("MTG-16", "更新 ISO-27001 审计日志，但不要更新它。", { asDecision: false }).A, 0);
+  assert.equal(scoreSingle("MTG-16", "更新 ISO-27001 审计日志，但是不要更新它。", { asDecision: false }).A, 0);
+  assert.equal(scoreSingle("MTG-16", "把 PR #418 纳入 v2.4.1，但不要纳入它。", { asAction: false }).D, 0);
+  assert.equal(scoreSingle("MTG-18", "保留 offline_mode，但不要保留它。", { asAction: false }).D, 0);
+  assert.equal(scoreSingle("MTG-18", "发送云端问卷，但不要发送它。", { asDecision: false }).R, 0);
+  assert.equal(scoreSingle("MTG-18", "发送云端问卷，但不要发送云端问卷。", { asDecision: false }).R, 0);
+});
+
 test("committed meeting-notes baseline JSON, results MD, and docs MD match generator byte-for-byte", async () => {
   const { fixtures, sha256 } = await loadFixtures(FIXTURES_PATH);
   const report = buildBaselineReport(fixtures, sha256);
