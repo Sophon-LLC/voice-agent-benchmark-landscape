@@ -14,6 +14,9 @@
     "eval:dictation": "node scripts/eval-dictation.mjs",
     "eval:dictation:baseline": "node scripts/eval-dictation.mjs --write-baseline",
     "eval:dictation:check": "node scripts/eval-dictation.mjs --check-baseline",
+    "eval:safety": "node scripts/eval-voice-action-safety.mjs",
+    "eval:safety:baseline": "node scripts/eval-voice-action-safety.mjs --write-baseline",
+    "eval:safety:check": "node scripts/eval-voice-action-safety.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"

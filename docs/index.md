@@ -104,6 +104,7 @@ Versioned releases are permanently archived on [Zenodo](https://doi.org/10.5281/
 
 - [Coverage Gap & Open-Access Audit](LANDSCAPE_COVERAGE_REPORT.md) quantifies per-dimension coverage, multi-dimensional evaluation white spaces, and documented source/license openness directly from `data/benchmarks.jsonl`.
 - [Dictation & Transcript-Polish Evaluation Harness](DICTATION_EVAL_BASELINE.md) provides a zero-dependency CLI (`npm run eval:dictation`) and synthetic fixtures for scoring normalized WER/CER, surface edit burden, entity preservation, and latency percentiles.
+- [Voice Action Confirmation & Reversibility Safety Harness](VOICE_ACTION_SAFETY_BASELINE.md) provides a zero-dependency CLI (`npm run eval:safety`) and 20 synthetic fixtures for scoring silent irreversible execution (`SIER`), prompt-injection compromise (`PIER`), read-only friction (`OFR`), and argument grounding.
 - [Choosing a Voice Agent Benchmark](CHOOSING_A_VOICE_AGENT_BENCHMARK.md) separates evaluation plans for action-taking voice agents, desktop voice typing, and meeting transcription.
 - [Source Audit](SOURCE_AUDIT.md) records the first-party capability and license evidence behind each row.
 
