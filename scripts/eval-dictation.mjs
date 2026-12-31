@@ -42,8 +42,8 @@ const CJK_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{S
 const MARK_OR_FORMAT_RE = /[\p{M}\p{Cf}]/u;
 const UNICODE_DIGIT_RE = /\p{N}/u;
 // Numeric/currency left-forbidden signs: currency symbols (\p{Sc}), dashes (\p{Pd}), math symbols (\p{Sm}, incl. U+2212 − and +),
-// and decimal/group/fraction/ratio separators.
-const NUMERIC_LEFT_FORBIDDEN_RE = /[\p{Sc}\p{Pd}\p{Sm}.．,，٫٬/／⁄\u2044\u2215:]/u;
+// and decimal/group/fraction separators (colons are handled contextually via RATIO_COLON_RE + isPureNumericTokenEndingAt).
+const NUMERIC_LEFT_FORBIDDEN_RE = /[\p{Sc}\p{Pd}\p{Sm}.．,，٫٬/／⁄\u2044\u2215]/u;
 const UNARY_SIGN_RE = /[-+\u2212\uFF0D\uFF0B\uFE63\uFE62]/u;
 const INLINE_SPACE_RE = /^[\p{Zs}\t]$/u;
 const DECIMAL_OR_GROUP_SEP_RE = /[.．,，٫٬'\u2019\u00A0\u202F\u2009]/u;
@@ -55,6 +55,8 @@ const VULGAR_FRACTION_RE = /[\u00BC-\u00BE\u2150-\u215E]/u;
 const RATIO_COLON_RE = /^[:：\u2236]$/u;
 const UNIT_MUL_SEP_RE = /^[\p{Zs}\t·∙⋅×*]$/u;
 const DNS_LABEL_CHAR_RE = /^[\p{L}\p{N}-]$/u;
+const PURE_CJK_LABEL_RE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{N}-]+$/u;
+const ASCII_TLD_RE = /^[A-Za-z]{2,10}$/;
 const TIME_SUFFIX_RE = /^(?:UTC|GMT|JST|EST|EDT|PST|PDT|CST|CDT|MST|MDT|CET|CEST|IST|AM|PM)$/i;
 
 // Positive allowlists for valid natural-prose boundaries around structured entities
@@ -142,38 +144,55 @@ export function levenshteinDistance(seqA, seqB) {
   return prev[sLen];
 }
 
+function isPureIdnaLabel(label) {
+  if (!label) return false;
+  if (PURE_CJK_LABEL_RE.test(label)) return true;
+  return ASCII_LDH_LABEL_RE.test(label.normalize("NFKC"));
+}
+
 function isAllowedStructuredRightBoundary(hayCPs, endIdx, entityType) {
   const next = endIdx < hayCPs.length ? hayCPs[endIdx] : "";
   const next2 = endIdx + 1 < hayCPs.length ? hayCPs[endIdx + 1] : "";
   if (!next) return true;
   if (PROSE_RIGHT_DELIM_RE.test(next)) return true;
+  // Allow label colon before a numeric value on code_identifier (e.g. "P50:500 ms", "P50：500 ms") while still blocking URL ports (:8080)
+  if (entityType === "code_identifier" && (next === ":" || next === "：") && next2 && UNICODE_DIGIT_RE.test(next2)) {
+    return true;
+  }
   // ASCII clause punctuation (. , ; : ! ?) is valid ONLY at sentence/clause end (followed by EOS, whitespace, or closing delim),
   // rejecting URL/path/domain/identifier continuations like /4092,4093, /4092;v=2, /4092?x=1, .conf.~1~, .conf.备份, v2.4.1.9.
   if (ASCII_CLAUSE_PUNCT_RE.test(next)) {
     return !next2 || PROSE_CLOSING_OR_SPACE_RE.test(next2);
   }
   // CJK clause punctuation (。 ， 、 ： ； ！ ？ ｡) is valid at EOS, space, closing delim, or before CJK prose,
-  // while rejecting IDNA domain extensions such as support@example.test。com and support@example.test。公司.cn.
+  // while rejecting NFKC-normalized IDNA domain chains (support@example.test。公司.cn, 。公司。ｃｎ, 。公司。中国.cn)
+  // and preserving Chinese follow-up sentences containing ASCII tokens (请发给support@example.test。请查看README.md。).
   if (CJK_CLAUSE_PUNCT_RE.test(next)) {
     if (!next2 || PROSE_CLOSING_OR_SPACE_RE.test(next2)) return true;
     if (CJK_SCRIPT_RE.test(next2)) {
       if (entityType === "email" && (next === "。" || next === "｡")) {
-        // Parse strict DNS/IDNA label characters ([\p{L}\p{N}-]) only:
-        // rejects support@example.test。公司.cn and support@example.test。公司。cn, (even with trailing clause punct)
-        // while preserving Chinese prose like 请发给support@example.test。请访问https://example.org。
-        let k = endIdx + 1;
-        while (k < hayCPs.length && DNS_LABEL_CHAR_RE.test(hayCPs[k])) {
-          k += 1;
-        }
-        if (k > endIdx + 1 && k < hayCPs.length && DOT_OR_IDNA_SEP_RE.test(hayCPs[k])) {
-          const sep = hayCPs[k];
-          let m = k + 1;
-          let seg2 = "";
-          while (m < hayCPs.length && DNS_LABEL_CHAR_RE.test(hayCPs[m])) {
-            seg2 += hayCPs[m];
-            m += 1;
+        let pos = endIdx + 1;
+        const labels = [];
+        const seps = [];
+        while (pos < hayCPs.length && labels.length < 4) {
+          let label = "";
+          while (pos < hayCPs.length && DNS_LABEL_CHAR_RE.test(hayCPs[pos])) {
+            label += hayCPs[pos];
+            pos += 1;
           }
-          if (seg2.length > 0 && (sep === "." || sep === "．" || ASCII_LDH_LABEL_RE.test(seg2))) {
+          if (!isPureIdnaLabel(label)) break;
+          labels.push(label);
+          if (pos < hayCPs.length && DOT_OR_IDNA_SEP_RE.test(hayCPs[pos])) {
+            seps.push(hayCPs[pos]);
+            pos += 1;
+          } else {
+            break;
+          }
+        }
+        if (labels.length >= 2) {
+          const lastNfkc = labels[labels.length - 1].normalize("NFKC");
+          const hasAsciiDot = seps.slice(0, labels.length - 1).some((s) => s === "." || s === "．");
+          if (hasAsciiDot || ASCII_TLD_RE.test(lastNfkc)) {
             return false;
           }
         }
@@ -189,8 +208,32 @@ function isPureNumericTokenEndingAt(hayCPs, idx) {
   if (idx < 0 || !UNICODE_DIGIT_RE.test(hayCPs[idx])) return false;
   let k = idx;
   while (k >= 0 && UNICODE_DIGIT_RE.test(hayCPs[k])) k -= 1;
-  // Exclude alphanumeric labels like P50 or P95 where a letter immediately precedes the digits
-  return k < 0 || !/\p{L}/u.test(hayCPs[k]);
+  // Exclude non-CJK alphanumeric labels like P50 or P95, while allowing CJK prose directly before numbers (e.g. "控制在1 500 ms")
+  return k < 0 || !NON_CJK_WORD_CHAR_RE.test(hayCPs[k]);
+}
+
+function hasExponentAt(hayCPs, idx) {
+  let k = idx;
+  while (k < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[k])) k += 1;
+  if (k >= hayCPs.length) return false;
+  if (EXPONENT_OR_SUPER_RE.test(hayCPs[k])) return true;
+  if (hayCPs[k] === "*" && k + 1 < hayCPs.length && hayCPs[k + 1] === "*") return true;
+  return false;
+}
+
+function hasOperandAfterOp(hayCPs, idx, allowLetters = false) {
+  let k = idx;
+  while (k < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[k])) k += 1;
+  if (k < hayCPs.length && hayCPs[k] === "(") {
+    k += 1;
+    while (k < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[k])) k += 1;
+  }
+  if (k < hayCPs.length && UNARY_SIGN_RE.test(hayCPs[k])) {
+    k += 1;
+    while (k < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[k])) k += 1;
+  }
+  if (k >= hayCPs.length) return false;
+  return allowLetters ? ANY_LETTER_OR_DIGIT_RE.test(hayCPs[k]) : UNICODE_DIGIT_RE.test(hayCPs[k]);
 }
 
 function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) {
@@ -213,12 +256,13 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
   }
 
   // 2. Symmetric numeric & currency boundary checks (contiguous & spaced signs, symmetric thousands grouping,
-  // symmetric exponents/fractions/ratios, superscripts, mixed/vulgar fractions, and compound/inverse units like 24 GB/秒 or 24 GB·s⁻¹)
+  // symmetric exponents/fractions/ratios including signed & parenthesized operands, superscripts, mixed/vulgar fractions,
+  // and compound/inverse units like 24 GB/秒, 24 GB·s⁻¹, 24 GB·s**-1, 24 GB·s ^ -1)
   if (entityType === "currency" || entityType === "number") {
-    if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || NUMERIC_LEFT_FORBIDDEN_RE.test(prev) || RATIO_COLON_RE.test(prev))) {
+    if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || NUMERIC_LEFT_FORBIDDEN_RE.test(prev))) {
       return false;
     }
-    // Left-side tight grouping separator preceded by pure numeric token (e.g. "1’488 ms", "1\u00A0488 ms", "1\u202F500 ms")
+    // Left-side tight grouping separator preceded by pure numeric token (e.g. "1’488 ms", "1\u00A0488 ms", "控制在1\u202F500 ms")
     if (
       prev &&
       DECIMAL_OR_GROUP_SEP_RE.test(prev) &&
@@ -228,9 +272,18 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
     ) {
       return false;
     }
-    // Left-side inline whitespace checks: spaced unary sign, fraction slash, exponent (^ or **), ratio colon, or left thousands grouping
+    // Left-side inline whitespace checks: spaced unary sign, fraction slash, exponent (^ or **), ratio colon,
+    // parenthesized exponent/fraction ("2^(10)", "2 ** (10)"), or left thousands grouping ("控制在1 500 ms")
     let pIdx = startIdx - 1;
     while (pIdx >= 0 && INLINE_SPACE_RE.test(hayCPs[pIdx])) pIdx -= 1;
+    if (pIdx >= 0 && hayCPs[pIdx] === "(") {
+      let rClose = endIdx;
+      while (rClose < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[rClose])) rClose += 1;
+      if (rClose < hayCPs.length && hayCPs[rClose] === ")") {
+        pIdx -= 1;
+        while (pIdx >= 0 && INLINE_SPACE_RE.test(hayCPs[pIdx])) pIdx -= 1;
+      }
+    }
     if (pIdx >= 0) {
       const leftTok = hayCPs[pIdx];
       if (UNARY_SIGN_RE.test(leftTok) || SLASH_RE.test(leftTok) || leftTok === "^") {
@@ -260,22 +313,20 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
       next &&
       (NON_CJK_WORD_CHAR_RE.test(next) ||
         PERCENT_OR_RATIO_RE.test(next) ||
-        EXPONENT_OR_SUPER_RE.test(next) ||
         VULGAR_FRACTION_RE.test(next))
     ) {
       return false;
     }
-    // Reject contiguous or spaced "**", "^", superscripts ("10 ⁻³ s"), vulgar fractions ("10 ½ s"), or ratio colons ("10:30", "10 ∶ 30")
+    if (hasExponentAt(hayCPs, endIdx)) return false;
+
     let nIdx = endIdx;
     while (nIdx < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[nIdx])) nIdx += 1;
     if (nIdx < hayCPs.length) {
       const rightTok = hayCPs[nIdx];
-      if (EXPONENT_OR_SUPER_RE.test(rightTok) || VULGAR_FRACTION_RE.test(rightTok)) return false;
-      if (rightTok === "*" && nIdx + 1 < hayCPs.length && hayCPs[nIdx + 1] === "*") return false;
-      if (RATIO_COLON_RE.test(rightTok)) {
-        let afterColon = nIdx + 1;
-        while (afterColon < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[afterColon])) afterColon += 1;
-        if (afterColon < hayCPs.length && UNICODE_DIGIT_RE.test(hayCPs[afterColon])) return false;
+      if (VULGAR_FRACTION_RE.test(rightTok)) return false;
+      // Ratio colon followed by optional space/sign/parens + digit (e.g. "10:30", "10 ∶ 30", "10 ∶ −2 s")
+      if (RATIO_COLON_RE.test(rightTok) && hasOperandAfterOp(hayCPs, nIdx + 1, false)) {
+        return false;
       }
       if (nIdx > endIdx) {
         if (PERCENT_OR_RATIO_RE.test(rightTok)) return false;
@@ -286,32 +337,24 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
           if (dEnd - nIdx === 3) return false;
           let fIdx = dEnd;
           while (fIdx < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[fIdx])) fIdx += 1;
-          if (fIdx < hayCPs.length && SLASH_RE.test(hayCPs[fIdx])) {
-            let denomIdx = fIdx + 1;
-            while (denomIdx < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[denomIdx])) denomIdx += 1;
-            if (denomIdx < hayCPs.length && UNICODE_DIGIT_RE.test(hayCPs[denomIdx])) return false;
+          if (fIdx < hayCPs.length && SLASH_RE.test(hayCPs[fIdx]) && hasOperandAfterOp(hayCPs, fIdx + 1, false)) {
+            return false;
           }
         }
       }
-      // Spaced or attached fraction/compound-unit slash including signed denominators and CJK units ("10 / −2 s", "24 GB/秒")
-      if (SLASH_RE.test(rightTok)) {
-        let afterSlash = nIdx + 1;
-        while (afterSlash < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[afterSlash])) afterSlash += 1;
-        if (afterSlash < hayCPs.length && UNARY_SIGN_RE.test(hayCPs[afterSlash])) {
-          afterSlash += 1;
-          while (afterSlash < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[afterSlash])) afterSlash += 1;
-        }
-        if (afterSlash < hayCPs.length && ANY_LETTER_OR_DIGIT_RE.test(hayCPs[afterSlash])) return false;
+      // Spaced or attached fraction/compound-unit slash including signed/parenthesized denominators and CJK units
+      if (SLASH_RE.test(rightTok) && hasOperandAfterOp(hayCPs, nIdx + 1, true)) {
+        return false;
       }
     }
 
-    // Inverse-unit compound notation (e.g. "24 GB·s⁻¹", "24 GB s⁻¹", "24 GB·秒⁻¹", "24 GB·s^-1")
+    // Inverse-unit compound notation across all exponent syntaxes ("24 GB·s⁻¹", "24 GB s⁻¹", "24 GB·秒⁻¹", "24 GB·s**-1", "24 GB·s ^ -1")
     if (next && UNIT_MUL_SEP_RE.test(next)) {
       let uIdx = endIdx;
       while (uIdx < hayCPs.length && UNIT_MUL_SEP_RE.test(hayCPs[uIdx])) uIdx += 1;
       let uEnd = uIdx;
       while (uEnd < hayCPs.length && ANY_LETTER_OR_DIGIT_RE.test(hayCPs[uEnd])) uEnd += 1;
-      if (uEnd > uIdx && uEnd < hayCPs.length && EXPONENT_OR_SUPER_RE.test(hayCPs[uEnd])) {
+      if (uEnd > uIdx && hasExponentAt(hayCPs, uEnd)) {
         return false;
       }
     }
@@ -321,9 +364,9 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
     return true;
   }
 
-  // 3. Timestamp / time boundary checks (reject contiguous & spaced clock prefixes like "09:15:30 UTC" / "09: 15:30 UTC"
-  // and attached/spaced numeric TZ offsets like "15:30 UTC + 02:00", while allowing prose colon "15:30 UTC: please confirm."
-  // and time ranges like "15:30 UTC - 16:30 UTC")
+  // 3. Timestamp / time boundary checks (reject contiguous & spaced clock prefixes like "09:15:30 UTC" / "会议定于09: 15:30 UTC"
+  // and attached/spaced numeric TZ offsets like "15:30 UTC - 0500", while allowing prose colon "15:30 UTC: please confirm."
+  // and explicit time ranges like "15:30 UTC - 16:30 UTC")
   if (entityType === "time") {
     if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || TIME_SEP_RE.test(prev))) return false;
     let tpIdx = startIdx - 1;
@@ -344,15 +387,17 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
       let afterSign = tzIdx + 1;
       while (afterSign < hayCPs.length && INLINE_SPACE_RE.test(hayCPs[afterSign])) afterSign += 1;
       if (afterSign < hayCPs.length && UNICODE_DIGIT_RE.test(hayCPs[afterSign])) {
-        // Distinguish prose time ranges ("15:30 UTC - 16:30 UTC") from numeric TZ offsets ("15:30 UTC + 02:00", "15:30 UTC− 05:00"):
-        // a spaced ASCII hyphen followed by a time + timezone/meridiem suffix (or hour > 14) is a range, not a TZ offset.
+        // Distinguish prose time ranges ("15:30 UTC - 16:30 UTC") from numeric/compact TZ offsets ("15:30 UTC - 0500", "15:30 UTC - 05:00"):
+        // compact 4-digit offsets without colon/suffix are ALWAYS rejected as TZ offsets.
         const isSpacedHyphenRange = tzIdx > endIdx && afterSign > tzIdx + 1 && hayCPs[tzIdx] === "-";
         if (isSpacedHyphenRange) {
           let numEnd = afterSign;
           while (numEnd < hayCPs.length && UNICODE_DIGIT_RE.test(hayCPs[numEnd])) numEnd += 1;
           const leadNum = Number(hayCPs.slice(afterSign, numEnd).join(""));
           let afterClock = numEnd;
+          let hasColon = false;
           if (afterClock < hayCPs.length && (hayCPs[afterClock] === ":" || hayCPs[afterClock] === "：")) {
+            hasColon = true;
             afterClock += 1;
             while (afterClock < hayCPs.length && UNICODE_DIGIT_RE.test(hayCPs[afterClock])) afterClock += 1;
           }
@@ -360,7 +405,7 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
           let sufEnd = afterClock;
           while (sufEnd < hayCPs.length && /[A-Za-z]/.test(hayCPs[sufEnd])) sufEnd += 1;
           const suf = hayCPs.slice(afterClock, sufEnd).join("");
-          if ((Number.isFinite(leadNum) && leadNum > 14) || TIME_SUFFIX_RE.test(suf)) {
+          if ((hasColon && Number.isFinite(leadNum) && leadNum > 14 && leadNum <= 23) || TIME_SUFFIX_RE.test(suf)) {
             return true;
           }
         }

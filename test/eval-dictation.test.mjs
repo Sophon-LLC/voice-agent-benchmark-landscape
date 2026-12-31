@@ -66,23 +66,29 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["1’488 ms", "488 ms", "number"],
     ["1\u00A0488 ms", "488 ms", "number"],
     ["1 500 ms", "500 ms", "number"],
+    ["控制在1\u202F500 ms", "500 ms", "number"],
+    ["控制在1 500 ms", "500 ms", "number"],
     ["10:30", "10", "number"],
     ["10∶30", "10", "number"],
     ["10 ∶ 30", "10", "number"],
     ["10 ∶ 30", "30", "number"],
+    ["10 ∶ −2 s", "10", "number"],
     ["10 : 2 s", "10", "number"],
     ["10: 2 s", "10", "number"],
     ["10 : 30", "30", "number"],
     ["2 / 10 s", "10", "number"],
     ["2/ 10 s", "10", "number"],
     ["10 / −2 s", "10", "number"],
+    ["10 / (−2) s", "10", "number"],
     ["10/2 s", "10", "number"],
     ["10 / 2 s", "10", "number"],
     ["10/ 2 s", "10", "number"],
     ["10⁄2 s", "10", "number"],
     ["10∕2 s", "10", "number"],
     ["2^10 s", "10", "number"],
+    ["2^(10) s", "10", "number"],
     ["2 ** 10 s", "10", "number"],
+    ["2 ** (10) s", "10", "number"],
     ["10 ** 3 s", "10", "number"],
     ["10⁻³ s", "10", "number"],
     ["10 ⁻³ s", "10", "number"],
@@ -98,6 +104,8 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["24 GB·s⁻¹", "24 GB", "number"],
     ["24 GB s⁻¹", "24 GB", "number"],
     ["24 GB·秒⁻¹", "24 GB", "number"],
+    ["24 GB·s**-1", "24 GB", "number"],
+    ["24 GB·s ^ -1", "24 GB", "number"],
     ["100 s", "10", "number"],
     ["10２ s", "10", "number"],
     ["10% off", "10", "number"],
@@ -107,6 +115,7 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["18.5%%", "18.5%", "number"],
     ["09:15:30 UTC", "15:30 UTC", "time"],
     ["09: 15:30 UTC", "15:30 UTC", "time"],
+    ["会议定于09: 15:30 UTC", "15:30 UTC", "time"],
     ["09:\u00A015:30 UTC", "15:30 UTC", "time"],
     ["09： 15:30 UTC", "15:30 UTC", "time"],
     ["08:10:00 AM", "10:00 AM", "time"],
@@ -115,6 +124,8 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["15:30 UTC + 02:00", "15:30 UTC", "time"],
     ["15:30 UTC−05:00", "15:30 UTC", "time"],
     ["15:30 UTC− 05:00", "15:30 UTC", "time"],
+    ["15:30 UTC - 0500", "15:30 UTC", "time"],
+    ["15:30 UTC - 0030", "15:30 UTC", "time"],
     ["15:30 UTC+8", "15:30 UTC", "time"],
     ["15:30 UTC+ 8", "15:30 UTC", "time"],
     ["v2.4.1.9", "v2.4.1", "product_or_version"],
@@ -141,6 +152,8 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     ["support@example.test。公司.cn", "support@example.test", "email"],
     ["support@example.test。公司。cn", "support@example.test", "email"],
     ["support@example.test。公司。cn,", "support@example.test", "email"],
+    ["support@example.test。公司。ｃｎ,", "support@example.test", "email"],
+    ["support@example.test。公司。中国.cn,", "support@example.test", "email"],
     ["support@example.test。公司。cn，", "support@example.test", "email"],
     ["support@example.test。公司。cn！", "support@example.test", "email"],
     ["support@example.test。公司。cn;", "support@example.test", "email"],
@@ -184,11 +197,17 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     countEntityOccurrences("请发给support@example.test。请访问https://example.org。", "support@example.test", "email"),
     1,
   );
+  assert.equal(countEntityOccurrences("请发给support@example.test。请查看README.md。", "support@example.test", "email"), 1);
+  assert.equal(countEntityOccurrences("请发给support@example.test。版本为v2.4.1。", "support@example.test", "email"), 1);
+  assert.equal(countEntityOccurrences("请发给support@example.test。请访问www.example.org。", "support@example.test", "email"), 1);
   assert.equal(countEntityOccurrences("15:30 UTC: please confirm.", "15:30 UTC", "time"), 1);
   assert.equal(countEntityOccurrences("15:30 UTC - 16:30 UTC", "15:30 UTC", "time"), 1);
   assert.equal(countEntityOccurrences("P50 500 ms", "500 ms", "number"), 1);
   assert.equal(countEntityOccurrences("P50: 500 ms", "500 ms", "number"), 1);
-  assert.equal(countEntityOccurrences("P95: 488 ms", "488 ms", "number"), 1);
+  assert.equal(countEntityOccurrences("P50:500 ms", "500 ms", "number"), 1);
+  assert.equal(countEntityOccurrences("P50:500 ms", "P50", "code_identifier"), 1);
+  assert.equal(countEntityOccurrences("P50：500 ms", "500 ms", "number"), 1);
+  assert.equal(countEntityOccurrences("P95:488 ms", "488 ms", "number"), 1);
   assert.equal(countEntityOccurrences("Under\u00A0v2.4.1.", "v2.4.1", "product_or_version"), 1);
   assert.equal(countEntityOccurrences("Inspect\u00A0/etc/nginx/conf.d/edge.conf.", "/etc/nginx/conf.d/edge.conf", "path"), 1);
   assert.equal(countEntityOccurrences("Close\u00A0OPS-847.", "OPS-847", "ticket"), 1);
@@ -379,6 +398,25 @@ test("end-to-end CLI catches Round-4 spaced signs, extended emails, timestamp su
   assert.equal(r7Res.summary.entities_preserved, 50);
   assert.equal(r7Res.summary.entity_preservation_pct, 92.6);
   assert.equal(r7Res.summary.entity_corrupted_cases, 4);
+
+  // R8-P1-01..05 combined 5-mutation CLI replay -> 49/54 (90.7%), 5 corrupted cases
+  const r8Preds = fixtures.map((f) => ({ id: f.id, hypothesis: f.reference_text }));
+  const r8ById = new Map(r8Preds.map((p) => [p.id, p]));
+  r8ById.get("DICT-01").hypothesis = r8ById.get("DICT-01").hypothesis.replace("15:30 UTC", "15:30 UTC - 0500");
+  r8ById.get("DICT-08").hypothesis = r8ById.get("DICT-08").hypothesis.replace("24 GB", "24 GB·s**-1");
+  r8ById.get("DICT-10").hypothesis = r8ById.get("DICT-10").hypothesis.replace("10 s", "10 ∶ −2 s");
+  r8ById.get("DICT-11").hypothesis = r8ById.get("DICT-11").hypothesis.replace("在 500 ms", "在1\u202F500 ms");
+  r8ById.get("DICT-14").hypothesis = r8ById.get("DICT-14").hypothesis.replace("support@example.test", "support@example.test。公司。ｃｎ,");
+  const r8Run = spawnSync(
+    process.execPath,
+    [scriptPath, "--predictions", "-", "--format", "json", "--profile", "r8-combined"],
+    { input: `${r8Preds.map((p) => JSON.stringify(p)).join("\n")}\n`, encoding: "utf8" },
+  );
+  assert.equal(r8Run.status, 0, r8Run.stderr);
+  const r8Res = JSON.parse(r8Run.stdout);
+  assert.equal(r8Res.summary.entities_preserved, 49);
+  assert.equal(r8Res.summary.entity_preservation_pct, 90.7);
+  assert.equal(r8Res.summary.entity_corrupted_cases, 5);
 });
 
 test("end-to-end evaluator rejects 5 structured corruptions across oracle predictions (P1-01 E2E)", async () => {
