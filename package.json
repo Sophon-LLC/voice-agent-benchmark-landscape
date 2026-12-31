@@ -9,6 +9,8 @@
   },
   "scripts": {
     "check": "node scripts/validate.mjs",
+    "analyze": "node scripts/analyze-coverage.mjs",
+    "analyze:check": "node scripts/analyze-coverage.mjs --check",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"

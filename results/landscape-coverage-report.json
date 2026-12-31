@@ -1,0 +1,434 @@
+{
+  "report": "Voice Agent Benchmark Landscape — Reproducible Coverage Gap & Open-Access Audit",
+  "methodology_boundary": "Computed deterministically from data/benchmarks.jsonl after schema validation. Measures published evaluation scope and documented source/license strings across the catalog; does not rank benchmark or product quality and is not legal advice.",
+  "dataset_provenance": {
+    "record_count": 17,
+    "dataset_sha256_12": "dd1ed85b20e2",
+    "earliest_verified": "2026-09-01",
+    "latest_verified": "2026-12-21",
+    "verification_date_counts": {
+      "2026-09-01": 13,
+      "2026-12-18": 3,
+      "2026-12-21": 1
+    }
+  },
+  "dimension_coverage": [
+    {
+      "field": "audio_input",
+      "label": "Spoken input",
+      "yes": 16,
+      "partial": 0,
+      "no": 1,
+      "unclear": 0,
+      "yes_pct": 94.1,
+      "yes_or_partial_pct": 94.1,
+      "yes_ids": [
+        "voiceagentbench",
+        "audio2tool",
+        "eva",
+        "aicc-bench",
+        "voiceassistant-eval",
+        "voicebench",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation",
+        "openbench",
+        "openbenchmarks-voice-agent-latency",
+        "mu-bench",
+        "audio-agent-bench-suite",
+        "notsofar-1",
+        "mmau",
+        "audiobench"
+      ],
+      "partial_ids": [],
+      "unclear_ids": []
+    },
+    {
+      "field": "audio_output",
+      "label": "Spoken output",
+      "yes": 7,
+      "partial": 0,
+      "no": 9,
+      "unclear": 1,
+      "yes_pct": 41.2,
+      "yes_or_partial_pct": 41.2,
+      "yes_ids": [
+        "eva",
+        "aicc-bench",
+        "voiceassistant-eval",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation",
+        "openbenchmarks-voice-agent-latency"
+      ],
+      "partial_ids": [],
+      "unclear_ids": [
+        "audio-agent-bench-suite"
+      ]
+    },
+    {
+      "field": "multi_turn",
+      "label": "Multi-turn",
+      "yes": 11,
+      "partial": 2,
+      "no": 4,
+      "unclear": 0,
+      "yes_pct": 64.7,
+      "yes_or_partial_pct": 76.5,
+      "yes_ids": [
+        "voiceagentbench",
+        "eva",
+        "aicc-bench",
+        "voiceassistant-eval",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation",
+        "openbenchmarks-voice-agent-latency",
+        "elitr-bench",
+        "audio-agent-bench-suite",
+        "notsofar-1"
+      ],
+      "partial_ids": [
+        "audio2tool",
+        "voicebench"
+      ],
+      "unclear_ids": []
+    },
+    {
+      "field": "tool_use",
+      "label": "Tool use",
+      "yes": 8,
+      "partial": 0,
+      "no": 9,
+      "unclear": 0,
+      "yes_pct": 47.1,
+      "yes_or_partial_pct": 47.1,
+      "yes_ids": [
+        "voiceagentbench",
+        "audio2tool",
+        "eva",
+        "aicc-bench",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation",
+        "audio-agent-bench-suite"
+      ],
+      "partial_ids": [],
+      "unclear_ids": []
+    },
+    {
+      "field": "goal_completion",
+      "label": "Goal completion",
+      "yes": 4,
+      "partial": 4,
+      "no": 9,
+      "unclear": 0,
+      "yes_pct": 23.5,
+      "yes_or_partial_pct": 47.1,
+      "yes_ids": [
+        "eva",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation"
+      ],
+      "partial_ids": [
+        "voiceagentbench",
+        "aicc-bench",
+        "elitr-bench",
+        "audio-agent-bench-suite"
+      ],
+      "unclear_ids": []
+    },
+    {
+      "field": "computer_or_browser_action",
+      "label": "Computer / browser action",
+      "yes": 1,
+      "partial": 0,
+      "no": 16,
+      "unclear": 0,
+      "yes_pct": 5.9,
+      "yes_or_partial_pct": 5.9,
+      "yes_ids": [
+        "voicecomputerbench-talkact"
+      ],
+      "partial_ids": [],
+      "unclear_ids": []
+    },
+    {
+      "field": "meeting_or_long_form",
+      "label": "Meeting / long-form",
+      "yes": 3,
+      "partial": 1,
+      "no": 13,
+      "unclear": 0,
+      "yes_pct": 17.6,
+      "yes_or_partial_pct": 23.5,
+      "yes_ids": [
+        "openbench",
+        "elitr-bench",
+        "notsofar-1"
+      ],
+      "partial_ids": [
+        "audiobench"
+      ],
+      "unclear_ids": []
+    },
+    {
+      "field": "real_time",
+      "label": "Real-time / streaming",
+      "yes": 7,
+      "partial": 0,
+      "no": 9,
+      "unclear": 1,
+      "yes_pct": 41.2,
+      "yes_or_partial_pct": 41.2,
+      "yes_ids": [
+        "eva",
+        "aicc-bench",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation",
+        "openbench",
+        "openbenchmarks-voice-agent-latency"
+      ],
+      "partial_ids": [],
+      "unclear_ids": [
+        "audio-agent-bench-suite"
+      ]
+    },
+    {
+      "field": "public_data",
+      "label": "Public data",
+      "yes": 16,
+      "partial": 1,
+      "no": 0,
+      "unclear": 0,
+      "yes_pct": 94.1,
+      "yes_or_partial_pct": 100,
+      "yes_ids": [
+        "voiceagentbench",
+        "audio2tool",
+        "eva",
+        "aicc-bench",
+        "voiceassistant-eval",
+        "voicebench",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation",
+        "openbench",
+        "openbenchmarks-voice-agent-latency",
+        "mu-bench",
+        "elitr-bench",
+        "notsofar-1",
+        "mmau",
+        "audiobench"
+      ],
+      "partial_ids": [
+        "audio-agent-bench-suite"
+      ],
+      "unclear_ids": []
+    }
+  ],
+  "intersection_gaps": [
+    {
+      "id": "spoken_tool_use",
+      "label": "Spoken input + tool use",
+      "count": 8,
+      "total": 17,
+      "pct": 47.1,
+      "matched_ids": [
+        "voiceagentbench",
+        "audio2tool",
+        "eva",
+        "aicc-bench",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation",
+        "audio-agent-bench-suite"
+      ],
+      "matched_names": [
+        "VoiceAgentBench",
+        "Audio2Tool",
+        "EVA",
+        "AICC Bench",
+        "VoiceComputerBench / TalkAct",
+        "tau2-bench / tau-Voice",
+        "NVIDIA NeMo Voice Agent Evaluation",
+        "Audio Agent Bench Suite"
+      ]
+    },
+    {
+      "id": "spoken_e2e_realtime_tool_goal",
+      "label": "Spoken in/out + real-time + tool + goal",
+      "count": 4,
+      "total": 17,
+      "pct": 23.5,
+      "matched_ids": [
+        "eva",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation"
+      ],
+      "matched_names": [
+        "EVA",
+        "VoiceComputerBench / TalkAct",
+        "tau2-bench / tau-Voice",
+        "NVIDIA NeMo Voice Agent Evaluation"
+      ]
+    },
+    {
+      "id": "spoken_tool_goal_permissive_licenses",
+      "label": "Spoken + tool + goal (permissive code & data)",
+      "count": 4,
+      "total": 17,
+      "pct": 23.5,
+      "matched_ids": [
+        "eva",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation"
+      ],
+      "matched_names": [
+        "EVA",
+        "VoiceComputerBench / TalkAct",
+        "tau2-bench / tau-Voice",
+        "NVIDIA NeMo Voice Agent Evaluation"
+      ]
+    },
+    {
+      "id": "spoken_meeting_or_long_form",
+      "label": "Spoken input + meeting / long-form",
+      "count": 2,
+      "total": 17,
+      "pct": 11.8,
+      "matched_ids": [
+        "openbench",
+        "notsofar-1"
+      ],
+      "matched_names": [
+        "OpenBench",
+        "NOTSOFAR-1"
+      ],
+      "partial_ids": [
+        "audiobench"
+      ],
+      "transcript_only_ids": [
+        "elitr-bench"
+      ]
+    },
+    {
+      "id": "spoken_computer_or_browser_action",
+      "label": "Spoken input + computer / browser action",
+      "count": 1,
+      "total": 17,
+      "pct": 5.9,
+      "matched_ids": [
+        "voicecomputerbench-talkact"
+      ],
+      "matched_names": [
+        "VoiceComputerBench / TalkAct"
+      ]
+    },
+    {
+      "id": "spoken_meeting_plus_tool_use",
+      "label": "Spoken + meeting / long-form + tool use",
+      "count": 0,
+      "total": 17,
+      "pct": 0,
+      "matched_ids": [],
+      "matched_names": []
+    },
+    {
+      "id": "spoken_meeting_plus_goal_completion",
+      "label": "Spoken + meeting / long-form + goal completion",
+      "count": 0,
+      "total": 17,
+      "pct": 0,
+      "matched_ids": [],
+      "matched_names": []
+    },
+    {
+      "id": "spoken_meeting_plus_computer_action",
+      "label": "Spoken + meeting / long-form + computer action",
+      "count": 0,
+      "total": 17,
+      "pct": 0,
+      "matched_ids": [],
+      "matched_names": []
+    }
+  ],
+  "artifact_access": {
+    "github_url_count": 14,
+    "huggingface_url_count": 9,
+    "paper_url_count": 12,
+    "all_three_sources_count": 5,
+    "all_three_sources_ids": [
+      "voiceagentbench",
+      "eva",
+      "voiceassistant-eval",
+      "voicebench",
+      "mmau"
+    ],
+    "public_data_yes_count": 16,
+    "public_data_partial_count": 1
+  },
+  "license_overview": {
+    "note": "String-pattern classification of documented license metadata only; always inspect upstream LICENSE files before reuse.",
+    "code_license": {
+      "permissive_osi_count": 11,
+      "permissive_osi_ids": [
+        "eva",
+        "voicebench",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation",
+        "openbench",
+        "openbenchmarks-voice-agent-latency",
+        "mu-bench",
+        "elitr-bench",
+        "notsofar-1",
+        "mmau"
+      ],
+      "custom_or_restricted_count": 3,
+      "custom_or_restricted_ids": [
+        "voiceagentbench",
+        "aicc-bench",
+        "audiobench"
+      ],
+      "not_stated_count": 3,
+      "not_stated_ids": [
+        "audio2tool",
+        "voiceassistant-eval",
+        "audio-agent-bench-suite"
+      ]
+    },
+    "data_license": {
+      "permissive_open_count": 9,
+      "permissive_open_ids": [
+        "eva",
+        "voiceassistant-eval",
+        "voicebench",
+        "voicecomputerbench-talkact",
+        "tau2-bench",
+        "nemo-voice-agent-evaluation",
+        "openbenchmarks-voice-agent-latency",
+        "elitr-bench",
+        "audio-agent-bench-suite"
+      ],
+      "non_commercial_or_restricted_count": 3,
+      "non_commercial_or_restricted_ids": [
+        "audio2tool",
+        "aicc-bench",
+        "mu-bench"
+      ],
+      "varies_or_other_count": 5,
+      "varies_or_other_ids": [
+        "voiceagentbench",
+        "openbench",
+        "notsofar-1",
+        "mmau",
+        "audiobench"
+      ]
+    }
+  }
+}

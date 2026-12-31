@@ -15,10 +15,11 @@ The core outcome metric should be successful task completion. Speech recognition
 | Spoken tool selection and structured arguments | [VoiceAgentBench](https://github.com/ola-krutrim/VoiceAgentBench) | Audio-backed tool-call tasks, multi-step orchestration, multi-turn context, and refusal behavior |
 | Tool-call robustness across intent complexity | [Audio2Tool](https://huggingface.co/datasets/RVtech/Audio2Tool) | Eight tiers spanning parameters, multi-intent commands, corrections, multi-turn context, and overlapping speech |
 | Complete live voice-agent conversations | [EVA](https://github.com/ServiceNow/eva) | Task accuracy and interaction-experience scoring across end-to-end spoken conversations |
+| Full-duplex retrieval timing and spoken answers | [AICC Bench](https://huggingface.co/datasets/sungguk/aicc-bench) | 932 held-out English calls evaluating search decisions and timely spoken answers under call deadlines |
 | Voice plus browser action | [VoiceComputerBench / TalkAct](https://github.com/19PINE-AI/TalkAct) | Real-time phone interaction coupled to Playwright-based browser tasks |
 | Dynamic user-agent-tool interaction | [tau2-bench / tau-Voice](https://github.com/sierra-research/tau2-bench) | Domain task success, tools, simulated users, and full-duplex voice evaluation |
 | Reproducible live harness over public domains | [NVIDIA NeMo Voice Agent Evaluation](https://github.com/NVIDIA-NeMo/labs-Voice-Agent) | Bot-to-bot audio runs, ported EVA and tau2 scenarios, state checks, and resumable artifacts |
-| Caller-perceived response latency | [OpenBenchmarks Voice Agent Latency](https://github.com/openbenchmarks-labs/voice-agent-latency) | Reproducible TTFAB measurement from real phone-call audio, with configurations and per-turn evidence |
+| Caller-perceived response latency | [OpenBenchmarks Voice Agent Latency](https://github.com/openbenchmarks-labs/OB-Voice-Latency) | Reproducible TTFAB measurement from real phone-call audio, with configurations and per-turn evidence |
 
 Recommended product-specific additions:
 
@@ -43,6 +44,8 @@ Word error rate is necessary but not sufficient. Users experience the complete e
 | Multilingual customer-service speech | [mu-bench](https://github.com/sierra-research/mu-bench) | Real 8 kHz utterances across five locales with WER, semantic error, and latency-oriented evaluation |
 | Broad audio understanding and spoken response quality | [VoiceAssistant-Eval](https://github.com/mathllm/VoiceAssistant-Eval) | Listening, speaking, robustness, multi-turn, and multimodal tasks; useful as an adjacent capability suite |
 | Spoken instruction following and reasoning | [VoiceBench](https://github.com/MatthewCYM/VoiceBench) | Public audio subsets for QA, instruction following, reasoning, safety, accents, and limited multi-turn testing |
+| Multi-task speech and audio reasoning QA | [MMAU](https://github.com/Sakshi113/MMAU) | 10,000 audio clips across 27 perception and reasoning skills (speech, environmental sound, and music) |
+| Unified speech, spoken QA, and paralinguistics harness | [AudioBench](https://github.com/AudioLLMs/AudioBench) | 8 task categories across 26 public speech and audio understanding datasets |
 
 A practical voice-typing scorecard should include:
 
@@ -70,6 +73,7 @@ This problem has at least three layers:
 | Evaluation need | Useful public starting point | What it contributes |
 |---|---|---|
 | ASR, diarization, and long-form speech infrastructure | [OpenBench](https://github.com/argmaxinc/OpenBench) | Reproducible diarization and transcription evaluation across datasets with different access terms |
+| Distant single-device meeting ASR and diarization | [NOTSOFAR-1](https://github.com/microsoft/NOTSOFAR1-Challenge) | CHiME-8 real multi-talker meetings across 30+ rooms with natural acoustic devices |
 | Long-context reasoning over meeting transcripts | [ELITR-Bench](https://github.com/utter-project/ELITR-Bench) | Single- and multi-turn question answering and conversational evaluation over meeting transcripts |
 
 Recommended product-specific additions:

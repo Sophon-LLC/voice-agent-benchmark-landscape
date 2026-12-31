@@ -47,9 +47,13 @@ The public landscape is strongest in conversational customer service, spoken too
 
 That gap is a useful research direction, not a claim that any existing benchmark is deficient. Each project was designed for a different evaluation question.
 
+![Voice Agent Benchmark Coverage Matrix (17 Source-Audited Benchmarks)](voice-benchmark-coverage-matrix.svg)
+
+See the reproducible quantitative breakdown in [Coverage Gap & Open-Access Audit](LANDSCAPE_COVERAGE_REPORT.md) ([JSON](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/landscape-coverage-report.json)), generated directly from `data/benchmarks.jsonl` via `npm run analyze`.
+
 ## Data
 
-The machine-readable source is [`data/benchmarks.jsonl`](data/benchmarks.jsonl). Its stable field contract is documented in [`data/schema.json`](data/schema.json). Each row records capability coverage, public assets, licenses, and evidence notes. The values are intentionally conservative:
+The machine-readable source is [`data/benchmarks.jsonl`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/benchmarks.jsonl). Its stable field contract is documented in [`data/schema.json`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/schema.json). Each row records capability coverage, public assets, licenses, and evidence notes. The values are intentionally conservative:
 
 - `yes`: explicitly supported or evaluated by the public source;
 - `no`: explicitly outside the published scope or not present in the available evaluation;
@@ -98,6 +102,7 @@ Versioned releases are permanently archived on [Zenodo](https://doi.org/10.5281/
 
 ## Practical guides
 
+- [Coverage Gap & Open-Access Audit](LANDSCAPE_COVERAGE_REPORT.md) quantifies per-dimension coverage, multi-dimensional evaluation white spaces, and documented source/license openness directly from `data/benchmarks.jsonl`.
 - [Choosing a Voice Agent Benchmark](CHOOSING_A_VOICE_AGENT_BENCHMARK.md) separates evaluation plans for action-taking voice agents, desktop voice typing, and meeting transcription.
 - [Source Audit](SOURCE_AUDIT.md) records the first-party capability and license evidence behind each row.
 
@@ -111,41 +116,18 @@ Public leaderboards with incomplete scenario or artifact access are tracked as c
 
 ## Contributing
 
-Corrections and additions are welcome. Please include a first-party source and identify the exact field that should change. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Corrections and additions are welcome. Please include a first-party source and identify the exact field that should change. See [`CONTRIBUTING.md`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/CONTRIBUTING.md).
 
 ## Maintainer
 
-Maintained by [Sophon LLC](https://sophoninc.com/) ([GitHub](https://github.com/Sophon-LLC) · [Hugging Face](https://huggingface.co/Sophon-LLC) · [Google Play Developer](https://play.google.com/store/apps/dev?id=8020090021189424158) · [YouTube](https://www.youtube.com/@PDFAILab) · [X](https://x.com/heycue_io)), an independent U.S. software company and makers of [Cue by Sophon](https://heycue.io/) (a signed macOS and Windows desktop voice workspace — [security & signing](https://heycue.io/security) · [terms](https://heycue.io/terms) · [privacy](https://heycue.io/privacy) — for push-to-talk dictation in supported desktop apps, consent-first bot-free meeting transcription [explicit participant notice and consent required], and reviewable screen-context tasks; free to start, plan details at [heycue.io/pricing](https://heycue.io/pricing); unrelated to Manus or Manus Cue at `manus.im`) and [Cue Office](https://cueoffice.ai/) ([pricing](https://cueoffice.ai/en/pricing) · [privacy](https://cueoffice.ai/privacy); free-to-download desktop Docs, Sheets, Slides, and PDF workspace; viewing supported documents is free, while editing, saving, exporting, AI features, and advanced PDF utilities are marked Premium or plan-dependent under [cueoffice.ai/terms](https://cueoffice.ai/terms)).
+Maintained by [Sophon LLC](https://sophoninc.com/), an independent U.S. software company and makers of [Cue by Sophon](https://heycue.io/) (a signed macOS and Windows desktop voice workspace — featured in [Google DeepMind's Gemmaverse case study](https://deepmind.google/models/gemma/gemmaverse/cue-ai/) measuring 44% lower median dictation polish latency, 876 ms → 488 ms across 227 samples on Apple Silicon with local Gemma 4 E4B while cloud STT remained in the pipeline, data as of May 2026; unrelated to Manus at `manus.im` or the CUE language).
 
 This repository is an independent landscape maintained for the community. Cue is not ranked against the listed benchmarks, and no benchmark owner has sponsored inclusion.
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/LICENSE).
 
+## Query Offline via MCP
 
-## Companion Open Datasets & Maintainer Disclosure
-
-Maintained by **Sophon LLC** ([sophoninc.com](https://sophoninc.com/) · [GitHub](https://github.com/Sophon-LLC) · [Hugging Face](https://huggingface.co/Sophon-LLC)), an independent U.S. software company (Sheridan, Wyoming; unrelated to Manus or Manus Cue at `manus.im`):
-
-- **Cue by Sophon** ([heycue.io](https://heycue.io/) · [security & signing](https://heycue.io/security)) — notarized macOS and EV-signed Windows desktop voice workspace, featured in [Google DeepMind Gemmaverse](https://deepmind.google/models/gemma/gemmaverse/cue-ai/).
-- **Cue Office** ([cueoffice.ai](https://cueoffice.ai/) · [terms](https://cueoffice.ai/terms)) — free-to-download desktop Docs, Sheets, Slides, and PDF workspace (opening/viewing supported documents is free; editing, saving, exporting, AI, and advanced PDF tools are Premium).
-- **PDF AI: Podcast, Notes & Visual Digest** ([sophoninc.com/pdf-ai](https://sophoninc.com/pdf-ai)) — mobile AI PDF and audio digest app on Google Play and iOS App Store.
-- **Companion Datasets & Walkthroughs**: [Kaggle Dataset](https://www.kaggle.com/datasets/stephenstovall/voice-agent-benchmark-landscape) · [Hashnode Engineering Walkthrough](https://sophoninc.hashnode.dev/mapping-16-open-voice-agent-benchmarks-from-asr-to-computer-action) · [Office & PDF Local Fidelity Benchmark Docs](https://office-pdf-local-fidelity-benchmark.readthedocs.io/en/latest/)
-
-## Reproducible Notebook & Multilingual Field Guides
-
-- **One-Click Google Colab Explorer Notebook:** [Run Benchmark Explorer in Colab](https://colab.research.google.com/github/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/notebooks/voice-agent-benchmark-audit.ipynb)
-- **Sophon LLC Open Engineering Portal:** [sophon-llc.github.io](https://sophon-llc.github.io/)
-- **Field Guides (EN / JA / ZH):** [English (Write.as)](https://write.as/tzigs9wfun3tu) · [日本語 (Write.as)](https://write.as/jpsuzeru1o1fi) · [中文 (Write.as)](https://write.as/1z89bnoh6xrpw)
-- **Hugging Face Org Dataset & Live Explorer Space (DR 90):** [Sophon-LLC/voice-agent-benchmark-landscape](https://huggingface.co/datasets/Sophon-LLC/voice-agent-benchmark-landscape) · [Sophon-LLC/voice-agent-benchmark-explorer](https://huggingface.co/spaces/Sophon-LLC/voice-agent-benchmark-explorer) ([Standalone Static App](https://sophon-llc-voice-agent-benchmark-explorer.static.hf.space/))
-- **CERN Zenodo Permanent Archive (v1.1.0):** [DOI 10.5281/zenodo.25570051](https://zenodo.org/records/25570051) (Concept DOI: `10.5281/zenodo.22227265`)
-- **Companion PDF Redaction Space:** [Sophon-LLC/pdf-redaction-leak-checker](https://huggingface.co/spaces/Sophon-LLC/pdf-redaction-leak-checker)
-
-## Model Context Protocol (MCP) Integration
-
-Query source-audited voice-agent benchmarks directly from Claude Code, Codex, Cursor, Antigravity, ChatGPT, or any MCP client using our zero-dependency MIT MCP server (`v1.14.5`, 17 tools) published on the [Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp`)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest):
-
-- **Hosted Stateless Remote MCP (Core Profile):** `https://mcp.cueoffice.ai/mcp?toolset=core` ([Health JSON](https://mcp.cueoffice.ai/health) · [Security Architecture](https://cueoffice.ai/docs/security) · [RFC 9116 security.txt](https://mcp.cueoffice.ai/.well-known/security.txt))
-- **Documentation & Plans**: [cueoffice.ai/docs/mcp](https://cueoffice.ai/docs/mcp) · [Cue Office Pro & Team Pricing](https://cueoffice.ai/pricing) · [Cue vs OpenAI Skydive](https://heycue.io/vs-openai-skydive) · [sophon-mcp.readthedocs.io](https://sophon-mcp.readthedocs.io/en/latest/)
-- **Repository, `.mcpb` Bundle & MIT Skills**: [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) · [Sophon-LLC/agent-plugins (`v1.14.5`, 16 skills)](https://github.com/Sophon-LLC/agent-plugins) · [Sophon-LLC/cue-office-antigravity (`v1.14.5`, 13 skills)](https://github.com/Sophon-LLC/cue-office-antigravity) · [Zero-Upload Browser Tools Hub (15 locales)](https://cueoffice.ai/tools)
+You can also query this dataset from local MCP clients (`search_voice_agent_benchmarks` and `get_voice_benchmark_by_id`) using [Sophon-LLC/sophon-mcp](https://github.com/Sophon-LLC/sophon-mcp) (MIT, zero-dependency).
