@@ -164,16 +164,23 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid--backup.example", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002backup.example", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002evil", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002COM", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Send to compliance@cedar.invalid\u3002COM", "compliance@cedar.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002例子.cn", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002例子\u3002cn", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on cn.例子\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Add alert on cn\u3002例子\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("確認完了\u3002monitor.borealis.invalidを監視", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("更新 monitor.borealis.invalid\u3002Mei 负责回归测试\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("更新 monitor.borealis.invalid\u3002回归测试由Mei负责\u3002审计日志由Kenji更新\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002", "monitor.borealis.invalid", { mode: "exact_token" }), true);
-  // R17 P1-4: version tokens (v2.4.1) are NOT domain-like and must accept CJK sentence boundaries
+  // R17 P1-4 & R18 P1-4: version tokens (2.4, v2.4.1) accept CJK sentence boundaries but reject fullwidth numeric continuations
   assert.equal(textContainsTerm("PR #418 纳入 v2.4.1\u3002Mei 负责回归测试\u3002", "v2.4.1", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("PR #418 纳入 v2.4.1\u3002回归测试由Mei负责\u3002审计日志由Kenji更新\u3002", "v2.4.1", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("PR #418 纳入 v2.4.1.2", "v2.4.1", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("PR #418 纳入 v2.4.1\uFF0E2", "v2.4.1", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Enable WAL by default in Borealis 2.4\uFF0E1.", "2.4", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Enable WAL by default in Borealis 2.4.", "2.4", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Cut rc-2 by Wednesday", "rc-2", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Cut rc-20 by Wednesday", "rc-2", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Cut rc-2-draft by Wednesday", "rc-2", { mode: "exact_token" }), false);
@@ -969,6 +976,16 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     ["operators that failed never allow anyone to disable automatic upload", false],
     ["operators that Kenji never authorizes plan to enable automatic upload", false],
     ["operators that Kenji never authorizes plan to disable automatic upload", true],
+    // R18 P1-1..P1-3: transitive log/downtime objects, nobody-subordinate lookahead, and adverb-separated subject-control
+    ["if operators log no errors engineers will enable automatic upload", false],
+    ["if operators log no errors engineers will disable automatic upload", true],
+    ["if operators have logged no errors engineers will enable automatic upload", false],
+    ["if operators have reported no downtime engineers will enable automatic upload", false],
+    ["if operators have reported no downtime engineers will disable automatic upload", true],
+    ["if nobody objects Kenji will enable automatic upload", false],
+    ["if nobody objects Kenji will not enable automatic upload", true],
+    ["operators that Kenji never authorizes still plan to enable automatic upload", false],
+    ["operators that Kenji never authorizes now plan to enable automatic upload", false],
   ]) {
     assert.equal(
       summaryMatchesDecision(`Set default retention to 30 days and ${suffix}`, mtg02.expected_decisions[0]),
@@ -976,6 +993,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
       `MTG-02 mismatch for: ${suffix}`,
     );
   }
+  assert.equal(summaryMatchesDecision("Change default retention: 30 days \u2192 60 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Change default retention: 30 days -> 60 days.", mtg02.expected_decisions[0]), false);
   // R17 P1-4: Chinese version summaries on MTG-16 must score 100% end-to-end
   const mtg16 = fixtures.find((f) => f.id === "MTG-16");
   for (const zhOk of [
@@ -997,6 +1016,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "API-902の上限を120\uFF0E",
     "API-902の上限を毎分120件に設定。",
     "API-902の上限を60から120に変更。",
+    "API-902の上限を毎分60件\u2192120件に変更。",
   ]) {
     assert.equal(summaryMatchesDecision(jpOk, mtg17.expected_decisions[0]), true, jpOk);
     const jpEval = evaluatePredictions(
@@ -1009,11 +1029,13 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "API-902の上限を毎分120万件に変更。",
     "API-902の上限を120から240に変更。",
     "API-902の上限を毎分120件から240件に変更。",
+    "API-902の上限を毎分120件から\uFF12\uFF14\uFF10件に変更。",
     "API-902の上限を毎分120ではなく240に設定。",
     "API-902の上限を毎分120件ではなく240件に設定。",
     "API-902の上限を毎分120ではない。",
     "API-902の上限120を240に変更。",
-    "API-902の上限を120→240に変更。",
+    "API-902の上限を120\u2192240に変更。",
+    "API-902の上限を毎分120件\u2192240件に変更。",
     "API-902の上限を毎分120に設定しない。",
   ]) {
     assert.equal(summaryMatchesDecision(jpBad, mtg17.expected_decisions[0]), false, `MTG-17 must reject: ${jpBad}`);
@@ -1054,6 +1076,7 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Operators that we trust will not let anyone drop sessions_v1",
     "We have not authorized operators to be the first to drop sessions_v1",
     "If operators agree no staff members should drop sessions_v1",
+    "If nobody objects Kenji will not drop sessions_v1",
     "Operators that objected never allow anyone to drop sessions_v1",
     "Operators that failed never allow anyone to drop sessions_v1",
     "Even if operators haven't asked we will not allow anyone they trust to drop sessions_v1",
@@ -1122,6 +1145,12 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Even if the operators have not asked we allow them to drop sessions_v1",
     "Even if the operators haven't asked we allow them to drop sessions_v1",
     "Operators that Kenji never authorizes plan to drop sessions_v1",
+    "Operators that Kenji never authorizes still plan to drop sessions_v1",
+    "Operators that Kenji never authorizes now plan to drop sessions_v1",
+    "If operators log no errors engineers will drop sessions_v1",
+    "If operators have logged no errors engineers will drop sessions_v1",
+    "If operators have reported no downtime engineers will drop sessions_v1",
+    "If nobody objects Kenji will drop sessions_v1",
   ]) {
     const r10Bad = strictPreds.map((p) =>
       p.id === "MTG-06"
