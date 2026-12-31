@@ -20,19 +20,23 @@
     },
     "category": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "pattern": "\\S"
     },
     "language": {
       "type": "string",
-      "minLength": 2
+      "minLength": 2,
+      "pattern": "^\\S.*\\S$"
     },
     "raw_asr_input": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "pattern": "\\S"
     },
     "reference_text": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "pattern": "\\S"
     },
     "entities": {
       "type": "array",
@@ -42,7 +46,7 @@
         "additionalProperties": false,
         "required": ["text", "type"],
         "properties": {
-          "text": { "type": "string", "minLength": 1 },
+          "text": { "type": "string", "minLength": 1, "pattern": "\\S" },
           "type": {
             "type": "string",
             "enum": [
@@ -66,7 +70,8 @@
     },
     "synthetic_over_aggressive_hypothesis": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "pattern": "\\S"
     }
   }
 }

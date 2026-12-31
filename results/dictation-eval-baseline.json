@@ -1,6 +1,6 @@
 {
   "report": "Voice Dictation & Transcript-Polish Reference Evaluation Harness — Synthetic Mechanics Baseline",
-  "methodology_boundary": "100% synthetic, zero-PII fixtures evaluating deterministic harness verification profiles (not commercial ASR/LLM product rankings). Demonstrates why normalized WER alone misses silent entity corruption and surface editing burden.",
+  "methodology_boundary": "100% synthetic, zero-PII fixtures evaluating deterministic harness verification profiles (not commercial ASR/LLM product rankings). All figures are computed directly from the fixture JSONL inputs.",
   "dataset_provenance": {
     "fixture_count": 16,
     "fixtures_sha256_12": "6215c6fa3cc8",
@@ -12,16 +12,16 @@
     "total_entities": 54
   },
   "metric_definitions": {
-    "normalized_wer_pct": "Micro-averaged word Levenshtein distance / reference words after NFC lowercase and Unicode punctuation/symbol stripping.",
-    "normalized_cer_pct": "Micro-averaged Unicode codepoint Levenshtein distance / reference codepoints after NFC lowercase, punctuation/symbol stripping, and whitespace removal (supports CJK/code-switching).",
-    "surface_cer_pct": "Micro-averaged unnormalized Unicode codepoint Levenshtein distance / reference codepoints (measures total character editing burden including casing, punctuation, and symbols).",
-    "surface_word_edit_rate_pct": "Micro-averaged unnormalized whitespace-token Levenshtein distance / reference tokens (measures token-level correction burden).",
-    "entity_preservation_pct": "Case-sensitive, boundary-aware, multiplicity-checked ground-truth entity preservation across names, dates, times, currencies, numbers, URLs, paths, emails, tickets, versions, code identifiers, and safety negations.",
-    "latency_ms": "Optional per-case latency summary using nearest-rank percentiles (P50/P90/P95/P99); omitted when predictions do not supply latency_ms."
+    "normalized_wer_pct": "Micro-averaged word Levenshtein distance / reference words after Unicode NFC normalization, lowercase folding, and Unicode punctuation/symbol stripping.",
+    "normalized_cer_pct": "Micro-averaged Unicode codepoint Levenshtein distance / reference codepoints after Unicode NFC normalization, lowercase folding, punctuation/symbol stripping, and whitespace removal (supports CJK/code-switching).",
+    "surface_cer_pct": "Micro-averaged Unicode codepoint Levenshtein distance / reference codepoints after Unicode NFC normalization only (preserves casing, punctuation, whitespace, and symbols to measure surface editing burden).",
+    "surface_word_edit_rate_pct": "Micro-averaged whitespace-token Levenshtein distance / reference tokens after Unicode NFC normalization only (preserves casing and punctuation).",
+    "entity_preservation_pct": "Case-sensitive, Unicode NFC-normalized, entity-type-aware boundary-checked and multiplicity-checked ground-truth entity preservation across names, dates, times, currencies, numbers, URLs, paths, emails, tickets, versions, code identifiers, and safety negations.",
+    "latency_ms": "Optional per-case latency summary using nearest-rank percentiles (P50/P90/P95/P99) and overflow-safe mean; serializes as null when predictions do not supply latency_ms."
   },
   "profiles": [
     {
-      "description": "Reference target upper bound (exact punctuation, casing, and entity fidelity)",
+      "description": "Reference target control (fixture reference_text echoed verbatim)",
       "profile": "faithful_polish_oracle",
       "case_count": 16,
       "summary": {
@@ -265,7 +265,7 @@
       ]
     },
     {
-      "description": "Synthetic unpunctuated, lowercase, filler-heavy ASR stream before polish",
+      "description": "Controlled raw ASR input stream from fixtures (raw_asr_input)",
       "profile": "raw_asr_unformatted",
       "case_count": 16,
       "summary": {
@@ -831,7 +831,7 @@
       ]
     },
     {
-      "description": "Synthetic clean-looking LLM rewrite that silently corrupts critical entities (numbers, dates, versions, safety negation)",
+      "description": "Controlled synthetic rewrite input from fixtures (synthetic_over_aggressive_hypothesis)",
       "profile": "over_aggressive_rewrite",
       "case_count": 16,
       "summary": {

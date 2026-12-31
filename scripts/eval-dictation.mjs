@@ -32,9 +32,29 @@ const VALID_ENTITY_TYPES = new Set([
   "safety_negation",
 ]);
 
-const ALNUM_START_RE = /^[A-Za-z0-9]/;
-const ALNUM_END_RE = /[A-Za-z0-9]$/;
-const IDENT_CHAR_RE = /[A-Za-z0-9_]/;
+// Unicode non-CJK word/number continuation characters: all Unicode numbers (\p{N}),
+// underscore, and all letters outside Han/Hiragana/Katakana/Hangul (so Latin/accented/fullwidth
+// extensions like "caféteria" or "10２" are rejected, while Latin entities adjacent to CJK text
+// without spaces remain matchable).
+const NON_CJK_WORD_CHAR_RE = /(?:[\p{N}_]|(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])\p{L})/u;
+const UNICODE_DIGIT_RE = /\p{N}/u;
+const CURRENCY_OR_SIGN_LEFT_RE = /[+\-\u2212$€£¥,./]/u;
+const IDENT_CONT_LEFT_RE = /[-_./=@#:]/;
+const IDENT_CONT_RIGHT_RE = /[-_=/@]/;
+const STRUCTURED_LEFT_DELIM_RE =
+  /^[\s([{"'「『（【《<，。、：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
+const STRUCTURED_RIGHT_CONT_RE = /[A-Za-z0-9_/\-#?&=+%~@:]/;
+
+const KNOWN_CLI_FLAGS = new Set([
+  "-h",
+  "--help",
+  "--write-baseline",
+  "--check-baseline",
+  "--references",
+  "--predictions",
+  "--format",
+  "--profile",
+]);
 
 export function roundRatePct(numerator, denominator) {
   if (denominator === 0) return numerator === 0 ? 0 : 100;
@@ -65,7 +85,6 @@ export function levenshteinDistance(seqA, seqB) {
   if (m === 0) return n;
   if (n === 0) return m;
 
-  // Use shorter sequence for O(min(m, n)) memory
   const [shortSeq, longSeq] = m <= n ? [seqA, seqB] : [seqB, seqA];
   const sLen = shortSeq.length;
   const lLen = longSeq.length;
@@ -89,27 +108,74 @@ export function levenshteinDistance(seqA, seqB) {
   return prev[sLen];
 }
 
-export function countEntityOccurrences(text, entityText) {
-  const hay = String(text).normalize("NFC");
-  const needle = String(entityText).normalize("NFC");
-  if (!needle) return 0;
+function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) {
+  const prev = startIdx > 0 ? hayCPs[startIdx - 1] : "";
+  const next = endIdx < hayCPs.length ? hayCPs[endIdx] : "";
+  const next2 = endIdx + 1 < hayCPs.length ? hayCPs[endIdx + 1] : "";
+  const first = needleCPs[0];
+  const last = needleCPs[needleCPs.length - 1];
 
-  const checkLeft = ALNUM_START_RE.test(needle);
-  const checkRight = ALNUM_END_RE.test(needle);
+  // 1. Universal Unicode non-CJK word/digit continuation guard
+  if (NON_CJK_WORD_CHAR_RE.test(first) && prev && NON_CJK_WORD_CHAR_RE.test(prev)) {
+    return false;
+  }
+  if (NON_CJK_WORD_CHAR_RE.test(last) && next && NON_CJK_WORD_CHAR_RE.test(next)) {
+    return false;
+  }
+
+  // 2. Entity-type-aware structured boundary checks
+  if (entityType === "currency" || entityType === "number") {
+    if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || CURRENCY_OR_SIGN_LEFT_RE.test(prev))) {
+      return false;
+    }
+    if (next && NON_CJK_WORD_CHAR_RE.test(next)) return false;
+    if ((next === "." || next === ",") && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
+    if (next === "%" && last !== "%") return false;
+    if (next === "-" && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
+    return true;
+  }
+
+  if (entityType === "path" || entityType === "url" || entityType === "email") {
+    if (prev && !STRUCTURED_LEFT_DELIM_RE.test(prev)) return false;
+    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || STRUCTURED_RIGHT_CONT_RE.test(next))) return false;
+    if (next === "." && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
+    return true;
+  }
+
+  if (entityType === "code_identifier" || entityType === "ticket" || entityType === "product_or_version") {
+    if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || IDENT_CONT_LEFT_RE.test(prev))) return false;
+    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || IDENT_CONT_RIGHT_RE.test(next))) return false;
+    if (next === "." && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
+    return true;
+  }
+
+  // Default / person / date / time / safety_negation: prevent hyphenated or dotted token extensions
+  if (prev === "-" && startIdx > 1 && NON_CJK_WORD_CHAR_RE.test(hayCPs[startIdx - 2])) return false;
+  if (next === "-" && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
+  return true;
+}
+
+export function countEntityOccurrences(text, entityText, entityType = "default") {
+  const hayCPs = Array.from(String(text).normalize("NFC"));
+  const needleCPs = Array.from(String(entityText).normalize("NFC"));
+  const nLen = needleCPs.length;
+  if (nLen === 0 || nLen > hayCPs.length) return 0;
 
   let count = 0;
-  let pos = 0;
-  while (pos <= hay.length - needle.length) {
-    const idx = hay.indexOf(needle, pos);
-    if (idx === -1) break;
-    const leftOk = !checkLeft || idx === 0 || !IDENT_CHAR_RE.test(hay[idx - 1]);
-    const rightIdx = idx + needle.length;
-    const rightOk = !checkRight || rightIdx === hay.length || !IDENT_CHAR_RE.test(hay[rightIdx]);
-    if (leftOk && rightOk) {
+  let i = 0;
+  while (i <= hayCPs.length - nLen) {
+    let matched = true;
+    for (let j = 0; j < nLen; j += 1) {
+      if (hayCPs[i + j] !== needleCPs[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched && isEntityBoundaryValid(hayCPs, i, i + nLen, needleCPs, entityType)) {
       count += 1;
-      pos = rightIdx;
+      i += nLen;
     } else {
-      pos = idx + 1;
+      i += 1;
     }
   }
   return count;
@@ -125,7 +191,12 @@ export function computeLatencyStats(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const n = sorted.length;
   const quantile = (p) => sorted[Math.max(0, Math.min(n - 1, Math.ceil((p / 100) * n) - 1))];
-  const sum = sorted.reduce((acc, v) => acc + v, 0);
+  // Overflow-safe incremental mean (handles large finite numbers such as 1e308 without Infinity)
+  let mean = 0;
+  for (let i = 0; i < n; i += 1) {
+    mean += (sorted[i] - mean) / (i + 1);
+  }
+  const roundedMean = Math.abs(mean) < 1e14 ? Math.round(mean * 10) / 10 : mean;
   return {
     count: n,
     min: sorted[0],
@@ -134,7 +205,7 @@ export function computeLatencyStats(values) {
     p95: quantile(95),
     p99: quantile(99),
     max: sorted[n - 1],
-    mean: Math.round((sum / n) * 10) / 10,
+    mean: roundedMean,
   };
 }
 
@@ -168,9 +239,20 @@ export function validateFixtures(fixtures, { requireBaselineFields = false } = {
     }
     seenIds.add(row.id);
 
-    for (const strField of ["category", "language", "reference_text", ...(requireBaselineFields ? baselineOnlyFields : [])]) {
+    for (const strField of ["category", "language", "reference_text"]) {
       if (typeof row[strField] !== "string" || row[strField].trim() === "") {
         throw new Error(`Fixture line ${line}: ${strField} must be a non-empty string`);
+      }
+    }
+    if (row.language.trim().length < 2 || row.language !== row.language.trim()) {
+      throw new Error(`Fixture line ${line}: language must be a trimmed string of length >= 2`);
+    }
+    // Validate optional baseline fields whenever present (even on custom reference corpora)
+    for (const optField of baselineOnlyFields) {
+      if (optField in row) {
+        if (typeof row[optField] !== "string" || row[optField].trim() === "") {
+          throw new Error(`Fixture line ${line}: ${optField} must be a non-empty string when present`);
+        }
       }
     }
     if (!Array.isArray(row.entities) || row.entities.length === 0) {
@@ -189,10 +271,11 @@ export function validateFixtures(fixtures, { requireBaselineFields = false } = {
       if (typeof ent.text !== "string" || ent.text.trim() === "") {
         throw new Error(`Fixture ${row.id}: entity.text must be a non-empty string`);
       }
-      if (seenEntTexts.has(ent.text)) {
-        throw new Error(`Fixture ${row.id}: duplicate entity text ${ent.text} (use count instead)`);
+      const canonicalEntText = ent.text.normalize("NFC");
+      if (seenEntTexts.has(canonicalEntText)) {
+        throw new Error(`Fixture ${row.id}: duplicate entity text ${JSON.stringify(ent.text)} after NFC normalization (use count instead)`);
       }
-      seenEntTexts.add(ent.text);
+      seenEntTexts.add(canonicalEntText);
       if (!VALID_ENTITY_TYPES.has(ent.type)) {
         throw new Error(`Fixture ${row.id}: unrecognized entity.type ${String(ent.type)}`);
       }
@@ -200,10 +283,10 @@ export function validateFixtures(fixtures, { requireBaselineFields = false } = {
       if (!Number.isInteger(expectedCount) || expectedCount < 1) {
         throw new Error(`Fixture ${row.id}: entity.count must be a positive integer`);
       }
-      const actualInRef = countEntityOccurrences(row.reference_text, ent.text);
+      const actualInRef = countEntityOccurrences(row.reference_text, canonicalEntText, ent.type);
       if (actualInRef !== expectedCount) {
         throw new Error(
-          `Fixture ${row.id}: entity ${JSON.stringify(ent.text)} occurs ${actualInRef} time(s) in reference_text, expected ${expectedCount}`,
+          `Fixture ${row.id}: entity ${JSON.stringify(ent.text)} (${ent.type}) occurs ${actualInRef} time(s) in reference_text, expected ${expectedCount}`,
         );
       }
     }
@@ -302,14 +385,15 @@ export function evaluatePredictions(fixtures, predictions, { profileName = "cust
     let caseEntPreserved = 0;
     const missedEntities = [];
     for (const ent of fx.entities) {
+      const canonicalEntText = ent.text.normalize("NFC");
       const reqCount = ent.count === undefined ? 1 : ent.count;
-      const hypCount = countEntityOccurrences(hypRaw, ent.text);
+      const hypCount = countEntityOccurrences(hypRaw, canonicalEntText, ent.type);
       const kept = Math.min(hypCount, reqCount);
       caseEntTotal += reqCount;
       caseEntPreserved += kept;
       if (kept < reqCount) {
         missedEntities.push({
-          text: ent.text,
+          text: canonicalEntText,
           type: ent.type,
           expected_count: reqCount,
           observed_count: hypCount,
@@ -378,17 +462,17 @@ export async function buildBaselineArtifacts() {
   const profiles = [
     {
       name: "faithful_polish_oracle",
-      description: "Reference target upper bound (exact punctuation, casing, and entity fidelity)",
+      description: "Reference target control (fixture reference_text echoed verbatim)",
       predictions: fixtures.map((fx) => ({ id: fx.id, hypothesis: fx.reference_text })),
     },
     {
       name: "raw_asr_unformatted",
-      description: "Synthetic unpunctuated, lowercase, filler-heavy ASR stream before polish",
+      description: "Controlled raw ASR input stream from fixtures (raw_asr_input)",
       predictions: fixtures.map((fx) => ({ id: fx.id, hypothesis: fx.raw_asr_input })),
     },
     {
       name: "over_aggressive_rewrite",
-      description: "Synthetic clean-looking LLM rewrite that silently corrupts critical entities (numbers, dates, versions, safety negation)",
+      description: "Controlled synthetic rewrite input from fixtures (synthetic_over_aggressive_hypothesis)",
       predictions: fixtures.map((fx) => ({ id: fx.id, hypothesis: fx.synthetic_over_aggressive_hypothesis })),
     },
   ];
@@ -401,7 +485,7 @@ export async function buildBaselineArtifacts() {
   const report = {
     report: "Voice Dictation & Transcript-Polish Reference Evaluation Harness — Synthetic Mechanics Baseline",
     methodology_boundary:
-      "100% synthetic, zero-PII fixtures evaluating deterministic harness verification profiles (not commercial ASR/LLM product rankings). Demonstrates why normalized WER alone misses silent entity corruption and surface editing burden.",
+      "100% synthetic, zero-PII fixtures evaluating deterministic harness verification profiles (not commercial ASR/LLM product rankings). All figures are computed directly from the fixture JSONL inputs.",
     dataset_provenance: {
       fixture_count: fixtures.length,
       fixtures_sha256_12: fixturesSha25612,
@@ -409,12 +493,12 @@ export async function buildBaselineArtifacts() {
       total_entities: fixtures.reduce((sum, f) => sum + f.entities.reduce((s, e) => s + (e.count || 1), 0), 0),
     },
     metric_definitions: {
-      normalized_wer_pct: "Micro-averaged word Levenshtein distance / reference words after NFC lowercase and Unicode punctuation/symbol stripping.",
-      normalized_cer_pct: "Micro-averaged Unicode codepoint Levenshtein distance / reference codepoints after NFC lowercase, punctuation/symbol stripping, and whitespace removal (supports CJK/code-switching).",
-      surface_cer_pct: "Micro-averaged unnormalized Unicode codepoint Levenshtein distance / reference codepoints (measures total character editing burden including casing, punctuation, and symbols).",
-      surface_word_edit_rate_pct: "Micro-averaged unnormalized whitespace-token Levenshtein distance / reference tokens (measures token-level correction burden).",
-      entity_preservation_pct: "Case-sensitive, boundary-aware, multiplicity-checked ground-truth entity preservation across names, dates, times, currencies, numbers, URLs, paths, emails, tickets, versions, code identifiers, and safety negations.",
-      latency_ms: "Optional per-case latency summary using nearest-rank percentiles (P50/P90/P95/P99); omitted when predictions do not supply latency_ms.",
+      normalized_wer_pct: "Micro-averaged word Levenshtein distance / reference words after Unicode NFC normalization, lowercase folding, and Unicode punctuation/symbol stripping.",
+      normalized_cer_pct: "Micro-averaged Unicode codepoint Levenshtein distance / reference codepoints after Unicode NFC normalization, lowercase folding, punctuation/symbol stripping, and whitespace removal (supports CJK/code-switching).",
+      surface_cer_pct: "Micro-averaged Unicode codepoint Levenshtein distance / reference codepoints after Unicode NFC normalization only (preserves casing, punctuation, whitespace, and symbols to measure surface editing burden).",
+      surface_word_edit_rate_pct: "Micro-averaged whitespace-token Levenshtein distance / reference tokens after Unicode NFC normalization only (preserves casing and punctuation).",
+      entity_preservation_pct: "Case-sensitive, Unicode NFC-normalized, entity-type-aware boundary-checked and multiplicity-checked ground-truth entity preservation across names, dates, times, currencies, numbers, URLs, paths, emails, tickets, versions, code identifiers, and safety negations.",
+      latency_ms: "Optional per-case latency summary using nearest-rank percentiles (P50/P90/P95/P99) and overflow-safe mean; serializes as null when predictions do not supply latency_ms.",
     },
     profiles: evaluatedProfiles,
   };
@@ -450,7 +534,7 @@ export function renderBaselineMarkdown(
     "",
     "> **Methodology Boundary**: Profiles below are synthetic harness verification controls, **not** commercial ASR or LLM product rankings. Teams should plug their own JSONL predictions into `scripts/eval-dictation.mjs` to score real systems.",
     "",
-    "## 1. Why Normalized WER Alone Misses Dictation Failures",
+    "## 1. Synthetic Harness Profile Scorecard",
     "",
     "| Synthetic Verification Profile | Normalized WER | Normalized CER | Surface CER (Edit Burden) | Surface Word Edit Rate | Entity Preservation | Entity-Corrupted Cases | Exact Match |",
     "| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
@@ -479,7 +563,7 @@ export function renderBaselineMarkdown(
 
   lines.push(
     "",
-    `## 2. Silent Entity Corruptions Caught on ${mdCode("over_aggressive_rewrite")} (\`${corruptedCases.length}\` Cases)`,
+    `## 2. Entity Corruptions Observed on ${mdCode("over_aggressive_rewrite")} (\`${corruptedCases.length}\` Cases)`,
     "",
     "| Fixture ID | Category | Normalized WER | Surface CER | Entities Preserved | Missed / Corrupted Entities |",
     "| --- | --- | :---: | :---: | :---: | --- |",
@@ -498,7 +582,7 @@ export function renderBaselineMarkdown(
     "",
     "## 3. Evaluate Your Own Dictation or Polish Pipeline",
     "",
-    "Supply a JSONL file containing `{ \"id\": \"DICT-01\", \"hypothesis\": \"...\", \"latency_ms\": 412 }` for every fixture ID (`latency_ms` is optional, but if supplied must appear on every row):",
+    "Supply a JSONL file (or `-` for stdin) containing `{ \"id\": \"DICT-01\", \"hypothesis\": \"...\", \"latency_ms\": 412 }` for every fixture ID (`latency_ms` is optional, but if supplied must appear on every row). Custom `--references` JSONL files require `id`, `category`, `language` (trimmed length >= 2), `reference_text`, and `entities` (`raw_asr_input` and `synthetic_over_aggressive_hypothesis` are optional on custom corpora, and validated as non-empty strings when present):",
     "",
     "```bash",
     "# Score a custom predictions JSONL file offline (zero dependencies)",
@@ -556,7 +640,18 @@ export function renderEvaluationMarkdown(result) {
   return lines.join("\n");
 }
 
-function parseCliArgs(argv) {
+function readOptionValue(argv, index, flag, { allowDash = false } = {}) {
+  const val = argv[index + 1];
+  if (val === undefined || val === "") {
+    throw new Error(`${flag} requires a value`);
+  }
+  if (KNOWN_CLI_FLAGS.has(val) || (!allowDash && val.startsWith("-"))) {
+    throw new Error(`${flag} received flag-like token ${val} instead of a value`);
+  }
+  return val;
+}
+
+export function parseCliArgs(argv) {
   const opts = {
     mode: null,
     references: fileURLToPath(FIXTURES_PATH),
@@ -565,6 +660,7 @@ function parseCliArgs(argv) {
     profile: "custom",
     help: false,
   };
+  const evalOnlyFlags = [];
   const setMode = (nextMode) => {
     if (opts.mode && opts.mode !== nextMode) {
       throw new Error(`Conflicting modes: --${opts.mode} and --${nextMode} cannot be combined`);
@@ -577,27 +673,29 @@ function parseCliArgs(argv) {
     else if (arg === "--write-baseline") setMode("write-baseline");
     else if (arg === "--check-baseline") setMode("check-baseline");
     else if (arg === "--references") {
-      const val = argv[++i];
-      if (!val) throw new Error("--references requires a path");
-      opts.references = val;
+      opts.references = readOptionValue(argv, i, "--references");
+      i += 1;
+      evalOnlyFlags.push("--references");
     } else if (arg === "--predictions") {
-      const val = argv[++i];
-      if (!val) throw new Error("--predictions requires a path");
-      opts.predictions = val;
+      opts.predictions = readOptionValue(argv, i, "--predictions", { allowDash: true });
+      i += 1;
+      evalOnlyFlags.push("--predictions");
     } else if (arg === "--format") {
-      const val = argv[++i];
+      const val = readOptionValue(argv, i, "--format");
+      i += 1;
       if (val !== "markdown" && val !== "json") throw new Error("--format must be markdown or json");
       opts.format = val;
+      evalOnlyFlags.push("--format");
     } else if (arg === "--profile") {
-      const val = argv[++i];
-      if (!val) throw new Error("--profile requires a non-empty label");
-      opts.profile = val;
+      opts.profile = readOptionValue(argv, i, "--profile");
+      i += 1;
+      evalOnlyFlags.push("--profile");
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
-  if ((opts.mode === "write-baseline" || opts.mode === "check-baseline") && opts.predictions) {
-    throw new Error(`--${opts.mode} cannot be combined with --predictions`);
+  if ((opts.mode === "write-baseline" || opts.mode === "check-baseline") && evalOnlyFlags.length > 0) {
+    throw new Error(`--${opts.mode} cannot be combined with ${evalOnlyFlags.join(", ")}`);
   }
   if (!opts.mode) opts.mode = "eval";
   return opts;
@@ -607,9 +705,18 @@ export function cliHelp() {
   return `Zero-dependency dictation & transcript-polish evaluation CLI.
 
 Usage:
-  npm run --silent eval:dictation -- --references <jsonl> --predictions <jsonl> [--format markdown|json] [--profile name]
+  npm run --silent eval:dictation -- --references <jsonl> --predictions <jsonl|-> [--format markdown|json] [--profile name]
   npm run eval:dictation:baseline
   npm run eval:dictation:check`;
+}
+
+async function readInputPathOrStdin(target) {
+  if (target === "-") {
+    const chunks = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    return Buffer.concat(chunks).toString("utf8");
+  }
+  return readFile(target, "utf8");
 }
 
 async function main() {
@@ -658,9 +765,12 @@ async function main() {
   }
 
   if (!opts.predictions) {
-    throw new Error("--predictions <path> is required (or pass --write-baseline / --check-baseline)");
+    throw new Error("--predictions <path|-> is required (or pass --write-baseline / --check-baseline)");
   }
-  const [rawRefs, rawPreds] = await Promise.all([readFile(opts.references, "utf8"), readFile(opts.predictions, "utf8")]);
+  const [rawRefs, rawPreds] = await Promise.all([
+    readFile(opts.references, "utf8"),
+    readInputPathOrStdin(opts.predictions),
+  ]);
   const fixtures = parseJsonlRows(rawRefs);
   const predictions = parseJsonlRows(rawPreds);
   const result = evaluatePredictions(fixtures, predictions, { profileName: opts.profile });

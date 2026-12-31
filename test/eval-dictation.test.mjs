@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { execFile, spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -18,6 +16,7 @@ import {
   levenshteinDistance,
   normalizeForCer,
   normalizeForWer,
+  parseCliArgs,
   renderBaselineMarkdown,
   renderEvaluationMarkdown,
   validateFixtures,
@@ -34,30 +33,79 @@ test("committed dictation baseline artifacts match deterministic generator byte-
   }
 });
 
-test("levenshteinDistance, normalization, entity multiplicity, and boundary checks are mathematically exact", () => {
+test("levenshteinDistance, normalization, entity multiplicity, and type-aware Unicode boundaries are exact", () => {
   assert.equal(levenshteinDistance(["a", "b", "c"], ["a", "x", "c", "d"]), 2);
   assert.equal(levenshteinDistance([], ["a", "b"]), 2);
   assert.equal(levenshteinDistance(Array.from("café"), Array.from("cafe")), 1);
+  assert.equal(levenshteinDistance(Array.from("a🚀b"), Array.from("a🔥b")), 1);
 
   assert.equal(normalizeForWer("Hi Elena, $14,250!"), "hi elena 14 250");
   assert.equal(normalizeForCer("请把 Gemma 4 的 P50 控制在 500 ms。"), "请把gemma4的p50控制在500ms");
 
-  // Boundary collision protection: 10 != 100, v2 != v20, $250 != $2500
-  assert.equal(countEntityOccurrences("Bump timeout from 100 s to 30 s on node v20.", "10"), 0);
-  assert.equal(countEntityOccurrences("Bump timeout from 100 s to 30 s on node v20.", "v2"), 0);
-  assert.equal(countEntityOccurrences("Bump timeout from 10 s to 30 s on node v2.", "10"), 1);
-  assert.equal(countEntityOccurrences("Bump timeout from 10 s to 30 s on node v2.", "v2"), 1);
-  assert.equal(countEntityOccurrences("Reserve $2500 today.", "$250"), 0);
-  assert.equal(countEntityOccurrences("Transfer $250 and reserve $250.", "$250"), 2);
-  // Case sensitivity for safety negation
-  assert.equal(countEntityOccurrences("Do not run terraform destroy.", "NOT"), 0);
-  assert.equal(countEntityOccurrences("Do NOT run terraform destroy.", "NOT"), 1);
-  // Boundary-aware rejects partial identifier match "aa" inside "aaa", while non-alnum "$$" counts non-overlapping
-  assert.equal(countEntityOccurrences("aaa", "aa"), 0);
-  assert.equal(countEntityOccurrences("$$$", "$$"), 1);
+  // P1-01 regression matrix: ALL structured & Unicode entity corruptions MUST return 0 matches
+  const mustReject = [
+    ["-$14,250", "$14,250", "currency"],
+    ["$250.99", "$250", "currency"],
+    ["$2500", "$250", "currency"],
+    ["-10 s", "10", "number"],
+    ["10.5 s", "10", "number"],
+    ["100 s", "10", "number"],
+    ["10２ s", "10", "number"],
+    ["10% off", "10", "number"],
+    ["v2.4.1.9", "v2.4.1", "product_or_version"],
+    ["v20", "v2", "product_or_version"],
+    ["---fail-on=high", "--fail-on=high", "code_identifier"],
+    ["/tmp/etc/nginx/conf.d/edge.conf.bak", "/etc/nginx/conf.d/edge.conf", "path"],
+    ["https://status.example.org/incidents/4092/deleted", "https://status.example.org/incidents/4092", "url"],
+    ["OPS-847-2", "OPS-847", "ticket"],
+    ["prod-us-east-1-dr", "prod-us-east-1", "code_identifier"],
+    ["support@example.test.invalid", "support@example.test", "email"],
+    ["caféteria", "café", "person"],
+    ["Do not run terraform destroy.", "NOT", "safety_negation"],
+    ["aaa", "aa", "code_identifier"],
+  ];
+  for (const [text, entity, type] of mustReject) {
+    assert.equal(
+      countEntityOccurrences(text, entity, type),
+      0,
+      `Expected 0 matches for corrupted ${type} ${JSON.stringify(entity)} in ${JSON.stringify(text)}`,
+    );
+  }
+
+  // Ordinary sentence punctuation and CJK adjacency MUST still match
+  assert.equal(countEntityOccurrences("Confirm $14,250.", "$14,250", "currency"), 1);
+  assert.equal(countEntityOccurrences("Transfer $250 and reserve $250.", "$250", "currency"), 2);
+  assert.equal(countEntityOccurrences("Under v2.4.1.", "v2.4.1", "product_or_version"), 1);
+  assert.equal(countEntityOccurrences("Check https://status.example.org/incidents/4092.", "https://status.example.org/incidents/4092", "url"), 1);
+  assert.equal(countEntityOccurrences("Inspect /etc/nginx/conf.d/edge.conf, please.", "/etc/nginx/conf.d/edge.conf", "path"), 1);
+  assert.equal(countEntityOccurrences("Reply to support@example.test.", "support@example.test", "email"), 1);
+  assert.equal(countEntityOccurrences("请把Gemma 4 E4B的README.md更新。", "Gemma 4 E4B", "product_or_version"), 1);
+  assert.equal(countEntityOccurrences("请把Gemma 4 E4B的README.md更新。", "README.md", "path"), 1);
+  assert.equal(countEntityOccurrences("Do NOT run terraform destroy.", "NOT", "safety_negation"), 1);
+  assert.equal(countEntityOccurrences("$$$", "$$", "default"), 1);
 });
 
-test("computeLatencyStats computes exact nearest-rank percentiles and rejects invalid inputs", () => {
+test("end-to-end evaluator rejects 5 structured corruptions across oracle predictions (P1-01 E2E)", async () => {
+  const raw = await readFile(FIXTURES_PATH, "utf8");
+  const fixtures = parseJsonlRows(raw);
+  const preds = fixtures.map((f) => ({ id: f.id, hypothesis: f.reference_text }));
+  const byId = new Map(preds.map((p) => [p.id, p]));
+  byId.get("DICT-01").hypothesis = byId.get("DICT-01").hypothesis.replace("$14,250", "-$14,250");
+  byId.get("DICT-03").hypothesis = byId.get("DICT-03").hypothesis.replace("--fail-on=high", "---fail-on=high");
+  byId.get("DICT-04").hypothesis = byId
+    .get("DICT-04")
+    .hypothesis.replace("/etc/nginx/conf.d/edge.conf", "/tmp/etc/nginx/conf.d/edge.conf.bak")
+    .replace("/incidents/4092", "/incidents/4092/deleted");
+  byId.get("DICT-10").hypothesis = byId.get("DICT-10").hypothesis.replace("10 s", "-10 s");
+
+  const res = evaluatePredictions(fixtures, preds, { profileName: "structured-corruption-test" });
+  assert.equal(res.summary.entities_preserved, 49);
+  assert.equal(res.summary.entities_total, 54);
+  assert.equal(res.summary.entity_preservation_pct, 90.7);
+  assert.equal(res.summary.entity_corrupted_cases, 4);
+});
+
+test("computeLatencyStats computes exact nearest-rank percentiles, overflow-safe mean, and rejects invalid inputs", () => {
   const stats = computeLatencyStats([100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]);
   assert.deepEqual(stats, {
     count: 10,
@@ -69,6 +117,10 @@ test("computeLatencyStats computes exact nearest-rank percentiles and rejects in
     max: 1000,
     mean: 550,
   });
+  // Overflow-safe mean on large finite numbers (P2-08)
+  const huge = computeLatencyStats([1e308, 1e308]);
+  assert.equal(Number.isFinite(huge.mean), true);
+  assert.equal(huge.mean, 1e308);
   assert.equal(computeLatencyStats([]), null);
   for (const bad of [[-1], [Number.NaN], [Number.POSITIVE_INFINITY], ["400"]]) {
     assert.throws(() => computeLatencyStats(bad), /Invalid latency_ms/);
@@ -91,13 +143,11 @@ test("over_aggressive_rewrite demonstrates low WER hiding silent entity corrupti
   assert.ok(over.summary.entity_corrupted_cases >= 6, "over_aggressive_rewrite must catch >=6 silent entity-corrupted cases");
   assert.ok(over.summary.entity_preservation_pct < 90);
 
-  // Verify boundary collision case DICT-10 catches 10->100 and v2->v20
   const dict10 = over.per_case.find((c) => c.id === "DICT-10");
   assert.deepEqual(
     dict10.missed_entities.map((m) => m.text),
     ["10", "v2"],
   );
-  // Verify repeated entity multiplicity case DICT-09 catches 1/2 for $250
   const dict09 = over.per_case.find((c) => c.id === "DICT-09");
   assert.equal(dict09.missed_entities.length, 1);
   assert.equal(dict09.missed_entities[0].text, "$250");
@@ -105,30 +155,66 @@ test("over_aggressive_rewrite demonstrates low WER hiding silent entity corrupti
   assert.equal(dict09.missed_entities[0].expected_count, 2);
 });
 
-test("validateFixtures and evaluatePredictions fail closed on malformed inputs", async () => {
+test("validateFixtures and evaluatePredictions fail closed on NFC duplicates, schema mismatches, and malformed inputs", async () => {
   const raw = await readFile(FIXTURES_PATH, "utf8");
   const fixtures = parseJsonlRows(raw);
   const validPreds = fixtures.map((f) => ({ id: f.id, hypothesis: f.reference_text, latency_ms: 420 }));
+
+  // P1-02: NFC-equivalent duplicate entity annotations MUST be rejected
+  assert.throws(
+    () =>
+      validateFixtures([
+        {
+          id: "custom-1",
+          category: "unicode",
+          language: "en",
+          reference_text: "café Bob",
+          entities: [
+            { text: "café", type: "person" },
+            { text: "cafe\u0301", type: "person" },
+            { text: "Bob", type: "person" },
+          ],
+        },
+      ]),
+    /duplicate entity text.*NFC/,
+  );
+
+  // P2-01: language length < 2 or untrimmed MUST be rejected
+  const badLang = structuredClone(fixtures);
+  badLang[0].language = "x";
+  assert.throws(() => validateFixtures(badLang, { requireBaselineFields: true }), /language must be a trimmed string/);
+
+  // P2-02: malformed optional baseline fields on custom fixtures MUST be rejected when present
+  assert.throws(
+    () =>
+      validateFixtures([
+        {
+          id: "custom-2",
+          category: "test",
+          language: "en",
+          reference_text: "Hello Bob.",
+          entities: [{ text: "Bob", type: "person" }],
+          raw_asr_input: null,
+        },
+      ]),
+    /raw_asr_input must be a non-empty string/,
+  );
 
   // Fixture whose declared entity does not match reference_text count
   const badFx = structuredClone(fixtures);
   badFx[0].entities[0].count = 3;
   assert.throws(() => validateFixtures(badFx, { requireBaselineFields: true }), /occurs 1 time\(s\).*expected 3/);
 
-  // Missing prediction ID
+  // Prediction validation errors
   assert.throws(() => evaluatePredictions(fixtures, validPreds.slice(1)), /Missing predictions/);
-  // Duplicate prediction ID
   assert.throws(() => evaluatePredictions(fixtures, [...validPreds, validPreds[0]]), /duplicate prediction id/);
-  // Unexpected prediction ID
   assert.throws(
     () => evaluatePredictions(fixtures, [...validPreds.slice(0, -1), { id: "DICT-99", hypothesis: "x" }]),
     /unexpected prediction id/,
   );
-  // Partial latency_ms (some present, some omitted)
   const partialLat = structuredClone(validPreds);
   delete partialLat[0].latency_ms;
   assert.throws(() => evaluatePredictions(fixtures, partialLat), /Partial latency_ms/);
-  // Non-string hypothesis
   const badHyp = structuredClone(validPreds);
   badHyp[0].hypothesis = 12345;
   assert.throws(() => evaluatePredictions(fixtures, badHyp), /hypothesis must be a string/);
@@ -151,51 +237,51 @@ test("baseline Markdown derives corrupted entity types dynamically (zero hardcod
   assert.doesNotMatch(md, /safety_negation/);
 });
 
-test("CLI --check-baseline, custom predictions evaluation, and error flags work end-to-end", async () => {
+test("CLI --check-baseline, strict flag validation, and stdin predictions work in read-only environments", async () => {
   const checkRes = await execFileAsync(process.execPath, [scriptPath, "--check-baseline"]);
   assert.match(checkRes.stdout, /Verified 3 dictation baseline artifacts/);
 
-  await assert.rejects(() => execFileAsync(process.execPath, [scriptPath, "--write-baseline", "--check-baseline"]), /Conflicting modes/);
-  await assert.rejects(() => execFileAsync(process.execPath, [scriptPath, "--bogus"]), /Unknown argument/);
+  // P2-03: reject missing/flag-like option values and incompatible mode+eval options
+  assert.throws(() => parseCliArgs(["--write-baseline", "--check-baseline"]), /Conflicting modes/);
+  assert.throws(() => parseCliArgs(["--check-baseline", "--profile", "--write-baseline"]), /flag-like token/);
+  assert.throws(() => parseCliArgs(["--check-baseline", "--references", "nonexistent.jsonl"]), /cannot be combined/);
+  assert.throws(() => parseCliArgs(["--check-baseline", "--format", "json"]), /cannot be combined/);
+  assert.throws(() => parseCliArgs(["--bogus"]), /Unknown argument/);
 
+  // Run full CLI E2E via stdin ("--predictions -") with zero temp-file writes (read-only sandbox safe)
   const raw = await readFile(FIXTURES_PATH, "utf8");
   const fixtures = parseJsonlRows(raw);
-  const td = await mkdtemp(join(tmpdir(), "dict-eval-"));
-  try {
-    const predFile = join(td, "preds.jsonl");
-    const lines = fixtures.map((f, idx) =>
-      JSON.stringify({ id: f.id, hypothesis: f.reference_text, latency_ms: 200 + idx * 25 }),
-    );
-    await writeFile(predFile, `${lines.join("\n")}\n`, "utf8");
+  const stdinPayload = `${fixtures
+    .map((f, idx) => JSON.stringify({ id: f.id, hypothesis: f.reference_text, latency_ms: 200 + idx * 25 }))
+    .join("\n")}\n`;
 
-    const jsonOut = await execFileAsync(process.execPath, [
+  const jsonRun = spawnSync(
+    process.execPath,
+    [
       scriptPath,
       "--references",
       fileURLToPath(FIXTURES_PATH),
       "--predictions",
-      predFile,
+      "-",
       "--format",
       "json",
       "--profile",
       "unit-test-run",
-    ]);
-    const parsed = JSON.parse(jsonOut.stdout);
-    assert.equal(parsed.profile, "unit-test-run");
-    assert.equal(parsed.summary.exact_match_pct, 100);
-    assert.equal(parsed.summary.latency_ms.count, fixtures.length);
-    assert.equal(parsed.summary.latency_ms.min, 200);
+    ],
+    { input: stdinPayload, encoding: "utf8" },
+  );
+  assert.equal(jsonRun.status, 0, jsonRun.stderr);
+  const parsed = JSON.parse(jsonRun.stdout);
+  assert.equal(parsed.profile, "unit-test-run");
+  assert.equal(parsed.summary.exact_match_pct, 100);
+  assert.equal(parsed.summary.latency_ms.count, fixtures.length);
+  assert.equal(parsed.summary.latency_ms.min, 200);
 
-    const mdOut = await execFileAsync(process.execPath, [
-      scriptPath,
-      "--predictions",
-      predFile,
-      "--format",
-      "markdown",
-      "--profile",
-      "unit-test-run",
-    ]);
-    assert.equal(mdOut.stdout, renderEvaluationMarkdown(parsed));
-  } finally {
-    await rm(td, { recursive: true, force: true });
-  }
+  const mdRun = spawnSync(
+    process.execPath,
+    [scriptPath, "--predictions", "-", "--format", "markdown", "--profile", "unit-test-run"],
+    { input: stdinPayload, encoding: "utf8" },
+  );
+  assert.equal(mdRun.status, 0, mdRun.stderr);
+  assert.equal(mdRun.stdout, renderEvaluationMarkdown(parsed));
 });

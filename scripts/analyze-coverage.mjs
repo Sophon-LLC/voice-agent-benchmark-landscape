@@ -49,7 +49,7 @@ const EXACT_PERMISSIVE_DATA_LICENSES = new Set([
 ]);
 
 const RESTRICTED_DATA_LICENSE_RE =
-  /(?:\bnon[-\s]*commercial\b|\bnc\b|\bno\s+claude\b|\bexclusion\b|\bresearch(?:[-\s]+use)?[-\s]+only\b|\bproprietary\b|\brestrict(?:ed|ion|s)?\b|\bcommunity\s+license\b)/i;
+  /(?:\bnon[-\s]*commercial\b|\bnc\b|\bno\s+claude\b|\bexclusions?\b|\bresearch(?:[-\s]+use)?[-\s]+only\b|\bproprietary\b|\brestrict(?:ed|ions?|s)?\b|\bcommunity\s+licenses?\b)/i;
 
 export function classifyCodeLicense(license) {
   const normalized = String(license || "").trim().toLowerCase();

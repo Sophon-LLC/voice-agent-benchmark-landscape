@@ -87,6 +87,8 @@ test("license classification is conservative, mutually exclusive, and excludes r
   for (const restrictedData of [
     "CC-BY-NC-4.0",
     "MIT + No Claude Exclusion",
+    "MIT; model exclusions",
+    "MIT; redistribution restrictions apply",
     "MIT + Apache-2.0; research only",
     "MIT; research-only",
     "MIT; non commercial use only",
@@ -163,9 +165,14 @@ test("mutations propagate dynamically into JSON, Markdown, and SVG (zero hardcod
   if (remainingZero.length === 0) {
     assert.ok(md.includes(`Zero-coverage intersections (\`0/${n}\`)**: none`));
   }
-  // Table cell escapes pipe, prose sparse-summary does NOT escape pipe
   assert.ok(md.includes("``Sample `Backtick` \\| Pipe <Test & Demo>``"));
-  assert.ok(md.includes("``Sample `Backtick` | Pipe <Test & Demo>``"));
+
+  // Test prose vs table-cell pipe escaping independently of live catalog sparsity using an isolated 1-row fixture
+  const singleRow = structuredClone(target);
+  const singleReport = analyzeCoverage([singleRow], schema, { datasetSha25612: "111111111111" });
+  const singleMd = renderCoverageMarkdown(singleReport);
+  assert.ok(singleMd.includes("``Sample `Backtick` | Pipe <Test & Demo>``"), "Prose code span must keep unescaped pipe");
+  assert.ok(singleMd.includes("| ``Sample `Backtick` \\| Pipe <Test & Demo>`` |"), "Table cell code span must escape pipe");
 
   const svg = renderCoverageSvg(report);
   assert.match(svg, /SHA-256 abcdef012345/);

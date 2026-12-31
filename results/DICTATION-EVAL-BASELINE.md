@@ -4,7 +4,7 @@
 
 > **Methodology Boundary**: Profiles below are synthetic harness verification controls, **not** commercial ASR or LLM product rankings. Teams should plug their own JSONL predictions into `scripts/eval-dictation.mjs` to score real systems.
 
-## 1. Why Normalized WER Alone Misses Dictation Failures
+## 1. Synthetic Harness Profile Scorecard
 
 | Synthetic Verification Profile | Normalized WER | Normalized CER | Surface CER (Edit Burden) | Surface Word Edit Rate | Entity Preservation | Entity-Corrupted Cases | Exact Match |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -15,7 +15,7 @@
 - **Formatting vs. WER gap (`raw_asr_unformatted`)**: Raw unpunctuated ASR output produces `80.6%` surface character edit burden and `1.9%` exact entity preservation (`1/54`).
 - **Silent entity corruption gap (`over_aggressive_rewrite`)**: This rewrite profile records `4.7%` normalized WER and `2.9%` surface CER, yet misses `7` ground-truth entities across `6/16` cases (`87.0%` entity preservation) (affected entity types: `currency`, `date`, `product_or_version`, `number`, `safety_negation`).
 
-## 2. Silent Entity Corruptions Caught on `over_aggressive_rewrite` (`6` Cases)
+## 2. Entity Corruptions Observed on `over_aggressive_rewrite` (`6` Cases)
 
 | Fixture ID | Category | Normalized WER | Surface CER | Entities Preserved | Missed / Corrupted Entities |
 | --- | --- | :---: | :---: | :---: | --- |
@@ -28,7 +28,7 @@
 
 ## 3. Evaluate Your Own Dictation or Polish Pipeline
 
-Supply a JSONL file containing `{ "id": "DICT-01", "hypothesis": "...", "latency_ms": 412 }` for every fixture ID (`latency_ms` is optional, but if supplied must appear on every row):
+Supply a JSONL file (or `-` for stdin) containing `{ "id": "DICT-01", "hypothesis": "...", "latency_ms": 412 }` for every fixture ID (`latency_ms` is optional, but if supplied must appear on every row). Custom `--references` JSONL files require `id`, `category`, `language` (trimmed length >= 2), `reference_text`, and `entities` (`raw_asr_input` and `synthetic_over_aggressive_hypothesis` are optional on custom corpora, and validated as non-empty strings when present):
 
 ```bash
 # Score a custom predictions JSONL file offline (zero dependencies)
