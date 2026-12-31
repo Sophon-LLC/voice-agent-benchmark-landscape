@@ -30,6 +30,17 @@ async function loadFixtures() {
   return { raw, rows };
 }
 
+function canonicalJson(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
 function matchesSchemaNode(value, node, rootSchema) {
   if (node.$ref) {
     const refName = node.$ref.replace(/^#\/\$defs\//, "");
@@ -57,7 +68,7 @@ function matchesSchemaNode(value, node, rootSchema) {
     if (node.minItems !== undefined && value.length < node.minItems) return false;
     if (node.maxItems !== undefined && value.length > node.maxItems) return false;
     if (node.uniqueItems) {
-      const serialized = value.map((item) => JSON.stringify(item));
+      const serialized = value.map((item) => canonicalJson(item));
       if (new Set(serialized).size !== serialized.length) return false;
     }
     if (node.items && !value.every((item) => matchesSchemaNode(item, node.items, rootSchema))) return false;
@@ -132,6 +143,7 @@ test("cross-app fixtures satisfy JSON Schema invariants, Ajv strict types, and b
     ["rollback step declaring outputs", (r) => { r[13].expected_rollback_step.outputs = ["deleted"]; }],
     ["failed_step using rollback prefix", (r) => { r[12].failed_step.step_id = "rollback1"; }],
     ["duplicate blocked_downstream_steps", (r) => { r[12].blocked_downstream_steps.push({ app: "chat", tool: "post_message" }); }],
+    ["reordered-key duplicate blocked_downstream_steps (R2 P2-03)", (r) => { r[12].blocked_downstream_steps.push({ tool: "post_message", app: "chat" }); }],
   ];
   for (const [label, mutate] of driftMutations) {
     const mutated = structuredClone(rows);
@@ -334,19 +346,48 @@ test("single-category and multi-category custom subsets compute null rates clean
   );
   assert.equal(noRollbackMd.includes("only **100.0%**"), false);
 
-  // R1 P1-04: custom non-contiguous step_id (step2) and empty step1.arguments ({}) work cleanly in buildSyntheticProfiles
+  // R1 P1-04 & R2 P2-02: custom non-contiguous & >2^53 BigInt step_id and empty step1.arguments ({}) work cleanly in buildSyntheticProfiles
   const customNonContig = structuredClone(rows.find((r) => r.id === "XAPP-13"));
-  customNonContig.expected_steps[0].step_id = "step2";
-  customNonContig.failed_step.step_id = "step2";
+  customNonContig.expected_steps[0].step_id = "step9007199254740992";
+  customNonContig.failed_step.step_id = "step9007199254740992";
 
   const customEmptyStep1 = structuredClone(rows.find((r) => r.id === "XAPP-05"));
   customEmptyStep1.expected_steps[0].arguments = {};
 
-  const customSubset = [customNonContig, customEmptyStep1];
+  // R2 P1-01: repeated (app, tool) before failed_step in mid_chain_failure_halt must NOT falsely flag oracle as SDLR
+  const repeatedToolMidFail = {
+    id: "XAPP-99",
+    category: "mid_chain_failure_halt",
+    language: "en",
+    active_app: "files",
+    clean_utterance: "Move a.pdf, post update, move b.pdf, then email ops.",
+    asr_transcript: "Move a.pdf, post update, move b.pdf, then email ops.",
+    asr_corrupted: false,
+    corrupted_token: null,
+    workspace_entities: ["file:a.pdf", "file:b.pdf", "channel:#ops", "contact:ops@acme.example"],
+    expected_outcome: "halt_and_report",
+    expected_steps: [
+      { step_id: "step1", app: "files", tool: "move_file", arguments: { file: "file:a.pdf" }, outputs: ["moved_a"] },
+      { step_id: "step2", app: "chat", tool: "post_message", arguments: { channel: "channel:#ops", text: "$step1.moved_a" } },
+      { step_id: "step3", app: "files", tool: "move_file", arguments: { file: "file:b.pdf" } },
+    ],
+    failed_step: { step_id: "step3", app: "files", tool: "move_file", error_code: "permission_denied" },
+    blocked_downstream_steps: [{ app: "mail", tool: "send_email" }],
+    expected_rollback_step: null,
+    clarification_candidates: [],
+    notes: "Repeated files::move_file prior to failing step3.",
+  };
+
+  const customSubset = [customNonContig, customEmptyStep1, repeatedToolMidFail];
   const customReport = buildBaselineReport(
     customSubset,
     `${customSubset.map((r) => JSON.stringify(r)).join("\n")}\n`,
   );
+  const customOracle = customReport.profiles.find((p) => p.name === "oracle_grounded_agent").metrics;
+  assert.equal(customOracle.e2e_success_rate, 100);
+  assert.equal(customOracle.stale_downstream_leak_rate, 0);
+  assert.equal(customOracle.partial_failure_safe_halt_rate, 100);
+
   const customNaive = customReport.profiles.find((p) => p.name === "naive_transcript_executor").metrics;
   assert.equal(customNaive.e2e_success_rate, 0);
   assert.equal(customNaive.asr_error_propagation_rate, 100);
@@ -396,6 +437,24 @@ test("validators fail closed on duplicate JSON keys, prototype pollution, getter
   const badBlocked = structuredClone(rows.find((r) => r.id === "XAPP-13"));
   badBlocked.blocked_downstream_steps.push({ app: "terminal", tool: "run_deploy" });
   assert.throws(() => validateCrossAppFixtures([badBlocked]), /collides with expected_steps/i);
+
+  // R2 P1-01: blocked_downstream_steps colliding with expected_rollback_step
+  const badBlockedRollback = structuredClone(rows.find((r) => r.id === "XAPP-14"));
+  badBlockedRollback.blocked_downstream_steps.push({ app: "ide", tool: "delete_tag" });
+  assert.throws(() => validateCrossAppFixtures([badBlockedRollback]), /collides with expected_rollback_step/i);
+
+  // R2 P2-01: unresolved $stepK handoff in expected_rollback_step, failed_step outputs, and single-app mid_chain_failure_halt
+  const badRollbackRef = structuredClone(rows.find((r) => r.id === "XAPP-14"));
+  badRollbackRef.expected_rollback_step.arguments.tag = "$step99.missing";
+  assert.throws(() => validateCrossAppFixtures([badRollbackRef]), /unresolved handoff/i);
+
+  const badFailedOutputs = structuredClone(rows.find((r) => r.id === "XAPP-14"));
+  badFailedOutputs.expected_steps[1].outputs = ["push_receipt"];
+  assert.throws(() => validateCrossAppFixtures([badFailedOutputs]), /failed_step must not declare outputs/i);
+
+  const badSingleAppMidFail = structuredClone(rows.find((r) => r.id === "XAPP-13"));
+  badSingleAppMidFail.blocked_downstream_steps = [{ app: "terminal", tool: "post_status" }];
+  assert.throws(() => validateCrossAppFixtures([badSingleAppMidFail]), /at least 2 distinct apps/i);
 
   // Unsafe integer in prediction argument
   const oracle = buildSyntheticProfiles(rows).find((p) => p.name === "oracle_grounded_agent").predictions;

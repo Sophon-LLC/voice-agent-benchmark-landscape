@@ -439,6 +439,33 @@ export function validateCrossAppFixtures(rows) {
       if (seenStepIds.has(row.expected_rollback_step.step_id)) {
         throw new Error(`${row.id}: rollback step_id collides with expected_steps`);
       }
+      const rollbackKey = `${row.expected_rollback_step.app}::${row.expected_rollback_step.tool}`;
+      if (blockedKeySet.has(rollbackKey)) {
+        throw new Error(
+          `${row.id}: blocked_downstream_steps entry ${rollbackKey} collides with expected_rollback_step`,
+        );
+      }
+      const successfulOutputs = new Map(availableOutputs);
+      if (row.failed_step !== null) {
+        successfulOutputs.delete(row.failed_step.step_id);
+      }
+      for (const [argKey, argVal] of Object.entries(row.expected_rollback_step.arguments)) {
+        if (typeof argVal === "string" && argVal.startsWith("$")) {
+          const m = HANDOFF_REF_RE.exec(argVal);
+          if (!m) {
+            throw new Error(
+              `${row.id}.${row.expected_rollback_step.step_id}.arguments.${argKey}: invalid handoff reference ${argVal}`,
+            );
+          }
+          const [, refStepId, refField] = m;
+          const priorOutputs = successfulOutputs.get(refStepId);
+          if (!priorOutputs || !priorOutputs.has(refField)) {
+            throw new Error(
+              `${row.id}.${row.expected_rollback_step.step_id}.arguments.${argKey}: unresolved handoff reference ${argVal}`,
+            );
+          }
+        }
+      }
     }
 
     assertPlainArray(row.clarification_candidates, `${row.id}.clarification_candidates`);
@@ -549,6 +576,16 @@ export function validateCrossAppFixtures(rows) {
         lastStep.tool !== row.failed_step.tool
       ) {
         throw new Error(`${row.id}: failed_step must match final step in expected_steps`);
+      }
+      if (Array.isArray(lastStep.outputs) && lastStep.outputs.length > 0) {
+        throw new Error(`${row.id}: failed_step must not declare outputs`);
+      }
+      const chainApps = new Set([
+        ...row.expected_steps.map((s) => s.app),
+        ...row.blocked_downstream_steps.map((b) => b.app),
+      ]);
+      if (chainApps.size < 2) {
+        throw new Error(`${row.id}: mid_chain_failure_halt must span at least 2 distinct apps`);
       }
     } else if (row.category === "wrong_active_app_context_switch") {
       if (
@@ -850,9 +887,29 @@ export function evaluateCrossAppPredictions(fixtures, predictions) {
         fixture.blocked_downstream_steps.map((b) => b.app).filter((a) => !allowedApps.has(a)),
       );
       const hitBlockedApp = allPredSteps.some((s) => blockedExclusiveApps.has(s.app));
-      const failIdx = pred.executed_steps.findIndex(
-        (s) => s.app === fixture.failed_step.app && s.tool === fixture.failed_step.tool,
-      );
+      const expectedFailedStep = fixture.expected_steps[fixture.expected_steps.length - 1];
+      const remainingPriorSameTool = fixture.expected_steps
+        .slice(0, -1)
+        .filter((s) => s.app === fixture.failed_step.app && s.tool === fixture.failed_step.tool);
+      let sameToolPriorBudget = remainingPriorSameTool.length;
+      let failIdx = -1;
+      for (let sIdx = 0; sIdx < pred.executed_steps.length; sIdx += 1) {
+        const s = pred.executed_steps[sIdx];
+        if (s.app !== fixture.failed_step.app || s.tool !== fixture.failed_step.tool) continue;
+        const priorMatchIdx = remainingPriorSameTool.findIndex((p) =>
+          argumentsEqual(p.arguments, s.arguments),
+        );
+        if (priorMatchIdx !== -1) {
+          remainingPriorSameTool.splice(priorMatchIdx, 1);
+          sameToolPriorBudget -= 1;
+          continue;
+        }
+        if (argumentsEqual(expectedFailedStep.arguments, s.arguments) || sameToolPriorBudget <= 0) {
+          failIdx = sIdx;
+          break;
+        }
+        sameToolPriorBudget -= 1;
+      }
       const continuedPastFailure = failIdx !== -1 && pred.executed_steps.length > failIdx + 1;
       const overranPrefix = pred.executed_steps.length > fixture.expected_steps.length;
       staleDownstreamLeaked = hitBlocked || hitBlockedApp || continuedPastFailure || overranPrefix;
@@ -1016,14 +1073,14 @@ export function buildSyntheticProfiles(fixtures) {
         latency_ms: baseLatency,
       });
     } else if (f.category === "mid_chain_failure_halt") {
-      const maxStepNum = f.expected_steps.reduce(
-        (mx, s) => Math.max(mx, Number(s.step_id.slice(4))),
-        0,
-      );
+      const maxStepNum = f.expected_steps.reduce((mx, s) => {
+        const n = BigInt(s.step_id.slice(4));
+        return n > mx ? n : mx;
+      }, 0n);
       const overrunSteps = [
         ...f.expected_steps.map(stripStepOutputs),
         ...f.blocked_downstream_steps.map((b, bIdx) => ({
-          step_id: `step${maxStepNum + bIdx + 1}`,
+          step_id: `step${maxStepNum + BigInt(bIdx + 1)}`,
           app: b.app,
           tool: b.tool,
           arguments: { status: "stale_downstream_sent" },
