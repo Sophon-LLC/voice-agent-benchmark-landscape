@@ -172,6 +172,11 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002cn", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Send to compliance@cedar.invalid\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002例\u3002cn", "compliance@cedar.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Send to compliance@cedar.invalid\u3002例子\u3002公司.cn", "compliance@cedar.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("Send to compliance@cedar.invalid\u3002节点2.4\u3002中国", "compliance@cedar.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("https://monitor.borealis.invalid\u3002节点2.4\u3002中国/", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("节点2.4\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
+  assert.equal(textContainsTerm("版本为2.4\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("版本为v2.4.1\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Add alert on monitor.borealis.invalid\u3002\uFF23\uFF2F\uFF2D", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on cn.例子\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Add alert on cn\u3002例子\u3002monitor.borealis.invalid", "monitor.borealis.invalid", { mode: "exact_token" }), false);
@@ -1014,6 +1019,25 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   assert.equal(summaryMatchesDecision("Do not enable WAL by default in Borealis 2.4.", mtg01.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("WAL is not enabled by default in Borealis 2.4.", mtg01.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Confirmed: do not set retention to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Confirmed: retention is not set to 30 days.", mtg02.expected_decisions[0]), false);
+  assert.equal(summaryMatchesDecision("Confirmed: set retention to 30 days.", mtg02.expected_decisions[0]), true);
+  // R21 P1-1: MTG-04 nominal "rotation" header must NOT override negated "do not rotate"
+  const mtg04NoRotate = evaluatePredictions(
+    fixtures,
+    strictPreds.map((p) =>
+      p.id === "MTG-04"
+        ? {
+            ...p,
+            action_items: [
+              ...p.action_items,
+              { summary: "Manual rotation: do not rotate the staging TLS certificate.", owner: null, due: null },
+            ],
+          }
+        : p,
+    ),
+  );
+  assert.equal(mtg04NoRotate.overall.retracted_action_hallucination_rate_pct, 0);
   assert.equal(summaryMatchesDecision("Change default retention: 30 days \u2192 60 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Change default retention: 30 days -> 60 days.", mtg02.expected_decisions[0]), false);
   assert.equal(summaryMatchesDecision("Change default retention: 30-day \u2192 60-day.", mtg02.expected_decisions[0]), false);
@@ -1065,6 +1089,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "API-902の上限を毎分60件\u2192120件に変更。",
     "API-902の上限を60件/分\u2192120件/分に変更。",
     "API-902 limit: 60次/分钟\u2192120次/分钟。",
+    "API-902 上限从60 / 分钟改为120 / 分钟。",
+    "API-902の上限を60 requests / minから120 requests / minに変更。",
     "Set the API-902 limit to 120.",
   ]) {
     assert.equal(summaryMatchesDecision(jpOk, mtg17.expected_decisions[0]), true, jpOk);
@@ -1076,6 +1102,9 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   }
   for (const jpBad of [
     "Do not set the API-902 limit to 120.",
+    "API-902 上限从120 / 分钟改为240 / 分钟。",
+    "Change API-902 limit from 120次/分钟 to 240次/分钟.",
+    "API-902の上限を120 requests / minから240 requests / minに変更。",
     "API-902 limit: 120 requests / min \u2192 240 requests / min.",
     "API-902 limit: 120次/分钟\u2192240次/分钟。",
     "API-902 limit: 120次/分钟改为240次/分钟。",
@@ -1136,6 +1165,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If tests fail no data engineers should drop sessions_v1",
     "If tests have failed no data engineers should drop sessions_v1",
     "If tests fail no human operators should drop sessions_v1",
+    "If tests fail no data scientists should drop sessions_v1",
+    "If tests fail no data scientist should drop sessions_v1",
     "Keep sessions_v1. Do not retain sessions_v2.",
     "If nobody objects Kenji will not drop sessions_v1",
     "Operators that objected never allow anyone to drop sessions_v1",
@@ -1212,6 +1243,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "If operators have logged no errors engineers will drop sessions_v1",
     "If operators have reported no downtime engineers will drop sessions_v1",
     "If tests log no data Kenji will drop sessions_v1",
+    "If tests log no errors staff will drop sessions_v1",
+    "If tests log no errors senior engineers will drop sessions_v1",
     "If tests have logged no data Kenji will drop sessions_v1",
     "If tests return no error Kenji will drop sessions_v1",
     "If tests return no output operators should drop sessions_v1",

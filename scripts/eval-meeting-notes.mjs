@@ -431,34 +431,41 @@ const NUMERIC_MAGNITUDE_PREFIX_RE = /[十百千万萬亿億兆]\s*$/;
 const NUMERIC_LEFT_NEG_RE = /(?:不是|而非|不再是|非)\s*$|\b(?:instead\s+of|rather\s+than)\s+$/i;
 const NUMERIC_MAGNITUDE_SUFFIX_RE = /^\s*(?:[十百千万萬亿億兆倍]|(?:thousand|million|billion|trillion)\b)/i;
 const NUMERIC_CJK_UNIT =
-  "(?:(?:件|回|次|条|个|日|天|秒|分钟|分|小时|時間|リクエスト)(?:\\s*[\\/\\uFF0F]\\s*(?:秒|分钟|分|小时|時間|日|天|s|sec|min|hr|h|d))?|[\\/\\uFF0F](?:分钟|分|秒|小时|時間|日|天)|req\\s*[\\/\\uFF0F]\\s*min|rpm)";
+  "(?:(?:件|回|次|条|个|日|天|秒|分钟|分|小时|時間|リクエスト)(?:\\s*[\\/\\uFF0F]\\s*(?:秒|分钟|分|小时|時間|日|天|s|sec|min|hr|h|d))?|[\\/\\uFF0F]\\s*(?:分钟|分|秒|小时|時間|日|天)|req\\s*[\\/\\uFF0F]\\s*min|rpm)";
 const NUMERIC_EN_UNIT = "(?:(?:\\p{Dash})?[a-z]+(?:\\s*[\\/\\uFF0F]\\s*[a-z]+)?(?:\\s+per\\s+[a-z]+)?)";
+const NUMERIC_SHARED_UNIT = `(?:${NUMERIC_CJK_UNIT}|${NUMERIC_EN_UNIT})`;
 const NUMERIC_JA_FROM_RANGE_RE = new RegExp(
-  `^[\\s\\u3000]*(?:${NUMERIC_CJK_UNIT})?[\\s\\u3000]*(?:から[^。！？!?\\n,;]*?\\p{Nd}|を[^。！？!?\\n,;]{0,8}\\p{Nd}[^。！？!?\\n,;]{0,8}(?:に変更|に引き上げ|に引き下げ|に増|に減|に改|へ変更|へ))`,
+  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:から[^。！？!?\\n,;]*?\\p{Nd}|を[^。！？!?\\n,;]{0,8}\\p{Nd}[^。！？!?\\n,;]{0,8}(?:に変更|に引き上げ|に引き下げ|に増|に減|に改|へ変更|へ))`,
   "iu",
 );
 const NUMERIC_JA_NEG_REPLACE_RE = new RegExp(
-  `^[\\s\\u3000]*(?:${NUMERIC_CJK_UNIT})?[\\s\\u3000]*(?:のまま)?(?:ではなく|じゃなく|でなく|ではない|じゃない|にせず|にしない|としない|とはしない|に設定せず|に設定しない|に確定しない|をやめ|を取り消|を撤回|以外|未満)`,
+  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:のまま)?(?:ではなく|じゃなく|でなく|ではない|じゃない|にせず|にしない|としない|とはしない|に設定せず|に設定しない|に確定しない|をやめ|を取り消|を撤回|以外|未満)`,
   "iu",
 );
 const NUMERIC_ZH_REPLACE_RE = new RegExp(
-  `^[\\s\\u3000]*(?:${NUMERIC_CJK_UNIT})?[\\s\\u3000]*(?:改为|改成|调整为|变成|变更为|变更|提高到|提升到|降至|降到|到)[^。！？!?\\n,;]*?\\p{Nd}`,
+  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:改为|改成|调整为|变成|变更为|变更|提高到|提升到|降至|降到|到)[^。！？!?\\n,;]*?\\p{Nd}`,
   "iu",
 );
-const NUMERIC_EN_TO_RANGE_RE = new RegExp(`^\\s*(?:${NUMERIC_EN_UNIT}\\s+)?to\\s+\\p{Nd}`, "iu");
+const NUMERIC_EN_TO_RANGE_RE = new RegExp(`^\\s*(?:${NUMERIC_SHARED_UNIT}\\s+)?to\\s+\\p{Nd}`, "iu");
 const NUMERIC_ARROW_REPLACE_RE = new RegExp(
-  `^[\\s\\u3000]*(?:(?:${NUMERIC_CJK_UNIT}|${NUMERIC_EN_UNIT})[\\s\\u3000]*)?(?:→|⇒|->|➡|➔|⟶|⟹)[^。！？!?\\n,;]{0,8}\\p{Nd}`,
+  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT}[\\s\\u3000]*)?(?:→|⇒|->|➡|➔|⟶|⟹)[^。！？!?\\n,;]{0,8}\\p{Nd}`,
   "iu",
 );
+const PROSE_DECIMAL_PREFIX_RE =
+  /(?:为|是|达|至|约|占|到|在|成|增|降|超|第|约有|高达|低于|高于|达到|约为|设为|改为|定为|升级到|升至|降至|[:：=])v?\d+$/i;
 const TOPIC_NOUN_FALLBACK_TERMS = new Set([
   "default",
+  "confirmed",
   "opt-in",
   "retention",
   "standard",
+  "rotation",
   "limit",
   "bundle",
   "レート",
   "上限",
+  "確定",
+  "合意",
 ]);
 const ERGATIVE_SUB_VERBS = new Set([
   "fail",
@@ -1040,9 +1047,9 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
           if (k >= 0) {
             if (isDomainLikeToken && sawIdeographicStop) {
               // Walk contiguous non-whitespace domain segments to the left across arbitrary-depth IDN chains
-              // (e.g. "cn.公司。例子。monitor.borealis.invalid", "cn。例。例。...。monitor.borealis.invalid",
+              // (e.g. "cn.公司。例子。monitor.borealis.invalid", "节点2.4。monitor.borealis.invalid",
               // "ＣＯＭ。monitor.borealis.invalid") using NFKC for compatibility-width ASCII labels, while
-              // preserving ordinary CJK sentence boundaries ("確認完了。monitor.borealis.invalid",
+              // preserving recognizable CJK prose boundaries ("確認完了。monitor.borealis.invalid",
               // "版本为2.4。monitor.borealis.invalid").
               const leftSegs = [];
               let cur = k;
@@ -1075,22 +1082,31 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
               let sawDomainPrefix = false;
               for (let si = 0; si < leftSegs.length; si += 1) {
                 const seg = leftSegs[si];
-                const isProseDecimal =
+                // Recognize prose decimals/versions like "版本为2.4。monitor.borealis.invalid" where
+                // leftSegs[si] is "4" (or "1") and leftSegs[si + 1] ends with a prose marker + digits ("版本为2").
+                const isProseDecimalDigits =
+                  /^\d+$/.test(seg.nfkc) &&
+                  si + 1 < leftSegs.length &&
+                  DOMAIN_EXPLICIT_DOT_RE.test(leftSegs[si + 1].sepAfter) &&
+                  (PROSE_DECIMAL_PREFIX_RE.test(leftSegs[si + 1].nfkc) ||
+                    (/^\d+$/.test(leftSegs[si + 1].nfkc) &&
+                      si + 2 < leftSegs.length &&
+                      DOMAIN_EXPLICIT_DOT_RE.test(leftSegs[si + 2].sepAfter) &&
+                      PROSE_DECIMAL_PREFIX_RE.test(leftSegs[si + 2].nfkc)));
+                if (isProseDecimalDigits) continue;
+                const isProseDecimalPrefix =
                   si > 0 &&
                   DOMAIN_EXPLICIT_DOT_RE.test(seg.sepAfter) &&
                   /^\d+$/.test(leftSegs[si - 1].nfkc) &&
-                  /\d$/.test(seg.nfkc);
-                if (isProseDecimal) continue;
+                  PROSE_DECIMAL_PREFIX_RE.test(seg.nfkc);
+                if (isProseDecimalPrefix) continue;
                 if (si > 0 && DOMAIN_EXPLICIT_DOT_RE.test(seg.sepAfter)) {
                   sawDomainPrefix = true;
                   break;
                 }
                 if (ASCII_DNS_LABEL_RE.test(seg.nfkc)) {
-                  const isNumericTail = si > 0 && /^\d+$/.test(seg.nfkc) && leftSegs[si + 1] && DOMAIN_EXPLICIT_DOT_RE.test(leftSegs[si + 1].sepAfter) && /\d$/.test(leftSegs[si + 1].nfkc);
-                  if (!isNumericTail) {
-                    sawDomainPrefix = true;
-                    break;
-                  }
+                  sawDomainPrefix = true;
+                  break;
                 }
               }
               if (sawDomainPrefix) {
@@ -1180,10 +1196,11 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
           if (k < hLen) {
             if (isDomainLikeToken && sawIdeographicStop) {
               // Walk contiguous non-whitespace domain segments to the right across arbitrary-depth IDN chains
-              // (no fixed depth cutoff: handles 1..N labels like "。例。...。cn", "。例子。公司.cn", "。ＣＯＭ")
-              // using NFKC for compatibility-width ASCII labels, while preserving genuine multi-sentence CJK prose
-              // including Title-case openers ("。证书已自动轮换。Priya 负责设置提醒。") and inline decimals/versions
-              // ("。证书已自动轮换。阈值为99.9%。", "。证书已自动轮换。版本为2.4。").
+              // (no fixed depth cutoff: handles 1..N labels like "。例。...。cn", "。例子。公司.cn", "。ＣＯＭ",
+              // "。节点2.4。中国") using NFKC for compatibility-width ASCII labels, while preserving genuine
+              // multi-sentence CJK prose including Title-case openers ("。证书已自动轮换。Priya 负责设置提醒。")
+              // and recognizable prose decimals/versions ("。证书已自动轮换。阈值为99.9%。", "。证书已自动轮换。版本为2.4。").
+              const inUrlContext = pos >= 3 && hayCps.slice(pos - 3, pos).join("") === "://";
               const segments = [];
               let cur = k;
               let sepBefore = "\u3002";
@@ -1213,10 +1230,15 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
               for (let si = 0; si < segments.length; si += 1) {
                 const seg = segments[si];
                 const isProseDecimal =
+                  !inUrlContext &&
                   si > 0 &&
                   DOMAIN_EXPLICIT_DOT_RE.test(seg.sepBefore) &&
                   /^\d+$/.test(seg.nfkc) &&
-                  /\d$/.test(segments[si - 1].nfkc);
+                  (PROSE_DECIMAL_PREFIX_RE.test(segments[si - 1].nfkc) ||
+                    (si > 1 &&
+                      DOMAIN_EXPLICIT_DOT_RE.test(segments[si - 1].sepBefore) &&
+                      /^\d+$/.test(segments[si - 1].nfkc) &&
+                      PROSE_DECIMAL_PREFIX_RE.test(segments[si - 2].nfkc)));
                 if (isProseDecimal) continue;
                 if (DOMAIN_EXPLICIT_DOT_RE.test(seg.sepBefore)) {
                   sawDomainContinuation = true;
@@ -1225,7 +1247,13 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
                 if (ASCII_DNS_LABEL_RE.test(seg.nfkc)) {
                   const isLastSeg = si === segments.length - 1;
                   let hasFollowingCjkProse = false;
-                  if (isLastSeg && TITLE_CASE_NAME_RE.test(seg.nfkc) && seg.endIdx + 1 < hLen && /\s/.test(hayCps[seg.endIdx])) {
+                  if (
+                    !inUrlContext &&
+                    isLastSeg &&
+                    TITLE_CASE_NAME_RE.test(seg.nfkc) &&
+                    seg.endIdx + 1 < hLen &&
+                    /\s/.test(hayCps[seg.endIdx])
+                  ) {
                     for (let p = seg.endIdx + 1; p < Math.min(hLen, seg.endIdx + 16); p += 1) {
                       const ch = hayCps[p];
                       if (ch === "\u3002" || ch === "." || ch === "\n") break;
@@ -1422,7 +1450,25 @@ function isSubordinateNegativeObject(tokens, noIdx, subVerbTok, sawInOutParticle
   if (PARTICIPIAL_OBJECT_CONTROL_VERBS.has(n1) || FINITE_AUX_WORDS.has(n1)) {
     return false;
   }
-  // 1. Explicit non-role matrix subject opener immediately after "no <n1>" ("the team will", "we will", "nobody will")
+  const n1IsPluralObj = isBarePluralMatrixSubject(n1) && !SUBJECT_MODIFIER_WORDS.has(n1);
+  // 1. Plural non-modifier subordinate object ("no errors", "no objections", "no questions", "no forms")
+  //    cannot modify a following noun; advance whenever a separate matrix subject follows before nextAuxIdx
+  //    (collective "staff will", modified "senior engineers will", named "Kenji will", "Kenji Sato will", etc.).
+  if (n1IsPluralObj) {
+    if (
+      POSITIVE_SUBJECT_DETERMINERS.has(n2) ||
+      n2 === "no" ||
+      NEGATIVE_SUBJECT_PRONOUNS.has(n2) ||
+      PERSONAL_SUBJECT_PRONOUNS.has(n2) ||
+      isBarePluralMatrixSubject(n2) ||
+      nextAuxIdx >= noIdx + 3 ||
+      (noIdx + 3 < tokens.length && (isSpineAdverb(tokens[noIdx + 3]) || tokens[noIdx + 3] === "never"))
+    ) {
+      return true;
+    }
+    return false;
+  }
+  // 2. Explicit non-role matrix clause opener immediately after singular "no <n1>" ("the team will", "we will", "nobody will")
   if (
     POSITIVE_SUBJECT_DETERMINERS.has(n2) ||
     n2 === "no" ||
@@ -1431,9 +1477,18 @@ function isSubordinateNegativeObject(tokens, noIdx, subVerbTok, sawInOutParticle
   ) {
     return true;
   }
-  // 2. Independent non-role named matrix subject immediately before the matrix auxiliary ("log no data Kenji will",
-  //    "return no error Kenji will", "raised no objections Kenji Sato will") — evaluated BEFORE subject-modifier
-  //    exclusions so "data" in "log no data Kenji will" is never confused with a role modifier like "no data engineers".
+  // 3. Singular n1 before a PLURAL noun at n2 (familiar or unfamiliar role nouns like "engineers", "operators",
+  //    "scientists", "members"): apply modifier and ergative guards BEFORE assuming an independent subject so
+  //    "no data scientists", "no data engineers", "no human operators", and "no staff members" stay intact.
+  if (isBarePluralMatrixSubject(n2)) {
+    if (SUBJECT_MODIFIER_WORDS.has(n1)) return false;
+    if (subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok)) return false;
+    if (SUBORDINATE_OBJECT_NOUNS.has(n1) || !ADJECTIVE_MODIFIER_SUFFIX_RE.test(n1)) return true;
+    return false;
+  }
+  // 4. Singular n1 before a SINGULAR non-role named matrix subject ("log no data Kenji will",
+  //    "return no error Kenji will", "reported no downtime Kenji will"): reject ergative verbs and role heads.
+  if (subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok)) return false;
   if (!ROLE_HEAD_NOUNS.has(n2)) {
     if (
       nextAuxIdx >= noIdx + 3 &&
@@ -1445,17 +1500,6 @@ function isSubordinateNegativeObject(tokens, noIdx, subVerbTok, sawInOutParticle
     if (noIdx + 3 < tokens.length && (isSpineAdverb(tokens[noIdx + 3]) || tokens[noIdx + 3] === "never")) {
       return true;
     }
-  }
-  // 3. Bare plural / role-head matrix subject ("engineers will", "operators should"): apply modifier exclusions
-  //    and ergative-verb guards so "no data engineers", "no human operators", "no staff members", and
-  //    "no cloud engineers" after "fail" are preserved as modified negative matrix subjects, while transitive
-  //    objects ("log no errors", "return no output", "reported no downtime", "raised no objection") advance.
-  if (SUBJECT_MODIFIER_WORDS.has(n1)) return false;
-  const n1IsPluralObj = isBarePluralMatrixSubject(n1);
-  if (isBarePluralMatrixSubject(n2)) {
-    if (n1IsPluralObj) return true;
-    if (subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok)) return false;
-    if (SUBORDINATE_OBJECT_NOUNS.has(n1) || !ADJECTIVE_MODIFIER_SUFFIX_RE.test(n1)) return true;
   }
   return false;
 }
