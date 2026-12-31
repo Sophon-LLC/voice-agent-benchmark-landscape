@@ -50,7 +50,7 @@ const ALNUM_CHAR_RE = /^[\p{Script=Latin}\p{N}]$/u;
 const EMAIL_LOCAL_NEIGHBOR_RE = /^[\p{Script=Latin}\p{N}!#$%&'*+\-/=?^_`{|}~.@]$/u;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-const NEGATION_CUES = new Set([
+const DIRECT_NEG_WORDS = new Set([
   "no",
   "not",
   "never",
@@ -72,6 +72,10 @@ const NEGATION_CUES = new Set([
   "shouldnt",
   "mustn't",
   "mustnt",
+  "wouldn't",
+  "wouldnt",
+  "couldn't",
+  "couldnt",
   "isn't",
   "isnt",
   "aren't",
@@ -86,14 +90,251 @@ const NEGATION_CUES = new Set([
   "havent",
   "hadn't",
   "hadnt",
-  "disable",
-  "disabled",
-  "disabling",
-  "forget",
-  "fail",
+]);
+const NEGATIVE_IMPLICATIVE_VERBS = new Set(["forget", "fail", "hesitate", "neglect", "omit"]);
+const DISABLE_VERBS = new Set(["disable", "disabled", "disabling"]);
+const ENABLE_VERBS = new Set(["enable", "enabled", "enabling"]);
+const FINITE_AUX_WORDS = new Set([
+  "do",
+  "does",
+  "did",
+  "will",
+  "would",
+  "shall",
+  "should",
+  "must",
+  "can",
+  "may",
+  "might",
+  "is",
+  "are",
+  "was",
+  "were",
+  "am",
+  "has",
+  "have",
+  "had",
+  "be",
+  "been",
+  "being",
+  "don't",
+  "dont",
+  "doesn't",
+  "doesnt",
+  "didn't",
+  "didnt",
+  "won't",
+  "wont",
+  "cannot",
+  "can't",
+  "cant",
+  "shouldn't",
+  "shouldnt",
+  "mustn't",
+  "mustnt",
+  "wouldn't",
+  "wouldnt",
+  "couldn't",
+  "couldnt",
+  "isn't",
+  "isnt",
+  "aren't",
+  "arent",
+  "wasn't",
+  "wasnt",
+  "weren't",
+  "werent",
+  "hasn't",
+  "hasnt",
+  "haven't",
+  "havent",
+  "hadn't",
+  "hadnt",
+]);
+const SUBJECT_CONTROL_TO_VERBS = new Set([
+  "allowed",
+  "permitted",
+  "authorized",
+  "required",
+  "expected",
+  "forced",
+  "supposed",
+  "able",
+  "unable",
+  "going",
+  "about",
+  "trying",
+  "try",
+  "tried",
+  "attempt",
+  "attempts",
+  "attempted",
+  "attempting",
+  "agree",
+  "agrees",
+  "agreed",
+  "agreeing",
+  "want",
+  "wants",
+  "wanted",
+  "need",
+  "needs",
+  "needed",
+  "needing",
+  "have",
+  "has",
+  "had",
+  "having",
+  "plan",
+  "plans",
+  "planned",
+  "planning",
+  "intend",
+  "intends",
+  "intended",
+  "decide",
+  "decides",
+  "decided",
+  "choose",
+  "chooses",
+  "chose",
+  "chosen",
+  "likely",
+  "ready",
+  "willing",
+  "reason",
+]);
+const OBJECT_CONTROL_TO_VERBS = new Set([
+  "allow",
+  "allows",
+  "allowing",
+  "permit",
+  "permits",
+  "permitting",
+  "authorize",
+  "authorizes",
+  "authorizing",
+  "require",
+  "requires",
+  "requiring",
+  "ask",
+  "asks",
+  "asked",
+  "asking",
+  "tell",
+  "tells",
+  "told",
+  "telling",
+  "expect",
+  "expects",
+  "expecting",
+  "force",
+  "forces",
+  "forcing",
+  "get",
+  "gets",
+  "got",
+  "getting",
+]);
+const CAUSATIVE_BARE_VERBS = new Set(["let", "lets", "letting", "make", "makes", "made", "making"]);
+const DELAY_VERBS = new Set([
+  "wait",
+  "waiting",
+  "delay",
+  "delaying",
+  "postpone",
+  "postponing",
+  "defer",
+  "deferring",
+  "pause",
+  "pausing",
   "hesitate",
-  "neglect",
-  "omit",
+  "hesitating",
+]);
+const DIRECT_DELAY_VERBS = new Set([
+  "delay",
+  "delaying",
+  "postpone",
+  "postponing",
+  "defer",
+  "deferring",
+  "pause",
+  "pausing",
+]);
+const SPINE_ADVERBS = new Set([
+  "ever",
+  "even",
+  "just",
+  "simply",
+  "still",
+  "again",
+  "actually",
+  "first",
+  "really",
+  "already",
+  "always",
+  "also",
+  "yet",
+  "longer",
+  "anymore",
+  "further",
+  "any",
+  "all",
+  "at",
+  "under",
+  "circumstances",
+  "for",
+  "reason",
+]);
+const DETERMINER_WORDS = new Set(["the", "a", "an", "this", "that", "these", "those", "my", "our", "your", "their"]);
+const DELAY_NP_HEADS = new Set(["list", "lists", "queue", "queues", "room", "rooms", "period", "periods", "state"]);
+const REPORTING_THAT_VERBS = new Set([
+  "know",
+  "knows",
+  "knew",
+  "confirm",
+  "confirms",
+  "confirmed",
+  "decide",
+  "decides",
+  "decided",
+  "agree",
+  "agrees",
+  "agreed",
+  "note",
+  "notes",
+  "noted",
+  "state",
+  "states",
+  "stated",
+  "ensure",
+  "ensures",
+  "ensured",
+  "verify",
+  "verifies",
+  "verified",
+  "say",
+  "says",
+  "said",
+  "report",
+  "reports",
+  "reported",
+  "sure",
+  "clear",
+]);
+const REL_PRONOUN_WORDS = new Set(["who", "whom", "whose", "which"]);
+const NEGATIVE_SUBJECT_PRONOUNS = new Set(["nobody", "nothing", "none"]);
+const NEG_QUANTIFIER_EXCLUSION_PREV = new Set(["with", "have", "has", "had", "having", "is", "are", "was", "were"]);
+const CLAUSE_COORD_WORDS = new Set([
+  "and",
+  "but",
+  "instead",
+  "while",
+  "however",
+  "unless",
+  "whereas",
+  "although",
+  "though",
 ]);
 const CLAUSE_BREAK_RE = /[,;.:!?()[\]{}—–/]/;
 // Full Unicode Dash property (all 31 Dash code points incl. U+2011, U+2012, U+2053, U+207B, U+208B, U+2212) plus wave/tilde range separators
@@ -102,60 +343,10 @@ const LATIN_LETTER_RE = /^\p{Script=Latin}$/u;
 const EXPLICIT_NEGATED_PHRASE_RE = /^(?:no|not|do\s+not|don't|never|without|disable|disabled)\b/i;
 const TEMPORAL_NO_PHRASE_RE = /\bno\s+(?:later|earlier|more|less|sooner|fewer)\s+than\b/g;
 const CONCESSIVE_NO_MATTER_RE = /\bno\s+matter\b/g;
-const NON_NEG_MID_WORD =
-  "(?!(?:[\"'`]+)?(?:and|but|instead|while|however|nor|unless|whereas|although|though|no|not|never|neither|without|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|disable|disabled|disabling|forget|fail|neglect|omit)(?:[\"'`]+)?(?=\\s|$))[^\\s]+";
-const NEG_CUE_TOKEN_PATTERN =
-  "(?:no|not|never|neither|without|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt)";
-const REL_FINITE_AUX_PATTERN =
-  "(?:is|are|was|were|be|been|has|have|had|do|does|did|can|will|would|should|must|may|might)";
-const REL_NEG_CONTRACTED_PATTERN =
-  "(?:don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|never)";
-const FINITE_MATRIX_BOUNDARY_PATTERN =
-  "(?:to|is|are|was|were|has|have|had|will|would|shall|should|must|can|cannot|can't|cant|may|might|won't|wont|shouldn't|shouldnt|mustn't|mustnt|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|do|does|did|don't|dont|doesn't|doesnt|didn't|didnt)";
-const REL_MATRIX_BOUNDARY_PATTERN = `(?:${FINITE_MATRIX_BOUNDARY_PATTERN}|disable|enable)`;
-
-// Embedded subject-relative clauses ("who have not opted in", "who is not on call", "that does not log errors")
-// require the finite auxiliary or contracted negator directly after the relative pronoun so affirmative
-// relative clauses ("who signed up are not allowed", "who are on call are not allowed") never lose matrix negation.
-const REL_SUBJ_NEG_CLAUSE_RE = new RegExp(
-  `\\b(?:who|which|that)\\s+(?:${REL_FINITE_AUX_PATTERN}\\s+${NEG_CUE_TOKEN_PATTERN}|${REL_NEG_CONTRACTED_PATTERN})(?:\\s+${NON_NEG_MID_WORD}){1,5}?(?=\\s+${REL_MATRIX_BOUNDARY_PATTERN}\\b|\\s*$)`,
-  "gu",
-);
-
-// Embedded prepositional NP modifiers ("without admin privileges", "with no safeguards") before a matrix
-// infinitive/finite auxiliary or inside a causative ("let users without admin privileges disable") modify the
-// noun rather than the matrix verb, while preserving adverb-modified gerunds ("without ever/actually/first enabling").
-const PREP_NP_HEAD_GUARD =
-  "(?!(?:ever|actually|first|really|still|already|just|even|properly|explicitly|manually|automatically|[\\p{L}]+ly|[\\p{L}]+ing)\\b)";
-const PREP_NP_TAIL_GUARD = "(?!(?:[\\p{L}]+ing)\\b)";
-const PREP_NEG_MOD_BEFORE_BOUNDARY_RE = new RegExp(
-  `\\b(?:without|with\\s+no)\\s+${PREP_NP_HEAD_GUARD}${NON_NEG_MID_WORD}(?:\\s+${NON_NEG_MID_WORD}){0,2}(?:\\s+${PREP_NP_TAIL_GUARD}${NON_NEG_MID_WORD})?(?=\\s+${FINITE_MATRIX_BOUNDARY_PATTERN}\\b)`,
-  "gu",
-);
-const CAUSATIVE_PREP_NEG_MOD_RE = new RegExp(
-  `(\\b(?:let|lets|letting|make|makes|making|have|has|having)\\s+(?:${NON_NEG_MID_WORD}\\s+){1,4})(?:without|with\\s+no)\\s+${PREP_NP_HEAD_GUARD}${NON_NEG_MID_WORD}(?:\\s+${NON_NEG_MID_WORD}){0,3}(?=\\s+(?:disable|enable)\\b|\\s*$)`,
-  "gu",
-);
-
-const WITHOUT_DELAY_MOD_WORD = `(?!(?:the|on|in|of|at|for|from)\\b)${NON_NEG_MID_WORD}`;
+const WITHOUT_DELAY_MOD_WORD =
+  "(?!(?:and|but|instead|while|however|nor|unless|whereas|although|though|no|not|never|neither|without|on|in|of|at|for|from)\\b)[^\\s]+";
 const WITHOUT_DELAY_PHRASE_RE = new RegExp(
-  `\\b(?:without|with\\s+no)(?:\\s+${WITHOUT_DELAY_MOD_WORD}){0,4}\\s+(?:delay|delays|hesitation|waiting|pause|ado)\\b(?!\\s+(?:list|lists|queue|queues|room|rooms)\\b)`,
-  "gu",
-);
-
-// Negated delaying / hesitation urgency constructions restrict intervening words to adverbials and require
-// bare infinitive verbs after auxiliary negation (or gerunds only after "without"), so noun phrases like
-// "do not allow users on the waiting list to ..." never lose their governing prohibition.
-const NEG_AUX_PREFIX_PATTERN =
-  "(?:do\\s+not|don't|dont|does\\s+not|doesn't|doesnt|did\\s+not|didn't|didnt|will\\s+not|won't|wont|should\\s+not|shouldn't|shouldnt|must\\s+not|mustn't|mustnt|cannot|can\\s+not|can't|cant|no\\s+(?:need|reason)\\s+to|no\\s+longer|never|not)";
-const NEG_ADV_MOD_PATTERN =
-  "(?:[\\p{L}]+ly|ever|even|just|simply|still|again|under\\s+any\\s+circumstances|for\\s+any\\s+reason|at\\s+all)";
-const NEGATED_DELAY_TO_RE = new RegExp(
-  `\\b(?:${NEG_AUX_PREFIX_PATTERN}(?:\\s+${NEG_ADV_MOD_PATTERN}){0,3}\\s+(?:wait|delay|postpone|defer|pause|hesitate)|without(?:\\s+${NEG_ADV_MOD_PATTERN}){0,2}\\s+(?:waiting|delaying|postponing|deferring|pausing|hesitating))(?:\\s+${NON_NEG_MID_WORD}){0,16}\\s+(?:to|before)\\b`,
-  "gu",
-);
-const NEGATED_DELAY_DIRECT_RE = new RegExp(
-  `\\b(?:${NEG_AUX_PREFIX_PATTERN}(?:\\s+${NEG_ADV_MOD_PATTERN}){0,3}\\s+(?:delay|postpone|defer|pause)|without(?:\\s+${NEG_ADV_MOD_PATTERN}){0,2}\\s+(?:delaying|postponing|deferring|pausing))(?:\\s+or\\s+(?:delay|delaying|postpone|postponing|defer|deferring|pause|pausing))?(?:\\s+(?:on|in))?\\b`,
+  `\\b(?:without|with\\s+no)(?:\\s+${WITHOUT_DELAY_MOD_WORD}){0,4}\\s+(?:delay|delays|hesitation|waiting|pause|ado)\\b(?!\\s+(?:list|lists|queue|queues|room|rooms|period|periods|state)\\b)`,
   "gu",
 );
 
@@ -483,8 +674,79 @@ export function textContainsTerm(text, term, opts = {}) {
  *   "drop" and "delete" instead of double-counting neither+nor as affirmative).
  * - Preserves double-negation polarity ("do not disable", "don't disable", "do not forget to approve").
  */
+function isSpineAdverb(word) {
+  return SPINE_ADVERBS.has(word) || (/^[a-z]{4,}ly$/.test(word) && word !== "only");
+}
+
+/**
+ * Consume the immediate auxiliary/negation/adverbial spine ending at `idx` (right-to-left).
+ * Returns `{ nextIdx, negFlips, hitFiniteAux, hitNeg }` without ever crossing into a subject NP,
+ * relative clause, or conditional clause that precedes the finite verb spine.
+ */
+function consumeImmediateSpine(tokens, idx) {
+  let j = idx;
+  let negFlips = 0;
+  let hitFiniteAux = false;
+  let hitNeg = false;
+  let sawAnySpine = false;
+  while (j >= 0) {
+    const w = tokens[j];
+    if (DIRECT_NEG_WORDS.has(w)) {
+      negFlips += 1;
+      hitNeg = true;
+      sawAnySpine = true;
+      if (FINITE_AUX_WORDS.has(w)) hitFiniteAux = true;
+      j -= 1;
+      continue;
+    }
+    if (FINITE_AUX_WORDS.has(w)) {
+      hitFiniteAux = true;
+      sawAnySpine = true;
+      j -= 1;
+      continue;
+    }
+    if (isSpineAdverb(w)) {
+      // Only skip adverbs when they bridge to a negator/aux/control verb to their left
+      j -= 1;
+      continue;
+    }
+    break;
+  }
+  if (!sawAnySpine) return { nextIdx: idx, negFlips: 0, hitFiniteAux: false, hitNeg: false };
+  return { nextIdx: j, negFlips, hitFiniteAux, hitNeg };
+}
+
+/**
+ * Check whether a delaying verb at `delayIdx` is directly negated on its own governing spine
+ * (e.g. "don't wait", "we are not waiting", "we will not be waiting", "we are not going to wait",
+ * "we will no longer wait", "do not under any circumstances wait", "no need to wait", "without waiting").
+ */
+function isDelayVerbNegated(tokens, delayIdx) {
+  let j = delayIdx - 1;
+  if (j < 0) return false;
+  // Handle "not going to wait" / "do not plan/need/want/have to wait" / "no need/reason to wait"
+  if (tokens[j] === "to" && j >= 1 && SUBJECT_CONTROL_TO_VERBS.has(tokens[j - 1])) {
+    j -= 2;
+  }
+  const spine = consumeImmediateSpine(tokens, j);
+  return spine.hitNeg && (spine.negFlips % 2) === 1;
+}
+
+/**
+ * Determine whether a lexical predicate at `startIdx` has odd (negated) vs even (positive / double-negated)
+ * negation polarity by walking right-to-left ONLY along the syntactic governing spine of the predicate:
+ * - Stops at finite clause boundaries / matrix auxiliaries so subordinate conditionals ("even if users haven't
+ *   opted in we will ..."), concessives ("no matter what ..."), and subject relative clauses ("users who signed
+ *   up are not allowed ...", "operators who are not on call are not allowed ...") never corrupt matrix polarity.
+ * - Jumps directly over object NPs of object-control/causative verbs ("do not allow [users without billing
+ *   access / who still have not opted in / that we have not verified / on the waiting list] to ...",
+ *   "do not let [the script that does not log errors] drop ...") so embedded NP modifiers never flip polarity.
+ * - Recognizes negated delaying/hesitation urgency constructions ("don't wait 24+ hours to", "we are not
+ *   waiting until Friday to", "we are not going to wait to", "we will no longer wait to", "do not delay")
+ *   as net affirmative urgency without turning temporal nouns ("after a short delay", "waiting list") into negations.
+ */
 function isPositionNegated(hayCps, startIdx) {
-  const winStart = Math.max(0, startIdx - 180);
+  const winStart = Math.max(0, startIdx - 220);
   const preCps = hayCps.slice(winStart, startIdx);
   let cut = 0;
   for (let i = preCps.length - 1; i >= 0; i -= 1) {
@@ -499,41 +761,193 @@ function isPositionNegated(hayCps, startIdx) {
     .toLowerCase()
     .replace(TEMPORAL_NO_PHRASE_RE, " ")
     .replace(CONCESSIVE_NO_MATTER_RE, " ")
-    .replace(WITHOUT_DELAY_PHRASE_RE, " ")
-    .replace(PREP_NEG_MOD_BEFORE_BOUNDARY_RE, " ")
-    .replace(CAUSATIVE_PREP_NEG_MOD_RE, "$1 ")
-    .replace(REL_SUBJ_NEG_CLAUSE_RE, " ")
-    .replace(NEGATED_DELAY_TO_RE, " ")
-    .replace(NEGATED_DELAY_DIRECT_RE, " ");
+    .replace(WITHOUT_DELAY_PHRASE_RE, " ");
   if (/(?:不|不要|勿|禁止|没有|未)\s*$/.test(preStr)) return true;
 
-  const words = preStr
+  const rawWords = preStr
     .trim()
     .split(/\s+/)
+    .map((w) => w.replace(/^["'`]+|["'`]+$/g, ""))
     .filter(Boolean);
-  const clauseWords = [];
-  for (let i = words.length - 1; i >= 0; i -= 1) {
-    const w = words[i].replace(/^["'`]+|["'`]+$/g, "");
-    if (
-      w === "and" ||
-      w === "but" ||
-      w === "instead" ||
-      w === "while" ||
-      w === "however" ||
-      w === "unless" ||
-      w === "whereas" ||
-      w === "although" ||
-      w === "though"
-    ) {
+
+  // Isolate the current coordinated clause tail (after last coordinator, or from "nor" inclusive)
+  let clauseStart = 0;
+  for (let k = rawWords.length - 1; k >= 0; k -= 1) {
+    if (CLAUSE_COORD_WORDS.has(rawWords[k])) {
+      clauseStart = k + 1;
       break;
     }
-    clauseWords.push(w);
-    if (w === "nor") break;
+    if (rawWords[k] === "nor") {
+      clauseStart = k;
+      break;
+    }
   }
+  const tokens = rawWords.slice(clauseStart);
+  if (tokens.length === 0) return false;
+
+  // Inner clause floor after any reporting complement ("let the team know that ...", "confirmed that ...")
+  let clauseFloor = 0;
+  for (let k = tokens.length - 1; k >= 1; k -= 1) {
+    if (tokens[k] === "that" && REPORTING_THAT_VERBS.has(tokens[k - 1])) {
+      clauseFloor = k + 1;
+      break;
+    }
+  }
+
   let negCount = 0;
-  for (const w of clauseWords) {
-    if (NEGATION_CUES.has(w)) negCount += 1;
+  let i = tokens.length - 1;
+  let steppedVerb = false;
+
+  // Phase A: Step across an immediate governing transitive verb right before the target noun (e.g. "automatic")
+  if (DISABLE_VERBS.has(tokens[i])) {
+    negCount += 1;
+    i -= 1;
+    steppedVerb = true;
+  } else if (ENABLE_VERBS.has(tokens[i])) {
+    i -= 1;
+    steppedVerb = true;
   }
+
+  // Phase B: Walk right-to-left along the governing verbal spine
+  let steps = 0;
+  while (i >= clauseFloor && steps < 12) {
+    steps += 1;
+    const cur = tokens[i];
+
+    // 1. Direct negated delaying verb governing a gerund (e.g. "do not delay enabling", "do not postpone dropping")
+    if (DIRECT_DELAY_VERBS.has(cur) && isDelayVerbNegated(tokens, i)) {
+      break;
+    }
+
+    // 2. Immediate auxiliary / negation / adverbial spine (e.g. "must not", "don't", "without ever", "will no longer")
+    const imm = consumeImmediateSpine(tokens, i);
+    if (imm.hitNeg || imm.hitFiniteAux) {
+      negCount += imm.negFlips;
+      // Split infinitive (e.g. "don't wait to not drop", "do not allow users to not disable"):
+      // if only non-finite negator(s) stood after "to", continue climbing from "to".
+      if (!imm.hitFiniteAux && imm.nextIdx >= clauseFloor && tokens[imm.nextIdx] === "to") {
+        i = imm.nextIdx;
+        continue;
+      }
+      // Check immediate negative-quantifier subject right before a finite auxiliary
+      // (e.g. "no user is allowed to ...", "no one should drop ...", "nobody will approve ..."),
+      // while ignoring embedded "with no <NP>" / "have no <NP>" modifiers before the verb.
+      if (imm.hitFiniteAux && imm.nextIdx >= clauseFloor) {
+        const subjHead = tokens[imm.nextIdx];
+        const beforeHead = imm.nextIdx - 1 >= clauseFloor ? tokens[imm.nextIdx - 1] : null;
+        const beforeQuant = imm.nextIdx - 2 >= clauseFloor ? tokens[imm.nextIdx - 2] : null;
+        if (NEGATIVE_SUBJECT_PRONOUNS.has(subjHead)) {
+          negCount += 1;
+        } else if (
+          (beforeHead === "no" || beforeHead === "neither") &&
+          (!beforeQuant || !NEG_QUANTIFIER_EXCLUSION_PREV.has(beforeQuant))
+        ) {
+          negCount += 1;
+        }
+      }
+      // Once we have passed the finite auxiliary spine (or direct "without" / "nor" / "neither"),
+      // everything further left is a subject NP, relative clause, conditional, or outer reporting clause -> STOP.
+      break;
+    }
+
+    // 3. Infinitive / temporal-before link ("... to <V>" or "... before <V>")
+    if (cur === "to" || cur === "before") {
+      const prevIdx = i - 1;
+      if (prevIdx < clauseFloor) break;
+      const prev = tokens[prevIdx];
+
+      // 3a. Negative implicative verb right before "to" ("do not forget to", "fail to", "hesitate to")
+      if (cur === "to" && NEGATIVE_IMPLICATIVE_VERBS.has(prev)) {
+        negCount += 1;
+        i = prevIdx - 1;
+        continue;
+      }
+
+      // 3b. Subject-control / passive / raising verb directly before "to"
+      //     (e.g. "are not allowed to", "did not agree to", "attempt to", "without ever having to", "no need to")
+      if (cur === "to" && SUBJECT_CONTROL_TO_VERBS.has(prev)) {
+        i = prevIdx - 1;
+        continue;
+      }
+
+      // 3c. Outermost matrix object-control verb governing "[OBJECT_NP] to <V>"
+      //     (e.g. "do not allow [users without billing access / who still have not opted in / who do not ask
+      //     for support / that we have not verified / on the waiting list] to <V>"). Scan left-to-right from
+      //     clauseFloor and stop at any relative pronoun so embedded verbs inside relative clauses are skipped.
+      let objCtrlIdx = -1;
+      if (cur === "to") {
+        for (let k = clauseFloor; k <= prevIdx; k += 1) {
+          if (REL_PRONOUN_WORDS.has(tokens[k])) break;
+          if (OBJECT_CONTROL_TO_VERBS.has(tokens[k])) {
+            objCtrlIdx = k;
+            break;
+          }
+        }
+      }
+      if (objCtrlIdx >= clauseFloor) {
+        i = objCtrlIdx - 1;
+        continue;
+      }
+
+      // 3d. Negated delaying / hesitation urgency verb governing "... to/before <V>"
+      //     (e.g. "don't wait 24+ hours to", "we are not waiting until Friday to", "we will not be waiting to",
+      //     "we are not going to wait to", "we will no longer wait to", "no need to wait to", "without waiting to")
+      let delayIdx = -1;
+      for (let k = prevIdx; k >= Math.max(clauseFloor, prevIdx - 18); k -= 1) {
+        const tok = tokens[k];
+        if (!DELAY_VERBS.has(tok)) continue;
+        // Exclude temporal noun phrases like "the waiting list" or "in the delay queue"
+        const beforeTok = k > clauseFloor ? tokens[k - 1] : null;
+        const afterTok = k + 1 < tokens.length ? tokens[k + 1] : null;
+        if (beforeTok && DETERMINER_WORDS.has(beforeTok)) continue;
+        if (afterTok && DELAY_NP_HEADS.has(afterTok)) continue;
+        if (isDelayVerbNegated(tokens, k)) {
+          delayIdx = k;
+          break;
+        }
+      }
+      if (delayIdx >= clauseFloor) {
+        // Negated delaying verb expresses affirmative urgency for V -> stop without flipping negCount
+        break;
+      }
+
+      // Unrecognized verb before "to": climb one step in case of simple adverbial modifier
+      i = prevIdx - 1;
+      continue;
+    }
+
+    // 4. Outermost matrix bare-infinitive causative governing "[OBJECT_NP] <V>"
+    //    (e.g. "don't let [the mobile app] disable", "do not let [the script that does not log errors] drop",
+    //    "do not let [users without admin privileges] disable")
+    let causIdx = -1;
+    for (let k = clauseFloor; k <= i; k += 1) {
+      if (REL_PRONOUN_WORDS.has(tokens[k])) break;
+      if (CAUSATIVE_BARE_VERBS.has(tokens[k])) {
+        causIdx = k;
+        break;
+      }
+    }
+    if (causIdx >= clauseFloor) {
+      i = causIdx - 1;
+      continue;
+    }
+
+    // 5. Short noun-phrase determiner negation (e.g. "no manual TLS rotation" where "no" is 1-2 adjectives left
+    //    of the target noun itself, never after climbing across verbs or conditional clauses)
+    if (!steppedVerb && steps === 1) {
+      for (let k = i; k >= Math.max(clauseFloor, i - 2); k -= 1) {
+        if (tokens[k] === "no" || tokens[k] === "without") {
+          const nextTok = k + 1 < tokens.length ? tokens[k + 1] : null;
+          if (nextTok && FINITE_AUX_WORDS.has(nextTok)) break;
+          negCount += 1;
+          break;
+        }
+        if (FINITE_AUX_WORDS.has(tokens[k])) break;
+      }
+    }
+    break;
+  }
+
   return (negCount % 2) === 1;
 }
 

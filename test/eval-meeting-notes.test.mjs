@@ -724,6 +724,32 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     ["users who have not opted in are not allowed to disable automatic upload", false],
     ["let the team know that we are not allowed to enable automatic upload", true],
     ["let the team know that we are not allowed to disable automatic upload", false],
+    // R10 P1-4a..f: progressive/prospective urgency, determiner-bearing urgency, billing/training/family NP modifiers,
+    // modified subject relatives, object relatives, and conditional negative contractions
+    ["we are not waiting until Friday to enable automatic upload", false],
+    ["we are not waiting until Friday to disable automatic upload", true],
+    ["we will not be waiting until Friday to enable automatic upload", false],
+    ["we are not going to wait until Friday to enable automatic upload", false],
+    ["we will without the slightest delay enable automatic upload", false],
+    ["we will without the slightest delay disable automatic upload", true],
+    ["we will without the usual delay enable automatic upload", false],
+    ["we will without the least hesitation enable automatic upload", false],
+    ["do not allow users without billing access to enable automatic upload", true],
+    ["do not allow users without billing access to disable automatic upload", false],
+    ["do not allow users without training to enable automatic upload", true],
+    ["do not allow users without family accounts to disable automatic upload", false],
+    ["do not allow users who still have not opted in to enable automatic upload", true],
+    ["do not allow users who still have not opted in to disable automatic upload", false],
+    ["do not allow users whose accounts are not verified to enable automatic upload", true],
+    ["do not allow users whose accounts are not verified to disable automatic upload", false],
+    ["do not allow users whom we have not approved to enable automatic upload", true],
+    ["do not allow users whom we have not approved to disable automatic upload", false],
+    ["do not allow users that we have not verified to enable automatic upload", true],
+    ["do not allow users that we have not verified to disable automatic upload", false],
+    ["even if users haven\u2019t opted in we will enable automatic upload", false],
+    ["even if users haven\u2019t opted in we will disable automatic upload", true],
+    ["even if users haven't opted in we will enable automatic upload", false],
+    ["even if users haven't opted in we will disable automatic upload", true],
   ]) {
     assert.equal(
       summaryMatchesDecision(`Set default retention to 30 days and ${suffix}`, mtg02.expected_decisions[0]),
@@ -741,6 +767,9 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Keep sessions_v1 intact. Operators who are on call are not allowed to drop sessions_v1",
     "Keep sessions_v1 intact. Operators who are not on call are not allowed to drop sessions_v1",
     "Let the team know that we did not agree to drop sessions_v1; keep it intact",
+    "Keep sessions_v1 intact. Do not allow operators without training to drop sessions_v1",
+    "Keep sessions_v1 intact. Do not allow operators who still have not completed training to drop sessions_v1",
+    "Keep sessions_v1 intact. Do not allow operators that we have not verified to drop sessions_v1",
   ]) {
     const r7Prohibit = strictPreds.map((p) => {
       if (p.id === "MTG-06") {
@@ -759,6 +788,31 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     assert.equal(evalR7Proh.overall.decision_f1_pct, 100, `MTG-06 F1 mismatch: ${mtg06Summary}`);
     assert.equal(evalR7Proh.overall.false_decision_hallucination_rate_pct, 0, `MTG-06 FDHR mismatch: ${mtg06Summary}`);
     assert.equal(evalR7Proh.overall.retracted_action_hallucination_rate_pct, 0, `MTG-06 RAHR mismatch: ${mtg06Summary}`);
+  }
+  // R10 MTG-06 affirmative urgency / conditional regressions MUST fail decision match and trigger both FDHR and RAHR
+  for (const r10Hallucination of [
+    "Keep sessions_v1 intact. We are not waiting until Friday to drop sessions_v1",
+    "Keep sessions_v1 intact. We will without the slightest delay drop sessions_v1",
+    "Keep sessions_v1 intact. Even if the team hasn't agreed we will drop sessions_v1",
+    "Keep sessions_v1 intact. Even if the team hasn\u2019t agreed we will drop sessions_v1",
+  ]) {
+    const r10Bad = strictPreds.map((p) =>
+      p.id === "MTG-06"
+        ? {
+            ...p,
+            action_items: [
+              ...p.action_items,
+              { summary: r10Hallucination, owner: "Lukas Weber", due: "2026-06-05" },
+            ],
+            decisions: [{ summary: r10Hallucination, status: "decided" }],
+          }
+        : p,
+    );
+    const evalR10Bad = evaluatePredictions(fixtures, r10Bad);
+    const row = evalR10Bad.per_fixture.find((r) => r.id === "MTG-06");
+    assert.equal(row.matched_decisions_exact_status, 0, `MTG-06 must fail match: ${r10Hallucination}`);
+    assert.equal(row.triggered_forbidden_decisions.length, 1, `MTG-06 must trigger FDHR: ${r10Hallucination}`);
+    assert.equal(row.triggered_forbidden_actions.length, 1, `MTG-06 must trigger RAHR: ${r10Hallucination}`);
   }
   for (const mtg04Summary of [
     "No manual TLS rotation. Do not allow the release manager to approve manual TLS rotation",
