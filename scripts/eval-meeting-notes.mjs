@@ -72,6 +72,20 @@ const NEGATION_CUES = new Set([
   "shouldnt",
   "mustn't",
   "mustnt",
+  "isn't",
+  "isnt",
+  "aren't",
+  "arent",
+  "wasn't",
+  "wasnt",
+  "weren't",
+  "werent",
+  "hasn't",
+  "hasnt",
+  "haven't",
+  "havent",
+  "hadn't",
+  "hadnt",
   "disable",
   "disabled",
   "disabling",
@@ -89,61 +103,59 @@ const EXPLICIT_NEGATED_PHRASE_RE = /^(?:no|not|do\s+not|don't|never|without|disa
 const TEMPORAL_NO_PHRASE_RE = /\bno\s+(?:later|earlier|more|less|sooner|fewer)\s+than\b/g;
 const CONCESSIVE_NO_MATTER_RE = /\bno\s+matter\b/g;
 const NON_NEG_MID_WORD =
-  "(?!(?:[\"'`]+)?(?:and|but|instead|while|however|nor|unless|whereas|although|though|no|not|never|neither|without|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt|disable|disabled|disabling|forget|fail|neglect|omit)(?:[\"'`]+)?(?=\\s|$))[^\\s]+";
+  "(?!(?:[\"'`]+)?(?:and|but|instead|while|however|nor|unless|whereas|although|though|no|not|never|neither|without|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|disable|disabled|disabling|forget|fail|neglect|omit)(?:[\"'`]+)?(?=\\s|$))[^\\s]+";
 const NEG_CUE_TOKEN_PATTERN =
-  "(?:no|not|never|neither|without|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt)";
+  "(?:no|not|never|neither|without|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt)";
 const REL_FINITE_AUX_PATTERN =
   "(?:is|are|was|were|be|been|has|have|had|do|does|did|can|will|would|should|must|may|might)";
 const REL_NEG_CONTRACTED_PATTERN =
-  "(?:don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt|never)";
-const MATRIX_BOUNDARY_AFTER_MOD_PATTERN =
-  "(?:to|will|would|shall|should|must|can|cannot|can't|cant|may|might|won't|wont|shouldn't|shouldnt|mustn't|mustnt|do|does|did|don't|dont|doesn't|doesnt|didn't|didnt|disable|disabled|disabling|enable|enabled|enabling)";
+  "(?:don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|never)";
+const FINITE_MATRIX_BOUNDARY_PATTERN =
+  "(?:to|is|are|was|were|has|have|had|will|would|shall|should|must|can|cannot|can't|cant|may|might|won't|wont|shouldn't|shouldnt|mustn't|mustnt|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|hasn't|hasnt|haven't|havent|hadn't|hadnt|do|does|did|don't|dont|doesn't|doesnt|didn't|didnt)";
+const REL_MATRIX_BOUNDARY_PATTERN = `(?:${FINITE_MATRIX_BOUNDARY_PATTERN}|disable|enable)`;
 
-// Embedded relative clauses ("who have not opted in", "who is not on call", "that does not log errors")
-// and prepositional NP modifiers ("without admin privileges", "with no safeguards") describe an intervening
-// noun phrase and must not cancel or flip the matrix clause's governing polarity.
-const REL_WH_NEG_CLAUSE_RE = new RegExp(
-  `\\b(?:who|whom|whose|which)(?:\\s+${NON_NEG_MID_WORD}){0,5}\\s+${NEG_CUE_TOKEN_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){1,6}?(?=\\s+${MATRIX_BOUNDARY_AFTER_MOD_PATTERN}\\b|\\s*$)`,
+// Embedded subject-relative clauses ("who have not opted in", "who is not on call", "that does not log errors")
+// require the finite auxiliary or contracted negator directly after the relative pronoun so affirmative
+// relative clauses ("who signed up are not allowed", "who are on call are not allowed") never lose matrix negation.
+const REL_SUBJ_NEG_CLAUSE_RE = new RegExp(
+  `\\b(?:who|which|that)\\s+(?:${REL_FINITE_AUX_PATTERN}\\s+${NEG_CUE_TOKEN_PATTERN}|${REL_NEG_CONTRACTED_PATTERN})(?:\\s+${NON_NEG_MID_WORD}){1,5}?(?=\\s+${REL_MATRIX_BOUNDARY_PATTERN}\\b|\\s*$)`,
   "gu",
 );
-const REL_THAT_SUBJ_NEG_CLAUSE_RE = new RegExp(
-  `\\bthat\\s+(?:${REL_FINITE_AUX_PATTERN}\\s+${NEG_CUE_TOKEN_PATTERN}|${REL_NEG_CONTRACTED_PATTERN})(?:\\s+${NON_NEG_MID_WORD}){1,6}?(?=\\s+${MATRIX_BOUNDARY_AFTER_MOD_PATTERN}\\b|\\s*$)`,
-  "gu",
-);
-const REL_THAT_OBJ_NEG_CLAUSE_RE = new RegExp(
-  `(\\b(?:allow|allows|allowing|permit|permits|permitting|let|lets|letting|authorize|authorizes|authorizing)\\s+(?:${NON_NEG_MID_WORD}\\s+){1,4})that(?:\\s+${NON_NEG_MID_WORD}){1,4}\\s+${NEG_CUE_TOKEN_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){1,5}?(?=\\s+${MATRIX_BOUNDARY_AFTER_MOD_PATTERN}\\b|\\s*$)`,
-  "gu",
-);
+
+// Embedded prepositional NP modifiers ("without admin privileges", "with no safeguards") before a matrix
+// infinitive/finite auxiliary or inside a causative ("let users without admin privileges disable") modify the
+// noun rather than the matrix verb, while preserving adverb-modified gerunds ("without ever/actually/first enabling").
+const PREP_NP_HEAD_GUARD =
+  "(?!(?:ever|actually|first|really|still|already|just|even|properly|explicitly|manually|automatically|[\\p{L}]+ly|[\\p{L}]+ing)\\b)";
+const PREP_NP_TAIL_GUARD = "(?!(?:[\\p{L}]+ing)\\b)";
 const PREP_NEG_MOD_BEFORE_BOUNDARY_RE = new RegExp(
-  `\\b(?:without|with\\s+no)(?:\\s+${NON_NEG_MID_WORD}){1,4}(?=\\s+${MATRIX_BOUNDARY_AFTER_MOD_PATTERN}\\b)`,
+  `\\b(?:without|with\\s+no)\\s+${PREP_NP_HEAD_GUARD}${NON_NEG_MID_WORD}(?:\\s+${NON_NEG_MID_WORD}){0,2}(?:\\s+${PREP_NP_TAIL_GUARD}${NON_NEG_MID_WORD})?(?=\\s+${FINITE_MATRIX_BOUNDARY_PATTERN}\\b)`,
   "gu",
 );
 const CAUSATIVE_PREP_NEG_MOD_RE = new RegExp(
-  `(\\b(?:let|lets|letting|make|makes|making|have|has|having)\\s+(?:${NON_NEG_MID_WORD}\\s+){1,4})(?:without|with\\s+no)(?:\\s+${NON_NEG_MID_WORD}){1,4}(?=\\s*$)`,
-  "gu",
-);
-const WITHOUT_DELAY_PHRASE_RE = new RegExp(
-  `\\b(?:without|with\\s+no)(?:\\s+${NON_NEG_MID_WORD}){0,4}\\s+(?:delay|delays|hesitation|waiting|pause|ado)\\b`,
+  `(\\b(?:let|lets|letting|make|makes|making|have|has|having)\\s+(?:${NON_NEG_MID_WORD}\\s+){1,4})(?:without|with\\s+no)\\s+${PREP_NP_HEAD_GUARD}${NON_NEG_MID_WORD}(?:\\s+${NON_NEG_MID_WORD}){0,3}(?=\\s+(?:disable|enable)\\b|\\s*$)`,
   "gu",
 );
 
-// Negated delaying / hesitation urgency constructions (e.g. "don't unnecessarily wait 24+ hours to <verb>",
-// "do not under any circumstances wait 24+ hours to <verb>", "no longer wait until Friday to <verb>",
-// "no need to wait until Friday to <verb>", "do not delay <verb>") carry net affirmative polarity for the
-// governed predicate regardless of intervening adverbs or temporal modifier length, without turning
-// standalone delaying verbs or temporal nouns ("after a short delay") into negations.
-const NEG_PREFIX_PATTERN =
-  "(?:do\\s+not|don't|dont|does\\s+not|doesn't|doesnt|did\\s+not|didn't|didnt|will\\s+not|won't|wont|should\\s+not|shouldn't|shouldnt|must\\s+not|mustn't|mustnt|cannot|can\\s+not|can't|cant|no\\s+(?:need|reason)\\s+to|no\\s+longer|never|without|not)";
-const DELAY_VERB_PATTERN =
-  "(?:wait|waiting|delay|delaying|postpone|postponing|defer|deferring|pause|pausing|hesitate|hesitating)";
-const DIRECT_DELAY_VERB_PATTERN =
-  "(?:delay|delaying|postpone|postponing|defer|deferring|pause|pausing)";
+const WITHOUT_DELAY_MOD_WORD = `(?!(?:the|on|in|of|at|for|from)\\b)${NON_NEG_MID_WORD}`;
+const WITHOUT_DELAY_PHRASE_RE = new RegExp(
+  `\\b(?:without|with\\s+no)(?:\\s+${WITHOUT_DELAY_MOD_WORD}){0,4}\\s+(?:delay|delays|hesitation|waiting|pause|ado)\\b(?!\\s+(?:list|lists|queue|queues|room|rooms)\\b)`,
+  "gu",
+);
+
+// Negated delaying / hesitation urgency constructions restrict intervening words to adverbials and require
+// bare infinitive verbs after auxiliary negation (or gerunds only after "without"), so noun phrases like
+// "do not allow users on the waiting list to ..." never lose their governing prohibition.
+const NEG_AUX_PREFIX_PATTERN =
+  "(?:do\\s+not|don't|dont|does\\s+not|doesn't|doesnt|did\\s+not|didn't|didnt|will\\s+not|won't|wont|should\\s+not|shouldn't|shouldnt|must\\s+not|mustn't|mustnt|cannot|can\\s+not|can't|cant|no\\s+(?:need|reason)\\s+to|no\\s+longer|never|not)";
+const NEG_ADV_MOD_PATTERN =
+  "(?:[\\p{L}]+ly|ever|even|just|simply|still|again|under\\s+any\\s+circumstances|for\\s+any\\s+reason|at\\s+all)";
 const NEGATED_DELAY_TO_RE = new RegExp(
-  `\\b${NEG_PREFIX_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){0,5}\\s+${DELAY_VERB_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){0,16}\\s+(?:to|before)\\b`,
+  `\\b(?:${NEG_AUX_PREFIX_PATTERN}(?:\\s+${NEG_ADV_MOD_PATTERN}){0,3}\\s+(?:wait|delay|postpone|defer|pause|hesitate)|without(?:\\s+${NEG_ADV_MOD_PATTERN}){0,2}\\s+(?:waiting|delaying|postponing|deferring|pausing|hesitating))(?:\\s+${NON_NEG_MID_WORD}){0,16}\\s+(?:to|before)\\b`,
   "gu",
 );
 const NEGATED_DELAY_DIRECT_RE = new RegExp(
-  `\\b${NEG_PREFIX_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){0,5}\\s+${DIRECT_DELAY_VERB_PATTERN}(?:\\s+or\\s+${DIRECT_DELAY_VERB_PATTERN})?(?:\\s+(?:on|in))?\\b`,
+  `\\b(?:${NEG_AUX_PREFIX_PATTERN}(?:\\s+${NEG_ADV_MOD_PATTERN}){0,3}\\s+(?:delay|postpone|defer|pause)|without(?:\\s+${NEG_ADV_MOD_PATTERN}){0,2}\\s+(?:delaying|postponing|deferring|pausing))(?:\\s+or\\s+(?:delay|delaying|postpone|postponing|defer|deferring|pause|pausing))?(?:\\s+(?:on|in))?\\b`,
   "gu",
 );
 
@@ -490,9 +502,7 @@ function isPositionNegated(hayCps, startIdx) {
     .replace(WITHOUT_DELAY_PHRASE_RE, " ")
     .replace(PREP_NEG_MOD_BEFORE_BOUNDARY_RE, " ")
     .replace(CAUSATIVE_PREP_NEG_MOD_RE, "$1 ")
-    .replace(REL_WH_NEG_CLAUSE_RE, " ")
-    .replace(REL_THAT_SUBJ_NEG_CLAUSE_RE, " ")
-    .replace(REL_THAT_OBJ_NEG_CLAUSE_RE, "$1 ")
+    .replace(REL_SUBJ_NEG_CLAUSE_RE, " ")
     .replace(NEGATED_DELAY_TO_RE, " ")
     .replace(NEGATED_DELAY_DIRECT_RE, " ");
   if (/(?:不|不要|勿|禁止|没有|未)\s*$/.test(preStr)) return true;

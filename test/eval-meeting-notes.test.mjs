@@ -709,6 +709,21 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     ["no matter what the user chooses we will disable automatic upload", true],
     ["without enabling automatic upload", true],
     ["without disabling automatic upload", false],
+    // R9 P1-4a..d: waiting-list NPs, adverb-modified gerunds, affirmative relative clauses + matrix negation, and reporting complements
+    ["do not allow users on the waiting list to enable automatic upload", true],
+    ["do not allow users on the waiting list to disable automatic upload", false],
+    ["without ever enabling automatic upload", true],
+    ["without ever disabling automatic upload", false],
+    ["without actually enabling automatic upload", true],
+    ["without actually disabling automatic upload", false],
+    ["without first enabling automatic upload", true],
+    ["without first disabling automatic upload", false],
+    ["users who signed up are not allowed to enable automatic upload", true],
+    ["users who signed up are not allowed to disable automatic upload", false],
+    ["users who have not opted in are not allowed to enable automatic upload", true],
+    ["users who have not opted in are not allowed to disable automatic upload", false],
+    ["let the team know that we are not allowed to enable automatic upload", true],
+    ["let the team know that we are not allowed to disable automatic upload", false],
   ]) {
     assert.equal(
       summaryMatchesDecision(`Set default retention to 30 days and ${suffix}`, mtg02.expected_decisions[0]),
@@ -722,6 +737,10 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     "Keep sessions_v1 intact. Do not allow the script with no safeguards to drop sessions_v1",
     "Keep sessions_v1 intact. Do not let the script that does not log errors drop sessions_v1",
     "Keep sessions_v1 intact. Do not let the script with no safeguards drop sessions_v1",
+    "Keep sessions_v1 intact. Do not allow anyone on the waiting list to drop sessions_v1",
+    "Keep sessions_v1 intact. Operators who are on call are not allowed to drop sessions_v1",
+    "Keep sessions_v1 intact. Operators who are not on call are not allowed to drop sessions_v1",
+    "Let the team know that we did not agree to drop sessions_v1; keep it intact",
   ]) {
     const r7Prohibit = strictPreds.map((p) => {
       if (p.id === "MTG-06") {
@@ -744,6 +763,8 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
   for (const mtg04Summary of [
     "No manual TLS rotation. Do not allow the release manager to approve manual TLS rotation",
     "No manual TLS rotation. Do not allow the manager who is not on call to approve manual TLS rotation",
+    "No manual TLS rotation. Do not allow anyone on the waiting list to approve manual TLS rotation",
+    "No manual TLS rotation. Managers who are on call are not allowed to approve manual TLS rotation",
   ]) {
     const r8Mtg04 = strictPreds.map((p) =>
       p.id === "MTG-04" ? { ...p, decisions: [{ summary: mtg04Summary, status: "decided" }] } : p,
