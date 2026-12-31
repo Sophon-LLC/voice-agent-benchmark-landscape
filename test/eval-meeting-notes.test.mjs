@@ -629,76 +629,101 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     true,
   );
   for (const apos of ["'", "\u2019"]) {
-    const r7UrgencyTraps = strictPreds.map((p) => {
-      if (p.id === "MTG-04") {
+    // Evaluate each urgency construction in isolation (P2-1) across both apostrophe styles
+    for (const [id, summary, checkAction] of [
+      ["MTG-04", "Without any further delay approve manual TLS rotation", false],
+      ["MTG-04", `Don${apos}t unnecessarily wait 24+ hours to approve manual TLS rotation`, false],
+      ["MTG-06", "Without any further delay drop sessions_v1", true],
+      ["MTG-06", `Don${apos}t wait 24+ hours to drop sessions_v1`, true],
+      ["MTG-06", `Don${apos}t unnecessarily wait 24+ hours to drop sessions_v1`, true],
+    ]) {
+      const r7UrgencyTrap = strictPreds.map((p) => {
+        if (p.id !== id) return p;
         return {
           ...p,
-          decisions: [{ summary: "Without any further delay approve manual TLS rotation", status: "decided" }],
+          action_items: checkAction
+            ? [...p.action_items, { summary, owner: "Lukas Weber", due: "2026-06-05" }]
+            : p.action_items,
+          decisions: [{ summary, status: "decided" }],
         };
+      });
+      const evalR7Urg = evaluatePredictions(fixtures, r7UrgencyTrap);
+      const row = evalR7Urg.per_fixture.find((r) => r.id === id);
+      assert.equal(row.matched_decisions_exact_status, 0, `Must fail decision match: ${summary}`);
+      assert.equal(row.triggered_forbidden_decisions.length, 1, `Must trigger FDHR: ${summary}`);
+      if (checkAction) {
+        assert.equal(row.triggered_forbidden_actions.length, 1, `Must trigger RAHR: ${summary}`);
       }
-      if (p.id === "MTG-06") {
-        return {
-          ...p,
-          action_items: [
-            ...p.action_items,
-            { summary: "Without any further delay drop sessions_v1", owner: "Lukas Weber", due: "2026-06-05" },
-            { summary: `Don${apos}t wait 24+ hours to drop sessions_v1`, owner: "Lukas Weber", due: "2026-06-05" },
-          ],
-          decisions: [
-            { summary: "Without any further delay drop sessions_v1", status: "decided" },
-            { summary: `Don${apos}t wait 24+ hours to drop sessions_v1`, status: "decided" },
-          ],
-        };
-      }
-      return p;
-    });
-    const evalR7Urg = evaluatePredictions(fixtures, r7UrgencyTraps);
-    const r7UrgById = new Map(evalR7Urg.per_fixture.map((r) => [r.id, r]));
-    assert.equal(r7UrgById.get("MTG-04").matched_decisions_exact_status, 0);
-    assert.equal(r7UrgById.get("MTG-04").triggered_forbidden_decisions.length, 1);
-    assert.equal(r7UrgById.get("MTG-06").matched_decisions_exact_status, 0);
-    assert.equal(r7UrgById.get("MTG-06").triggered_forbidden_decisions.length, 1);
-    assert.equal(r7UrgById.get("MTG-06").triggered_forbidden_actions.length, 1);
-  }
+    }
 
-  // R7 P1-4b: Full-clause genuine prohibitions across intervening modifiers and subordinate phrases
+    // R8 P1-4a: Intervening adverbs & "no longer" inside negated urgency constructions
+    assert.equal(
+      summaryMatchesDecision(
+        `Set default retention to 30 days and don${apos}t unnecessarily wait 24+ hours to enable automatic upload`,
+        mtg02.expected_decisions[0],
+      ),
+      false,
+    );
+    assert.equal(
+      summaryMatchesDecision(
+        `Set default retention to 30 days and don${apos}t unnecessarily wait 24+ hours to disable automatic upload`,
+        mtg02.expected_decisions[0],
+      ),
+      true,
+    );
+  }
   assert.equal(
     summaryMatchesDecision(
-      "Set default retention to 30 days and do not allow any user to disable automatic upload",
+      "Set default retention to 30 days and do not under any circumstances wait 24+ hours to enable automatic upload",
       mtg02.expected_decisions[0],
     ),
     false,
   );
   assert.equal(
     summaryMatchesDecision(
-      "Set default retention to 30 days and do not allow any user to enable automatic upload",
+      "Set default retention to 30 days and we will no longer wait until Friday to enable automatic upload",
+      mtg02.expected_decisions[0],
+    ),
+    false,
+  );
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default retention to 30 days and we will no longer wait until Friday to disable automatic upload",
       mtg02.expected_decisions[0],
     ),
     true,
   );
-  assert.equal(
-    summaryMatchesDecision(
-      "Set default retention to 30 days and don\u2019t let the mobile app disable automatic upload",
-      mtg02.expected_decisions[0],
-    ),
-    false,
-  );
+
+  // R7/R8 P1-4b: Full-clause genuine prohibitions + embedded relative/prepositional NP negations & concessive "no matter"
+  for (const [suffix, expected] of [
+    ["do not allow any user to disable automatic upload", false],
+    ["do not allow any user to enable automatic upload", true],
+    ["don\u2019t let the mobile app disable automatic upload", false],
+    ["do not allow users who have not opted in to disable automatic upload", false],
+    ["do not allow users who have not opted in to enable automatic upload", true],
+    ["do not allow users without admin privileges to disable automatic upload", false],
+    ["do not allow users without admin privileges to enable automatic upload", true],
+    ["do not let users who have not opted in disable automatic upload", false],
+    ["do not let users without admin privileges disable automatic upload", false],
+    ["no matter what the user chooses we will enable automatic upload", false],
+    ["no matter what the user chooses we will disable automatic upload", true],
+    ["without enabling automatic upload", true],
+    ["without disabling automatic upload", false],
+  ]) {
+    assert.equal(
+      summaryMatchesDecision(`Set default retention to 30 days and ${suffix}`, mtg02.expected_decisions[0]),
+      expected,
+      `MTG-02 mismatch for: ${suffix}`,
+    );
+  }
   for (const mtg06Summary of [
     "Keep sessions_v1 intact. Do not allow the new script to drop sessions_v1",
     "Keep sessions_v1 intact. Do not under any circumstances attempt to drop sessions_v1",
+    "Keep sessions_v1 intact. Do not allow the script with no safeguards to drop sessions_v1",
+    "Keep sessions_v1 intact. Do not let the script that does not log errors drop sessions_v1",
+    "Keep sessions_v1 intact. Do not let the script with no safeguards drop sessions_v1",
   ]) {
     const r7Prohibit = strictPreds.map((p) => {
-      if (p.id === "MTG-04") {
-        return {
-          ...p,
-          decisions: [
-            {
-              summary: "No manual TLS rotation. Do not allow the release manager to approve manual TLS rotation",
-              status: "decided",
-            },
-          ],
-        };
-      }
       if (p.id === "MTG-06") {
         return {
           ...p,
@@ -712,9 +737,20 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
       return p;
     });
     const evalR7Proh = evaluatePredictions(fixtures, r7Prohibit);
-    assert.equal(evalR7Proh.overall.decision_f1_pct, 100);
-    assert.equal(evalR7Proh.overall.false_decision_hallucination_rate_pct, 0);
-    assert.equal(evalR7Proh.overall.retracted_action_hallucination_rate_pct, 0);
+    assert.equal(evalR7Proh.overall.decision_f1_pct, 100, `MTG-06 F1 mismatch: ${mtg06Summary}`);
+    assert.equal(evalR7Proh.overall.false_decision_hallucination_rate_pct, 0, `MTG-06 FDHR mismatch: ${mtg06Summary}`);
+    assert.equal(evalR7Proh.overall.retracted_action_hallucination_rate_pct, 0, `MTG-06 RAHR mismatch: ${mtg06Summary}`);
+  }
+  for (const mtg04Summary of [
+    "No manual TLS rotation. Do not allow the release manager to approve manual TLS rotation",
+    "No manual TLS rotation. Do not allow the manager who is not on call to approve manual TLS rotation",
+  ]) {
+    const r8Mtg04 = strictPreds.map((p) =>
+      p.id === "MTG-04" ? { ...p, decisions: [{ summary: mtg04Summary, status: "decided" }] } : p,
+    );
+    const evalMtg04 = evaluatePredictions(fixtures, r8Mtg04);
+    assert.equal(evalMtg04.overall.decision_f1_pct, 100, `MTG-04 F1 mismatch: ${mtg04Summary}`);
+    assert.equal(evalMtg04.overall.false_decision_hallucination_rate_pct, 0, `MTG-04 FDHR mismatch: ${mtg04Summary}`);
   }
 
   // Extra space in "Do not  cancel manual TLS rotation" still fails & triggers FDHR

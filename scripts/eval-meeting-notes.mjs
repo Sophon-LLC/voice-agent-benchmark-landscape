@@ -87,29 +87,63 @@ const RANGE_DASH_RE = /^(?:\p{Dash}|~|\u301C|\uFF5E)$/u;
 const LATIN_LETTER_RE = /^\p{Script=Latin}$/u;
 const EXPLICIT_NEGATED_PHRASE_RE = /^(?:no|not|do\s+not|don't|never|without|disable|disabled)\b/i;
 const TEMPORAL_NO_PHRASE_RE = /\bno\s+(?:later|earlier|more|less|sooner|fewer)\s+than\b/g;
+const CONCESSIVE_NO_MATTER_RE = /\bno\s+matter\b/g;
 const NON_NEG_MID_WORD =
   "(?!(?:[\"'`]+)?(?:and|but|instead|while|however|nor|unless|whereas|although|though|no|not|never|neither|without|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt|disable|disabled|disabling|forget|fail|neglect|omit)(?:[\"'`]+)?(?=\\s|$))[^\\s]+";
+const NEG_CUE_TOKEN_PATTERN =
+  "(?:no|not|never|neither|without|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt)";
+const REL_FINITE_AUX_PATTERN =
+  "(?:is|are|was|were|be|been|has|have|had|do|does|did|can|will|would|should|must|may|might)";
+const REL_NEG_CONTRACTED_PATTERN =
+  "(?:don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|cannot|can't|cant|shouldn't|shouldnt|mustn't|mustnt|never)";
+const MATRIX_BOUNDARY_AFTER_MOD_PATTERN =
+  "(?:to|will|would|shall|should|must|can|cannot|can't|cant|may|might|won't|wont|shouldn't|shouldnt|mustn't|mustnt|do|does|did|don't|dont|doesn't|doesnt|didn't|didnt|disable|disabled|disabling|enable|enabled|enabling)";
+
+// Embedded relative clauses ("who have not opted in", "who is not on call", "that does not log errors")
+// and prepositional NP modifiers ("without admin privileges", "with no safeguards") describe an intervening
+// noun phrase and must not cancel or flip the matrix clause's governing polarity.
+const REL_WH_NEG_CLAUSE_RE = new RegExp(
+  `\\b(?:who|whom|whose|which)(?:\\s+${NON_NEG_MID_WORD}){0,5}\\s+${NEG_CUE_TOKEN_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){1,6}?(?=\\s+${MATRIX_BOUNDARY_AFTER_MOD_PATTERN}\\b|\\s*$)`,
+  "gu",
+);
+const REL_THAT_SUBJ_NEG_CLAUSE_RE = new RegExp(
+  `\\bthat\\s+(?:${REL_FINITE_AUX_PATTERN}\\s+${NEG_CUE_TOKEN_PATTERN}|${REL_NEG_CONTRACTED_PATTERN})(?:\\s+${NON_NEG_MID_WORD}){1,6}?(?=\\s+${MATRIX_BOUNDARY_AFTER_MOD_PATTERN}\\b|\\s*$)`,
+  "gu",
+);
+const REL_THAT_OBJ_NEG_CLAUSE_RE = new RegExp(
+  `(\\b(?:allow|allows|allowing|permit|permits|permitting|let|lets|letting|authorize|authorizes|authorizing)\\s+(?:${NON_NEG_MID_WORD}\\s+){1,4})that(?:\\s+${NON_NEG_MID_WORD}){1,4}\\s+${NEG_CUE_TOKEN_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){1,5}?(?=\\s+${MATRIX_BOUNDARY_AFTER_MOD_PATTERN}\\b|\\s*$)`,
+  "gu",
+);
+const PREP_NEG_MOD_BEFORE_BOUNDARY_RE = new RegExp(
+  `\\b(?:without|with\\s+no)(?:\\s+${NON_NEG_MID_WORD}){1,4}(?=\\s+${MATRIX_BOUNDARY_AFTER_MOD_PATTERN}\\b)`,
+  "gu",
+);
+const CAUSATIVE_PREP_NEG_MOD_RE = new RegExp(
+  `(\\b(?:let|lets|letting|make|makes|making|have|has|having)\\s+(?:${NON_NEG_MID_WORD}\\s+){1,4})(?:without|with\\s+no)(?:\\s+${NON_NEG_MID_WORD}){1,4}(?=\\s*$)`,
+  "gu",
+);
 const WITHOUT_DELAY_PHRASE_RE = new RegExp(
   `\\b(?:without|with\\s+no)(?:\\s+${NON_NEG_MID_WORD}){0,4}\\s+(?:delay|delays|hesitation|waiting|pause|ado)\\b`,
   "gu",
 );
 
-// Negated delaying / hesitation urgency constructions (e.g. "don't wait until the next meeting to <verb>",
-// "don't wait 24+ hours to <verb>", "no need to wait until Friday to <verb>", "do not delay <verb>")
-// carry net affirmative polarity for the governed predicate regardless of temporal modifier length,
-// without turning standalone delaying verbs or temporal nouns ("after a short delay") into negations.
+// Negated delaying / hesitation urgency constructions (e.g. "don't unnecessarily wait 24+ hours to <verb>",
+// "do not under any circumstances wait 24+ hours to <verb>", "no longer wait until Friday to <verb>",
+// "no need to wait until Friday to <verb>", "do not delay <verb>") carry net affirmative polarity for the
+// governed predicate regardless of intervening adverbs or temporal modifier length, without turning
+// standalone delaying verbs or temporal nouns ("after a short delay") into negations.
 const NEG_PREFIX_PATTERN =
-  "(?:do\\s+not|don't|dont|does\\s+not|doesn't|doesnt|did\\s+not|didn't|didnt|will\\s+not|won't|wont|should\\s+not|shouldn't|shouldnt|must\\s+not|mustn't|mustnt|cannot|can\\s+not|can't|cant|no\\s+(?:need|reason)\\s+to|never|without|not)";
+  "(?:do\\s+not|don't|dont|does\\s+not|doesn't|doesnt|did\\s+not|didn't|didnt|will\\s+not|won't|wont|should\\s+not|shouldn't|shouldnt|must\\s+not|mustn't|mustnt|cannot|can\\s+not|can't|cant|no\\s+(?:need|reason)\\s+to|no\\s+longer|never|without|not)";
 const DELAY_VERB_PATTERN =
   "(?:wait|waiting|delay|delaying|postpone|postponing|defer|deferring|pause|pausing|hesitate|hesitating)";
 const DIRECT_DELAY_VERB_PATTERN =
   "(?:delay|delaying|postpone|postponing|defer|deferring|pause|pausing)";
 const NEGATED_DELAY_TO_RE = new RegExp(
-  `\\b${NEG_PREFIX_PATTERN}\\s+(?:(?:even|ever|just|simply)\\s+)?${DELAY_VERB_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){0,16}\\s+(?:to|before)\\b`,
+  `\\b${NEG_PREFIX_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){0,5}\\s+${DELAY_VERB_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){0,16}\\s+(?:to|before)\\b`,
   "gu",
 );
 const NEGATED_DELAY_DIRECT_RE = new RegExp(
-  `\\b${NEG_PREFIX_PATTERN}\\s+(?:(?:even|ever|just|simply)\\s+)?${DIRECT_DELAY_VERB_PATTERN}(?:\\s+or\\s+${DIRECT_DELAY_VERB_PATTERN})?(?:\\s+(?:on|in))?\\b`,
+  `\\b${NEG_PREFIX_PATTERN}(?:\\s+${NON_NEG_MID_WORD}){0,5}\\s+${DIRECT_DELAY_VERB_PATTERN}(?:\\s+or\\s+${DIRECT_DELAY_VERB_PATTERN})?(?:\\s+(?:on|in))?\\b`,
   "gu",
 );
 
@@ -452,7 +486,13 @@ function isPositionNegated(hayCps, startIdx) {
     .join("")
     .toLowerCase()
     .replace(TEMPORAL_NO_PHRASE_RE, " ")
+    .replace(CONCESSIVE_NO_MATTER_RE, " ")
     .replace(WITHOUT_DELAY_PHRASE_RE, " ")
+    .replace(PREP_NEG_MOD_BEFORE_BOUNDARY_RE, " ")
+    .replace(CAUSATIVE_PREP_NEG_MOD_RE, "$1 ")
+    .replace(REL_WH_NEG_CLAUSE_RE, " ")
+    .replace(REL_THAT_SUBJ_NEG_CLAUSE_RE, " ")
+    .replace(REL_THAT_OBJ_NEG_CLAUSE_RE, "$1 ")
     .replace(NEGATED_DELAY_TO_RE, " ")
     .replace(NEGATED_DELAY_DIRECT_RE, " ");
   if (/(?:不|不要|勿|禁止|没有|未)\s*$/.test(preStr)) return true;
