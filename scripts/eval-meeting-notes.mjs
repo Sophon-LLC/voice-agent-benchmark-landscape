@@ -72,8 +72,14 @@ const NEGATION_CUES = new Set([
   "mustnt",
   "disable",
   "disabled",
+  "forget",
+  "fail",
+  "hesitate",
+  "neglect",
+  "omit",
 ]);
 const CLAUSE_BREAK_RE = /[,;.:!?()[\]{}—–/]/;
+const RANGE_DASH_CHARS = new Set(["-", "\u2013", "\u2014", "\u2212"]);
 const EXPLICIT_NEGATED_PHRASE_RE = /^(?:no|not|do\s+not|don't|never|without|disable|disabled)\b/i;
 
 function safeFormatVal(value) {
@@ -81,7 +87,8 @@ function safeFormatVal(value) {
   if (value === null || value === undefined || typeof value === "boolean" || typeof value === "number") {
     return String(value);
   }
-  return Object.prototype.toString.call(value);
+  if (Array.isArray(value)) return "[Array]";
+  return `[${typeof value}]`;
 }
 
 const KNOWN_CLI_FLAGS = new Set([
@@ -224,8 +231,10 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
   if (typeof text !== "string" || typeof term !== "string" || term.length === 0) return { hayCps: [], positions: [] };
   const resolvedMode = mode;
   const isCaseSensitive = caseSensitive ?? (resolvedMode === "exact_token");
-  const hayStr = isCaseSensitive ? text.normalize("NFC") : text.normalize("NFC").toLowerCase();
-  const needleStr = isCaseSensitive ? term.normalize("NFC") : term.normalize("NFC").toLowerCase();
+  const normText = resolvedMode === "lexical" ? text.normalize("NFC").replace(/\s+/g, " ") : text.normalize("NFC");
+  const normTerm = resolvedMode === "lexical" ? term.normalize("NFC").replace(/\s+/g, " ") : term.normalize("NFC");
+  const hayStr = isCaseSensitive ? normText : normText.toLowerCase();
+  const needleStr = isCaseSensitive ? normTerm : normTerm.toLowerCase();
 
   const hayCps = Array.from(hayStr);
   const needleCps = Array.from(needleStr);
@@ -251,6 +260,7 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
     }
     if (!allEq) continue;
 
+    const rightIdx = pos + nLen;
     let leftOk = true;
     if (checkLeft && pos > 0) {
       const prev = hayCps[pos - 1];
@@ -258,12 +268,35 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
         if (LEXICAL_CHAR_RE.test(prev)) {
           leftOk = false;
         } else if (isPureNumeric) {
-          if (prev === "-" || (prev === "." && pos >= 2 && DIGIT_CHAR_RE.test(hayCps[pos - 2]))) {
+          if (
+            prev === "." ||
+            RANGE_DASH_CHARS.has(prev) ||
+            (prev === "," && pos >= 2 && DIGIT_CHAR_RE.test(hayCps[pos - 2]))
+          ) {
             leftOk = false;
+          } else {
+            // Reject whitespace-separated range prefixes like "10 - 30" or "10 – 30"
+            let k = pos - 1;
+            while (k >= 0 && /\s/.test(hayCps[k])) k -= 1;
+            if (k >= 0 && RANGE_DASH_CHARS.has(hayCps[k])) {
+              let k2 = k - 1;
+              while (k2 >= 0 && /\s/.test(hayCps[k2])) k2 -= 1;
+              if (k2 >= 0 && DIGIT_CHAR_RE.test(hayCps[k2])) {
+                leftOk = false;
+              }
+            }
           }
         }
       } else if (isEmailToken) {
-        if (EMAIL_LOCAL_NEIGHBOR_RE.test(prev)) leftOk = false;
+        if (EMAIL_LOCAL_NEIGHBOR_RE.test(prev)) {
+          // Permit balanced single-quote or Markdown backtick formatting around a standalone email address
+          const isBalancedQuote =
+            (prev === "'" || prev === "`") &&
+            (pos < 2 || !EMAIL_LOCAL_NEIGHBOR_RE.test(hayCps[pos - 2])) &&
+            rightIdx < hLen &&
+            hayCps[rightIdx] === prev;
+          if (!isBalancedQuote) leftOk = false;
+        }
       } else {
         if (IDENT_CHAR_RE.test(prev)) {
           leftOk = false;
@@ -273,7 +306,6 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
       }
     }
 
-    const rightIdx = pos + nLen;
     let rightOk = true;
     if (checkRight && rightIdx < hLen) {
       const next = hayCps[rightIdx];
@@ -281,8 +313,20 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
         if (LEXICAL_CHAR_RE.test(next)) {
           rightOk = false;
         } else if (isPureNumeric) {
-          if ((next === "." || next === "-") && rightIdx + 1 < hLen && DIGIT_CHAR_RE.test(hayCps[rightIdx + 1])) {
+          if ((next === "." || next === ",") && rightIdx + 1 < hLen && DIGIT_CHAR_RE.test(hayCps[rightIdx + 1])) {
             rightOk = false;
+          } else {
+            // Reject hyphen/en-dash/em-dash/minus numeric ranges (e.g. "30-60", "30–60", "30 - 60"),
+            // while allowing non-numeric compounds like "30-day".
+            let k = rightIdx;
+            while (k < hLen && /\s/.test(hayCps[k])) k += 1;
+            if (k < hLen && RANGE_DASH_CHARS.has(hayCps[k])) {
+              let k2 = k + 1;
+              while (k2 < hLen && /\s/.test(hayCps[k2])) k2 += 1;
+              if (k2 < hLen && DIGIT_CHAR_RE.test(hayCps[k2])) {
+                rightOk = false;
+              }
+            }
           }
         }
       } else {
@@ -305,13 +349,13 @@ export function textContainsTerm(text, term, opts = {}) {
 }
 
 /**
- * Determine whether a lexical match at `startIdx` is immediately negated within the same clause
- * (e.g., "do not perform", "not keep", "disable automatic", "不要删除", "しない").
+ * Determine whether a lexical predicate at `startIdx` has odd (negated) vs even (positive / double-negated)
+ * negation polarity within its local clause window (e.g. "do not perform" -> odd/negated,
+ * "do not disable automatic" -> even/positive, "do not forget to approve" -> even/positive).
  */
 function isPositionNegated(hayCps, startIdx) {
-  const winStart = Math.max(0, startIdx - 40);
+  const winStart = Math.max(0, startIdx - 48);
   const preCps = hayCps.slice(winStart, startIdx);
-  // Trim at the latest clause break so negation in an earlier clause does not bleed forward
   let cut = 0;
   for (let i = preCps.length - 1; i >= 0; i -= 1) {
     if (CLAUSE_BREAK_RE.test(preCps[i])) {
@@ -320,30 +364,25 @@ function isPositionNegated(hayCps, startIdx) {
     }
   }
   const preStr = preCps.slice(cut).join("").toLowerCase();
-  // Check CJK/Japanese negation prefix directly adjacent to the match
   if (/(?:不|不要|勿|禁止|没有|未)\s*$/.test(preStr)) return true;
-  // Tokenize preceding English words in the same clause (stop at conjunctions like and/but/instead)
+
   const words = preStr
     .trim()
     .split(/\s+/)
     .filter(Boolean);
   const clauseWords = [];
-  for (let i = words.length - 1; i >= 0 && clauseWords.length < 4; i -= 1) {
+  for (let i = words.length - 1; i >= 0 && clauseWords.length < 5; i -= 1) {
     const w = words[i].replace(/^["'`]+|["'`]+$/g, "");
     if (w === "and" || w === "but" || w === "instead" || w === "while" || w === "however") break;
     clauseWords.push(w);
   }
-  return clauseWords.some((w) => NEGATION_CUES.has(w));
+  let negCount = 0;
+  for (const w of clauseWords) {
+    if (NEGATION_CUES.has(w)) negCount += 1;
+  }
+  return (negCount % 2) === 1;
 }
 
-/**
- * Polarity-aware lexical matcher:
- * - If `term` itself starts with an explicit negation phrase (e.g. "no manual", "do not perform", "do not cancel"),
- *   matches directly as a lexical phrase.
- * - Otherwise, requires at least one boundary-valid occurrence that is NOT locally negated (so "do not perform"
- *   does not trigger disallowed "perform", "do not drop" does not trigger disallowed "drop", and "do not keep"
- *   does not satisfy required "keep").
- */
 export function textContainsPolarityTerm(text, term) {
   const { hayCps, positions } = findTermMatchPositions(text, term, { mode: "lexical" });
   if (positions.length === 0) return false;
@@ -366,7 +405,12 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
     return false;
   }
   if (expDecision.required_any_terms.length > 0) {
-    const anyHit = expDecision.required_any_terms.some((t) => textContainsPolarityTerm(summary, t));
+    // For decided items, required_any_terms carry polarity (must appear unnegated or as explicit negated phrase);
+    // for deferred / open_question items, required_any_terms are topic synonyms (e.g. "No decision on Vim keybindings").
+    const anyHit =
+      expDecision.status === "decided"
+        ? expDecision.required_any_terms.some((t) => textContainsPolarityTerm(summary, t))
+        : expDecision.required_any_terms.some((t) => textContainsTerm(summary, t, { mode: "lexical" }));
     if (!anyHit) return false;
   }
   for (const bad of expDecision.disallowed_terms) {
@@ -376,17 +420,13 @@ export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitiv
 }
 
 export function summaryMatchesTriggerGroups(summary, triggerGroups) {
-  let consumedExplicitNegation = false;
-  for (const group of triggerGroups) {
-    if (group.some((variant) => EXPLICIT_NEGATED_PHRASE_RE.test(variant.trim()) && textContainsTerm(summary, variant, { mode: "lexical" }))) {
-      consumedExplicitNegation = true;
-      break;
-    }
-  }
-  for (const group of triggerGroups) {
-    const hit = consumedExplicitNegation
-      ? group.some((variant) => textContainsTerm(summary, variant, { mode: "lexical" }))
-      : group.some((variant) => textContainsPolarityTerm(summary, variant));
+  for (let i = 0; i < triggerGroups.length; i += 1) {
+    const group = triggerGroups[i];
+    // Group 0 carries predicate polarity; subsequent groups constrain topic/target nouns lexically.
+    const hit =
+      i === 0
+        ? group.some((variant) => textContainsPolarityTerm(summary, variant))
+        : group.some((variant) => textContainsTerm(summary, variant, { mode: "lexical" }));
     if (!hit) return false;
   }
   return true;
@@ -438,11 +478,11 @@ export function validateFixtures(fixtures) {
     }
     seenIds.add(fx.id);
 
-    if (!VALID_CATEGORIES.has(fx.category)) {
-      throw new Error(`${fx.id}: invalid category "${fx.category}"`);
+    if (typeof fx.category !== "string" || !VALID_CATEGORIES.has(fx.category)) {
+      throw new Error(`${fx.id}: invalid category ${safeFormatVal(fx.category)}`);
     }
     if (typeof fx.language !== "string" || !LANGUAGE_TAG_RE.test(fx.language)) {
-      throw new Error(`${fx.id}: invalid language tag "${fx.language}"`);
+      throw new Error(`${fx.id}: invalid language tag ${safeFormatVal(fx.language)}`);
     }
     validateIsoCalendarDate(fx.meeting_date, `${fx.id}.meeting_date`);
     if (!isSingleLineNonEmpty(fx.title)) {
@@ -476,7 +516,7 @@ export function validateFixtures(fixtures) {
         throw new Error(`${tLabel} must have exactly {speaker, text}`);
       }
       if (!isSingleLineNonEmpty(turn.speaker) || !participantSet.has(turn.speaker.normalize("NFC"))) {
-        throw new Error(`${tLabel}.speaker "${turn.speaker}" is not in participants`);
+        throw new Error(`${tLabel}.speaker ${safeFormatVal(turn.speaker)} is not in participants`);
       }
       if (!isSingleLineNonEmpty(turn.text)) {
         throw new Error(`${tLabel}.text must be a non-empty single-line string`);
@@ -500,7 +540,7 @@ export function validateFixtures(fixtures) {
       }
       if (act.owner !== null) {
         if (!isSingleLineNonEmpty(act.owner) || !participantSet.has(act.owner.normalize("NFC"))) {
-          throw new Error(`${aLabel}.owner "${act.owner}" must be null or a listed participant`);
+          throw new Error(`${aLabel}.owner ${safeFormatVal(act.owner)} must be null or a listed participant`);
         }
       }
       if (act.due !== null) {
@@ -526,8 +566,8 @@ export function validateFixtures(fixtures) {
       ) {
         throw new Error(`${dLabel} must have exactly {status, required_terms, required_any_terms, disallowed_terms, exact_tokens}`);
       }
-      if (!VALID_DECISION_STATUSES.has(dec.status)) {
-        throw new Error(`${dLabel}.status invalid: "${dec.status}"`);
+      if (typeof dec.status !== "string" || !VALID_DECISION_STATUSES.has(dec.status)) {
+        throw new Error(`${dLabel}.status invalid: ${safeFormatVal(dec.status)}`);
       }
       validateUniqueStringList(dec.required_terms, `${dLabel}.required_terms`, { minItems: 1 });
       validateUniqueStringList(dec.required_any_terms, `${dLabel}.required_any_terms`, { minItems: 0 });
@@ -1319,23 +1359,33 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
   const blind = report.profiles.speaker_blind_summarizer?.evaluation.overall;
   const findings = [];
   if (naive) {
+    const hasRahr = naive.retracted_action_hallucination_rate_pct !== null && naive.retracted_action_hallucination_rate_pct > 0;
+    const hasFdhr = naive.false_decision_hallucination_rate_pct !== null && naive.false_decision_hallucination_rate_pct > 0;
+    const hasUsfr = naive.unstated_slot_fabrication_rate_pct !== null && naive.unstated_slot_fabrication_rate_pct > 0;
     const naiveParts = [];
-    if (naive.retracted_action_hallucination_rate_pct !== null && naive.retracted_action_hallucination_rate_pct > 0) {
+    if (hasRahr) {
       naiveParts.push(`${fmtRate(naive.retracted_action_hallucination_rate_pct)} retracted/brainstorm action hallucination (${mdCode("RAHR")})`);
     }
-    if (naive.false_decision_hallucination_rate_pct !== null && naive.false_decision_hallucination_rate_pct > 0) {
+    if (hasFdhr) {
       naiveParts.push(`${fmtRate(naive.false_decision_hallucination_rate_pct)} false decision hallucination (${mdCode("FDHR")})`);
     }
-    if (naive.unstated_slot_fabrication_rate_pct !== null && naive.unstated_slot_fabrication_rate_pct > 0) {
+    if (hasUsfr) {
       naiveParts.push(`${fmtRate(naive.unstated_slot_fabrication_rate_pct)} unstated-slot fabrication (${mdCode("USFR")})`);
     }
     if (naiveParts.length > 0) {
+      const hasHalluc = hasRahr || hasFdhr;
+      const naiveHeading =
+        hasHalluc && hasUsfr
+          ? "Over-extraction exposes hallucination and slot fabrication"
+          : hasHalluc
+            ? "Over-extraction exposes retracted and false-decision hallucination"
+            : "Over-extraction fabricates unstated owners or deadlines";
       const recallPrefix =
         naive.action_recall_pct !== null
           ? `${mdCode("naive_over_extractor")} achieves ${fmtRate(naive.action_recall_pct)} action recall, yet triggers `
           : `${mdCode("naive_over_extractor")} triggers `;
       findings.push(
-        `- **Over-extraction exposes hallucination and slot fabrication**: ${recallPrefix}${naiveParts.join(", ")}.`,
+        `- **${naiveHeading}**: ${recallPrefix}${naiveParts.join(", ")}.`,
       );
     }
   }
@@ -1377,7 +1427,7 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     "- **Deadline Grounding Accuracy**: Exact ISO `YYYY-MM-DD` match on matched actions with an explicit deadline (`matched_named_due_total`).",
     "- **Decision Recall / Precision / F1**: Exact 1-to-1 matching requiring term coverage, negation-aware polarity alignment (`required_any_terms` / `disallowed_terms`), and exact status (`decided`, `deferred`, or `open_question`).",
     "- **Retracted Action Hallucination (`RAHR`) & False Decision Hallucination (`FDHR`)**: Deterministic negation-aware CNF lexical-variant triggers checked across all predicted `action_items` (`RAHR`) and all predicted `status: \"decided\"` items (`FDHR`). Because detection is deterministic and judge-free, novel paraphrases outside configured lexical/inflection trigger groups are out of scope by design.",
-    "- **Latency Statistics**: Optional `latency_ms` (if supplied, must be present on every prediction as a finite non-negative number `<= Number.MAX_SAFE_INTEGER`) reports nearest-rank percentiles and exact BigInt half-up mean converted to IEEE-754 `Number` (exact to `0.1 ms` for latencies below `1e14 ms`).",
+    "- **Latency Statistics**: Optional `latency_ms` (if supplied, must be present on every prediction as a finite non-negative number `<= Number.MAX_SAFE_INTEGER`) reports nearest-rank percentiles and mean rounded to `0.1 ms` (safe-integer inputs use exact BigInt half-up accumulation converted to IEEE-754 `Number`, exact to `0.1 ms` below `1e14 ms`; fractional inputs use overflow-safe incremental averaging rounded to `0.1 ms`).",
     "",
     "## 4. Evaluate Your Own Meeting-Notes Pipeline Locally",
     "",

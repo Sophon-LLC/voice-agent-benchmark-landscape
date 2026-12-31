@@ -1,6 +1,6 @@
 # Meeting Transcript-to-Structured-Notes, Action-Item Attribution & Hallucination Evaluation Harness
 
-> **Reproducible Provenance**: Generated deterministically from [`data/meeting-notes-eval-fixtures.jsonl`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/meeting-notes-eval-fixtures.jsonl) (18 zero-PII synthetic fixtures · SHA-256 prefix `13952b5fecfd` · schema [`data/meeting-notes-eval-schema.json`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/meeting-notes-eval-schema.json)) · Machine-readable baseline: [`meeting-notes-eval-baseline.json`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/meeting-notes-eval-baseline.json).
+> **Reproducible Provenance**: Generated deterministically from [`data/meeting-notes-eval-fixtures.jsonl`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/meeting-notes-eval-fixtures.jsonl) (18 zero-PII synthetic fixtures · SHA-256 prefix `274ffca255ee` · schema [`data/meeting-notes-eval-schema.json`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/meeting-notes-eval-schema.json)) · Machine-readable baseline: [`meeting-notes-eval-baseline.json`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/meeting-notes-eval-baseline.json).
 
 > **Scope Disclosure**: The profiles below are **synthetic deterministic reference controls** included to verify metric sensitivity and regression-test the scoring CLI — **not** commercial product or model rankings. Addresses the `0/17` *Spoken + meeting / long-form + structured goal completion* coverage gap identified in the landscape audit.
 
@@ -28,7 +28,7 @@ Fixture coverage across 18 synthetic meetings (`en`, `ja`, `zh-Hans`): `direct_a
 - **Deadline Grounding Accuracy**: Exact ISO `YYYY-MM-DD` match on matched actions with an explicit deadline (`matched_named_due_total`).
 - **Decision Recall / Precision / F1**: Exact 1-to-1 matching requiring term coverage, negation-aware polarity alignment (`required_any_terms` / `disallowed_terms`), and exact status (`decided`, `deferred`, or `open_question`).
 - **Retracted Action Hallucination (`RAHR`) & False Decision Hallucination (`FDHR`)**: Deterministic negation-aware CNF lexical-variant triggers checked across all predicted `action_items` (`RAHR`) and all predicted `status: "decided"` items (`FDHR`). Because detection is deterministic and judge-free, novel paraphrases outside configured lexical/inflection trigger groups are out of scope by design.
-- **Latency Statistics**: Optional `latency_ms` (if supplied, must be present on every prediction as a finite non-negative number `<= Number.MAX_SAFE_INTEGER`) reports nearest-rank percentiles and exact BigInt half-up mean converted to IEEE-754 `Number` (exact to `0.1 ms` for latencies below `1e14 ms`).
+- **Latency Statistics**: Optional `latency_ms` (if supplied, must be present on every prediction as a finite non-negative number `<= Number.MAX_SAFE_INTEGER`) reports nearest-rank percentiles and mean rounded to `0.1 ms` (safe-integer inputs use exact BigInt half-up accumulation converted to IEEE-754 `Number`, exact to `0.1 ms` below `1e14 ms`; fractional inputs use overflow-safe incremental averaging rounded to `0.1 ms`).
 
 ## 4. Evaluate Your Own Meeting-Notes Pipeline Locally
 

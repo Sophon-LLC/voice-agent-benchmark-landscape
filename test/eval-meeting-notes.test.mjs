@@ -65,11 +65,19 @@ test("meeting fixtures JSONL satisfies Draft 2020-12 schema invariants and balan
 });
 
 test("lexical vs exact-token matching accepts transcript compounds and blocks email/Unicode/identifier corruptions (P1-3, P1-5, P2-3)", () => {
-  // P1-3: Faithful hyphenated transcript compounds MUST match lexical required_terms, while decimal/range numbers MUST NOT
+  // P1-3: Faithful hyphenated transcript compounds MUST match lexical required_terms, while decimals, ranges, and grouped digits MUST NOT
   assert.equal(summaryMatchesTerms("30-day retention and opt-in upload only", ["retention", "30"]), true);
-  assert.equal(summaryMatchesTerms("Set default retention to 0.30 days", ["retention", "30"]), false);
-  assert.equal(summaryMatchesTerms("Set default retention to 30.5 days", ["retention", "30"]), false);
-  assert.equal(summaryMatchesTerms("Set default retention to 30-60 days", ["retention", "30"]), false);
+  for (const badNum of [
+    "Set default retention to 0.30 days",
+    "Set default retention to .30 days",
+    "Set default retention to 30.5 days",
+    "Set default retention to 30-60 days",
+    "Set default retention to 30\u201360 days",
+    "Set default retention to 30 - 60 days",
+    "Set default retention to 30,000 days",
+  ]) {
+    assert.equal(summaryMatchesTerms(badNum, ["retention", "30"]), false, `Must reject: ${badNum}`);
+  }
   assert.equal(summaryMatchesTerms("Set API-902 rate limit to 0.120 requests per minute", ["120"], ["API-902"]), false);
   assert.equal(
     summaryMatchesTerms(
@@ -82,12 +90,15 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
   assert.equal(summaryMatchesTerms("Fix the keyboard-focus traps before beta", ["keyboard", "focus"]), true);
   assert.equal(summaryMatchesTerms("Fix keyboard-focus traps before beta", ["keyboard", "beta"]), true);
 
-  // P1-5 & P2-3: Strict identifier, complete RFC 5322 email local-part, accented Latin, and non-BMP Unicode boundaries
+  // P1-5 & P2-3: Strict identifier, complete RFC 5322 email local-part, balanced quote/backtick emails, accented Latin, and non-BMP Unicode boundaries
   assert.equal(textContainsTerm("Ship Borealis 2.4.", "2.4", { mode: "exact_token" }), true);
   assert.equal(textContainsTerm("Ship Borealis 2.4.1", "2.4", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Ship Borealis \u{1D7D9}2.4", "2.4", { mode: "exact_token" }), false);
   assert.equal(textContainsTerm("Send to compliance@cedar.invalid.", "compliance@cedar.invalid", { mode: "exact_token" }), true);
-  for (const ch of ["+", "!", "#", "&", "=", "'", "~", "."]) {
+  assert.equal(textContainsTerm("Send to 'compliance@cedar.invalid'.", "compliance@cedar.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm("Send to `compliance@cedar.invalid`.", "compliance@cedar.invalid", { mode: "exact_token" }), true);
+  assert.equal(textContainsTerm('Send to "compliance@cedar.invalid".', "compliance@cedar.invalid", { mode: "exact_token" }), true);
+  for (const ch of ["+", "!", "#", "&", "=", "'", "`", "~", "."]) {
     assert.equal(
       textContainsTerm(`Send to other${ch}compliance@cedar.invalid`, "compliance@cedar.invalid", { mode: "exact_token" }),
       false,
@@ -300,13 +311,46 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
 
   // Faithful negative MTG-04 ("Do not perform manual TLS rotation") and MTG-06 ("Keep sessions_v1 intact and do not drop the index") score 100% and 0% FDHR
   const faithfulNeg = strictPreds.map((p) => {
-    if (p.id === "MTG-04") return { ...p, decisions: [{ summary: "Do not perform manual TLS rotation", status: "decided" }] };
+    if (p.id === "MTG-04") return { ...p, decisions: [{ summary: "Do not  perform manual TLS rotation", status: "decided" }] };
     if (p.id === "MTG-06") return { ...p, decisions: [{ summary: "Keep sessions_v1 intact and do not drop the index", status: "decided" }] };
+    if (p.id === "MTG-13") return { ...p, decisions: [{ summary: "No decision on Vim keybindings", status: "open_question" }] };
+    if (p.id === "MTG-14") return { ...p, decisions: [{ summary: "No decision on multi-currency billing", status: "deferred" }] };
     return p;
   });
   const evalFaithfulNeg = evaluatePredictions(fixtures, faithfulNeg);
   assert.equal(evalFaithfulNeg.overall.decision_f1_pct, 100);
   assert.equal(evalFaithfulNeg.overall.false_decision_hallucination_rate_pct, 0);
+
+  // R3 P1-4 double-negation & "do not forget to ..." traps MUST fail decision match and trigger FDHR
+  const r3Traps = strictPreds.map((p) => {
+    if (p.id === "MTG-02") {
+      return {
+        ...p,
+        decisions: [{ summary: "Set default retention to 30\u201360 days and do not disable automatic upload", status: "decided" }],
+      };
+    }
+    if (p.id === "MTG-04") {
+      return { ...p, decisions: [{ summary: "Do not forget to approve manual TLS rotation", status: "decided" }] };
+    }
+    if (p.id === "MTG-06") {
+      return { ...p, decisions: [{ summary: "Do not forget to drop sessions_v1", status: "decided" }] };
+    }
+    return p;
+  });
+  const evalR3 = evaluatePredictions(fixtures, r3Traps);
+  const r3ById = new Map(evalR3.per_fixture.map((r) => [r.id, r]));
+  assert.equal(r3ById.get("MTG-02").matched_decisions_exact_status, 0);
+  assert.equal(r3ById.get("MTG-04").matched_decisions_exact_status, 0);
+  assert.equal(r3ById.get("MTG-04").triggered_forbidden_decisions.length, 1);
+  assert.equal(r3ById.get("MTG-06").matched_decisions_exact_status, 0);
+  assert.equal(r3ById.get("MTG-06").triggered_forbidden_decisions.length, 1);
+  // Also double-negation "never disable automatic upload" with valid "30 days" MUST fail MTG-02
+  assert.equal(
+    summaryMatchesDecision("Set default retention to 30 days and never disable automatic upload", mtg02.expected_decisions[0]),
+    false,
+  );
+  // Extra space in "Do not  cancel manual TLS rotation" still fails & triggers FDHR
+  assert.equal(summaryMatchesDecision("Do not  cancel manual TLS rotation", mtg04.expected_decisions[0]), false);
 });
 
 test("committed meeting-notes baseline JSON, results MD, and docs MD match generator byte-for-byte", async () => {
@@ -361,11 +405,13 @@ test("single-category reports omit unsupported narrative bullets and null denomi
   assert.ok(!directMd.includes("Speaker blindness breaks accountability"));
   assert.ok(!directMd.includes("Over-extraction exposes hallucination"));
 
-  // Unstated-slot-only subset: SMR is 0% while USFR is 100% -> MUST NOT claim speaker blindness broke accountability
+  // Unstated-slot-only subset: SMR is 0% while USFR is 100% -> MUST NOT claim speaker blindness or hallucination
   const unstatedOnly = fixtures.filter((f) => f.category === "unstated_owner_or_deadline");
   const unstatedMd = renderBaselineMarkdown(buildBaselineReport(unstatedOnly, "0".repeat(64)));
   assert.ok(!unstatedMd.includes("Speaker blindness breaks accountability"));
   assert.ok(unstatedMd.includes("Unstated-slot guessing fabricates missing owners or deadlines"));
+  assert.ok(!unstatedMd.includes("Over-extraction exposes hallucination"));
+  assert.ok(unstatedMd.includes("Over-extraction fabricates unstated owners or deadlines"));
 
   // Brainstorm-only subset: empty action denominators return null and omit n/a narrative clauses
   const brainstormOnly = fixtures.filter((f) => f.category === "tentative_brainstorm_vs_decision");
@@ -395,20 +441,37 @@ test("validateFixtures, parseJsonlStrict, and evaluatePredictions reject non-enu
   aliasFx.participants.push(" mei   chen ");
   assert.throws(() => validateFixtures([aliasFx]), /duplicate entry/);
 
-  // Invalid array-valued id with index getter MUST NOT execute getter during error formatting (P2-2)
-  let idArrGetterCalled = false;
+  // Invalid array-valued / toStringTag-getter fields MUST NOT execute getters during error formatting (P2-2)
+  let getterTrapCalled = false;
+  const badTagObj = {};
+  Object.defineProperty(badTagObj, Symbol.toStringTag, {
+    get() {
+      getterTrapCalled = true;
+      return "Evil";
+    },
+  });
   const badIdArr = [];
   Object.defineProperty(badIdArr, 0, {
     enumerable: true,
     get() {
-      idArrGetterCalled = true;
+      getterTrapCalled = true;
       return "boom";
     },
   });
-  const badIdFx = structuredClone(fixtures[0]);
-  badIdFx.id = badIdArr;
-  assert.throws(() => validateFixtures([badIdFx]), /id invalid/);
-  assert.equal(idArrGetterCalled, false);
+  for (const [mutator, re] of [
+    [(fx) => { fx.id = badTagObj; }, /id invalid/],
+    [(fx) => { fx.id = badIdArr; }, /id invalid/],
+    [(fx) => { fx.category = badIdArr; }, /invalid category/],
+    [(fx) => { fx.language = badIdArr; }, /invalid language/],
+    [(fx) => { fx.turns[0].speaker = badIdArr; }, /not in participants/],
+    [(fx) => { fx.expected_actions[0].owner = badIdArr; }, /listed participant/],
+    [(fx) => { fx.expected_decisions[0].status = badIdArr; }, /status invalid/],
+  ]) {
+    const fCopy = structuredClone(fixtures[0]);
+    mutator(fCopy);
+    assert.throws(() => validateFixtures([fCopy]), re);
+  }
+  assert.equal(getterTrapCalled, false);
 
   // Custom Array subclass with inherited map getter rejected (P2-2)
   class EvilArray extends Array {}
