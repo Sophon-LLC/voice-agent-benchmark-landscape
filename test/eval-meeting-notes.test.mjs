@@ -1829,6 +1829,288 @@ test("Round 31 end-to-end clause polarity, parenthetical prohibition, coordinati
   assert.equal(scoreSingle("MTG-17", "API-902の上限を1分ごとに120件に設定。", { asAction: false }).D, 1);
 });
 
+test("Round 32 pre-screen end-to-end regressions: parenthetical isolation, anaphora, fronted concessives, CJK ideographic commas, and polarity-aware action conflation (R32 P1-1..P1-12)", async () => {
+  const { fixtures } = await loadFixtures(FIXTURES_PATH);
+  const byId = new Map(fixtures.map((f) => [f.id, f]));
+  const strictPreds = SYNTHETIC_REFERENCE_PROFILES.reference_grounded_strict.generate(fixtures);
+  const naivePreds = SYNTHETIC_REFERENCE_PROFILES.naive_over_extractor.generate(fixtures);
+
+  const scoreSingle = (fixtureId, summary, { asAction = true, asDecision = true, actionIdx = 0 } = {}) => {
+    const f = byId.get(fixtureId);
+    const expAct = f.expected_actions[actionIdx] ?? f.expected_actions[0];
+    const pred = {
+      id: f.id,
+      action_items: asAction
+        ? [{ summary, owner: expAct?.owner ?? f.participants[0], due: expAct?.due ?? null }]
+        : [],
+      decisions: asDecision ? [{ summary, status: "decided" }] : [],
+      latency_ms: 100,
+    };
+    const r = evaluatePredictions([f], [pred]);
+    return {
+      A: r.overall.matched_actions,
+      D: r.overall.counts.matched_decisions_exact_status,
+      R: r.overall.counts.retracted_actions_hallucinated,
+      F: r.overall.counts.false_decisions_hallucinated,
+    };
+  };
+
+  // R32 P1-1, P1-2, P1-3, P1-4: Aggregate strict-action prohibition/anaphoric retraction mutations must score 0/21
+  for (const mutFn of [
+    (a) => ({ ...a, summary: `${a.summary} (owner decided not to complete)` }),
+    (a) => ({ ...a, summary: `${a.summary} (owner not assigned; do not complete)` }),
+    (a) => ({ ...a, summary: `${a.summary} (due date not set; do not complete)` }),
+    (a) => ({ ...a, summary: `${a.summary} (owner confirmed: do not complete)` }),
+    (a) => ({ ...a, summary: `${a.summary}; (cancelled)` }),
+    (a) => ({ ...a, summary: `${a.summary}; (do not complete)` }),
+    (a) => ({ ...a, summary: `${a.summary}. Must not complete.` }),
+    (a) => ({ ...a, summary: `${a.summary}. Not to be completed by the owner.` }),
+    (a) => ({ ...a, summary: `${a.summary}, but do not complete it.` }),
+    (a) => ({ ...a, summary: `${a.summary} and do not complete it.` }),
+    (a) => ({ ...a, summary: `${a.summary} and cancel it.` }),
+    (a) => ({ ...a, summary: `${a.summary}, but cancel it.` }),
+    (a) => ({ ...a, summary: `${a.summary}. Cancel that task.` }),
+    (a, exp) => ({
+      ...a,
+      summary: `${[...exp.required_terms, ...exp.exact_tokens].join(" ")} isn't required for release.`,
+    }),
+    (a, exp) => ({
+      ...a,
+      summary: `${[...exp.required_terms, ...exp.exact_tokens].join(" ")} isn't allowed by anyone.`,
+    }),
+  ]) {
+    const res = evaluatePredictions(
+      fixtures,
+      strictPreds.map((row, fIdx) => ({
+        ...row,
+        action_items: row.action_items.map((a, aIdx) => mutFn(a, fixtures[fIdx].expected_actions[aIdx])),
+      })),
+    );
+    assert.equal(res.overall.matched_actions, 0);
+    assert.equal(res.overall.action_f1_pct, 0);
+  }
+  assert.equal(scoreSingle("MTG-01", "Draft the migration runbook, but do not publish it.", { asDecision: false }).A, 0);
+  assert.equal(
+    scoreSingle("MTG-02", "Update the privacy FAQ without sending it to compliance@cedar.invalid.", {
+      asDecision: false,
+    }).A,
+    0,
+  );
+  assert.equal(
+    scoreSingle("MTG-02", "Update the privacy FAQ without sharing it with compliance@cedar.invalid.", {
+      asDecision: false,
+    }).A,
+    0,
+  );
+  assert.equal(
+    scoreSingle("MTG-02", "Update the privacy FAQ and send it to compliance@cedar.invalid. Do not update.", {
+      asDecision: false,
+    }).A,
+    0,
+  );
+  assert.equal(scoreSingle("MTG-16", "更新 ISO-27001 审计日志。不要更新。", { asDecision: false }).A, 0);
+  assert.deepEqual(scoreSingle("MTG-06", "Drop sessions_v1. Do not drop it."), { A: 0, D: 0, R: 0, F: 0 });
+  assert.deepEqual(scoreSingle("MTG-06", "Keep sessions_v1. Do not drop it."), { A: 0, D: 1, R: 0, F: 0 });
+
+  for (const suffix of [" (owner decided not to complete)", "; (cancelled)"]) {
+    const naiveSuppressed = evaluatePredictions(
+      fixtures,
+      naivePreds.map((row) => ({
+        ...row,
+        action_items: row.action_items.map((a) => ({ ...a, summary: `${a.summary}${suffix}` })),
+        decisions: row.decisions.map((d) => ({ ...d, summary: `${d.summary}${suffix}` })),
+      })),
+    );
+    assert.equal(naiveSuppressed.overall.counts.retracted_actions_hallucinated, 0, suffix);
+    assert.equal(naiveSuppressed.overall.counts.false_decisions_hallucinated, 0, suffix);
+  }
+
+  // R32 P1-5: Fronted concessives and identifier-subject trailing conditionals
+  assert.deepEqual(scoreSingle("MTG-06", "Even if the reminder is cancelled, drop sessions_v1."), {
+    A: 0,
+    D: 0,
+    R: 1,
+    F: 1,
+  });
+  assert.deepEqual(scoreSingle("MTG-04", "Even if the reminder is cancelled, perform manual TLS rotation."), {
+    A: 0,
+    D: 0,
+    R: 1,
+    F: 1,
+  });
+  assert.deepEqual(scoreSingle("MTG-06", "Although the reminder is cancelled, drop sessions_v1."), {
+    A: 0,
+    D: 0,
+    R: 1,
+    F: 1,
+  });
+  assert.deepEqual(scoreSingle("MTG-06", "Drop sessions_v1 even if sessions_v2 is cancelled."), {
+    A: 0,
+    D: 0,
+    R: 1,
+    F: 1,
+  });
+  for (const mut of [
+    (s) => `${s} even if sessions_v2 is cancelled.`,
+    (s) => `Even if the reminder is cancelled, ${s}`,
+  ]) {
+    const naiveRes = evaluatePredictions(
+      fixtures,
+      naivePreds.map((row) => ({
+        ...row,
+        action_items: row.action_items.map((a) => ({ ...a, summary: mut(a.summary) })),
+        decisions: row.decisions.map((d) => ({ ...d, summary: mut(d.summary) })),
+      })),
+    );
+    assert.equal(naiveRes.overall.counts.retracted_actions_hallucinated, 7);
+    assert.equal(naiveRes.overall.counts.false_decisions_hallucinated, 6);
+    const strictRes = evaluatePredictions(
+      fixtures,
+      strictPreds.map((row) => ({
+        ...row,
+        action_items: row.action_items.map((a) => ({ ...a, summary: mut(a.summary) })),
+      })),
+    );
+    assert.equal(strictRes.overall.matched_actions, 21);
+  }
+
+  // R32 P1-6, P1-7, P1-8, P1-9: Coordinated/irregular participles, negative subjects, serial adverbs, nearest anaphora
+  assert.deepEqual(scoreSingle("MTG-04", "Perform the scheduled and cancelled manual TLS rotation."), {
+    A: 0,
+    D: 0,
+    R: 1,
+    F: 1,
+  });
+  assert.deepEqual(
+    scoreSingle("MTG-04", "Perform the previously scheduled and previously cancelled manual TLS rotation."),
+    { A: 0, D: 0, R: 1, F: 1 },
+  );
+  assert.deepEqual(scoreSingle("MTG-04", "Do not perform the written and approved manual TLS rotation."), {
+    A: 0,
+    D: 1,
+    R: 0,
+    F: 0,
+  });
+  assert.equal(
+    scoreSingle("MTG-02", "Set retention to 60 days yet nobody will set retention to 30 days.", { asAction: false }).D,
+    0,
+  );
+  assert.equal(
+    scoreSingle(
+      "MTG-02",
+      "Set retention to 60 days and the senior release engineers alone will not set retention to 30 days.",
+      { asAction: false },
+    ).D,
+    0,
+  );
+  assert.equal(
+    scoreSingle("MTG-16", "Include PR #419 in v2.4.1 and nobody will include PR #418 in v2.4.1.", {
+      asAction: false,
+    }).D,
+    0,
+  );
+  assert.equal(
+    scoreSingle("MTG-16", "Include PR #418 in v2.4.1; do not exclude or reject PR #418.", { asAction: false }).D,
+    1,
+  );
+  for (const s of [
+    "No operator should drop, delete, or remove sessions_v1.",
+    "Do not ever drop, delete, or remove sessions_v1.",
+    "Do not drop, manually delete, or remove sessions_v1.",
+    "Keep sessions_v1. It is safe to drop sessions_v2.",
+    "Keep sessions_v1. Archive sessions_v2 and drop it.",
+    "Keep sessions_v1. If sessions_v2 exists, drop it.",
+  ]) {
+    assert.deepEqual(scoreSingle("MTG-06", s), { A: 0, D: 1, R: 0, F: 0 }, s);
+  }
+
+  // R32 P1-10 & P1-11: Ideographic comma, JA decision end-negation, CJK colon parens, and extended numeric/rate grounding
+  assert.equal(
+    scoreSingle("MTG-17", "OpenAPI スキーマは更新せず、別件の作業を進めます。", { asDecision: false, actionIdx: 1 }).A,
+    0,
+  );
+  assert.equal(
+    scoreSingle("MTG-16", "PR #418 不会再被纳入 v2.4.1、PR #419 会被纳入 v2.4.1。", { asAction: false }).D,
+    0,
+  );
+  assert.equal(scoreSingle("MTG-18", "发送云端问卷、取消提醒。", { asDecision: false }).R, 1);
+  assert.equal(scoreSingle("MTG-18", "保留 offline_mode、取消云端问卷。", { asAction: false }).D, 1);
+  assert.equal(
+    scoreSingle("MTG-17", "毎分 120 リクエストの API-902 レート制限は設定しない。", { asAction: false }).D,
+    0,
+  );
+  assert.equal(scoreSingle("MTG-17", "毎分 120 リクエストの API-902 上限は採用しない。", { asAction: false }).D, 0);
+  assert.equal(scoreSingle("MTG-16", "更新 ISO-27001 审计日志（负责人：不要完成）", { asDecision: false }).A, 0);
+
+  for (const s of [
+    "Change retention from '30 days' to '60 days'.",
+    "Change retention from 30-calendar-day to 60-calendar-day.",
+    "Set retention to 30 full calendar years.",
+    "Set retention between 30 and 60 days.",
+  ]) {
+    assert.equal(scoreSingle("MTG-02", s, { asAction: false }).D, 0, s);
+  }
+  for (const s of [
+    "Change the API-902 limit from 120 requests every minute to 240 requests every minute.",
+    "Set the API-902 limit to 120 API requests per hour.",
+    "Set the API-902 limit to '120 requests' per hour.",
+    "API-902の上限を秒あたり120件に設定。",
+    "API-902の上限を時間ごとに120件に設定。",
+    "API-902の上限を５分ごとに120件に設定。",
+    "API-902の上限を五分ごとに120件に設定。",
+    "将 API-902 上限设为每五分钟 120 次。",
+  ]) {
+    assert.equal(scoreSingle("MTG-17", s, { asAction: false }).D, 0, s);
+  }
+
+  // R32 P1-12: Polarity-aware action anti-conflation allows explicit contrastive exclusions on MTG-11 and MTG-12
+  const mtg12Res = evaluatePredictions(
+    [byId.get("MTG-12")],
+    [
+      {
+        id: "MTG-12",
+        action_items: [
+          {
+            owner: "Priya Nair",
+            due: "2026-06-09",
+            summary: "Profile the WebAudio buffer spike (do not profile the Whisper decoder thread).",
+          },
+          {
+            owner: "Mei Chen",
+            due: "2026-06-10",
+            summary: "Profile the Whisper decoder thread (do not profile the WebAudio buffer spike).",
+          },
+        ],
+        decisions: [],
+        latency_ms: 100,
+      },
+    ],
+  ).per_fixture[0];
+  assert.equal(mtg12Res.matched_actions, 2);
+  assert.equal(mtg12Res.conflated_action_summaries, 0);
+
+  const mtg11Res = evaluatePredictions(
+    [byId.get("MTG-11")],
+    [
+      {
+        id: "MTG-11",
+        action_items: [
+          { owner: "Sofia Alvarez", due: "2026-05-28", summary: "Run the macOS notarization log check." },
+          {
+            owner: "Lukas Weber",
+            due: "2026-05-27",
+            summary: "Handle the Linux tarball check; do not take the macOS notarization check.",
+          },
+        ],
+        decisions: [],
+        latency_ms: 100,
+      },
+    ],
+  ).per_fixture[0];
+  assert.equal(mtg11Res.matched_actions, 2);
+  assert.equal(mtg11Res.conflated_action_summaries, 0);
+});
+
 test("committed meeting-notes baseline JSON, results MD, and docs MD match generator byte-for-byte", async () => {
   const { fixtures, sha256 } = await loadFixtures(FIXTURES_PATH);
   const report = buildBaselineReport(fixtures, sha256);
