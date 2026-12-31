@@ -435,7 +435,7 @@ const NUMERIC_CJK_UNIT =
 const NUMERIC_EN_UNIT = "(?:(?:\\p{Dash})?[a-z]+(?:\\s*[\\/\\uFF0F]\\s*[a-z]+)?(?:\\s+per\\s+[a-z]+)?)";
 const NUMERIC_SHARED_UNIT = `(?:${NUMERIC_CJK_UNIT}|${NUMERIC_EN_UNIT})`;
 const NUMERIC_JA_FROM_RANGE_RE = new RegExp(
-  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:から[^。！？!?\\n,;]*?\\p{Nd}|を[^。！？!?\\n,;]{0,8}\\p{Nd}[^。！？!?\\n,;]{0,8}(?:に変更|に引き上げ|に引き下げ|に増|に減|に改|へ変更|へ))`,
+  `^[\\s\\u3000]*(?:${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:から[^。！？!?\\n,;]*?\\p{Nd}|を[^。！？!?\\n,;]{0,8}\\p{Nd}+(?:[\\s\\u3000]*${NUMERIC_SHARED_UNIT})?[\\s\\u3000]*(?:に変更|に引き上げ|に引き下げ|に増|に減|に改|へ変更|へ))`,
   "iu",
 );
 const NUMERIC_JA_NEG_REPLACE_RE = new RegExp(
@@ -453,6 +453,7 @@ const NUMERIC_ARROW_REPLACE_RE = new RegExp(
 );
 const PROSE_DECIMAL_PREFIX_RE =
   /(?:为|是|达|至|约|占|到|在|成|增|降|超|第|约有|高达|低于|高于|达到|约为|设为|改为|定为|升级到|升至|降至|[:：=])v?\d+$/i;
+const REPORTING_HEADER_FALLBACK_TERMS = new Set(["confirmed", "確定", "合意"]);
 const TOPIC_NOUN_FALLBACK_TERMS = new Set([
   "default",
   "confirmed",
@@ -467,6 +468,7 @@ const TOPIC_NOUN_FALLBACK_TERMS = new Set([
   "確定",
   "合意",
 ]);
+const SENTENCE_SPLIT_RE = /(?:(?<!\d)\.(?!\d)|[!?;。！？；\n])+/;
 const ERGATIVE_SUB_VERBS = new Set([
   "fail",
   "fails",
@@ -756,13 +758,13 @@ const ROLE_HEAD_NOUNS = new Set([
   "teams",
 ]);
 const EXPLICIT_NEGATED_PHRASE_RE = /^(?:no|not|do\s+not|don't|never|without|disable|disabled)\b/i;
-const TEMPORAL_NO_PHRASE_RE = /\bno\s+(?:later|earlier|more|less|sooner|fewer)\s+than\b/g;
-const CONCESSIVE_NO_MATTER_RE = /\bno\s+matter\b/g;
+const TEMPORAL_NO_PHRASE_RE = /\bno\s+(?:later|earlier|more|less|sooner|fewer)\s+than\b/gi;
+const CONCESSIVE_NO_MATTER_RE = /\bno\s+matter\b/gi;
 const WITHOUT_DELAY_MOD_WORD =
   "(?!(?:and|but|instead|while|however|nor|unless|whereas|although|though|no|not|never|neither|without|on|in|of|at|for|from)\\b)[^\\s]+";
 const WITHOUT_DELAY_PHRASE_RE = new RegExp(
   `\\b(?:without|with\\s+no)(?:\\s+${WITHOUT_DELAY_MOD_WORD}){0,4}\\s+(?:delay|delays|hesitation|waiting|pause|ado)\\b(?!\\s+(?:list|lists|queue|queues|room|rooms|period|periods|state)\\b)`,
-  "gu",
+  "giu",
 );
 
 function safeFormatVal(value) {
@@ -926,10 +928,12 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
   const needleStr = isCaseSensitive ? normTerm : normTerm.toLowerCase();
 
   const hayCps = Array.from(hayStr);
+  const rawOrigCps = isCaseSensitive ? hayCps : Array.from(normText);
+  const origCps = rawOrigCps.length === hayCps.length ? rawOrigCps : null;
   const needleCps = Array.from(needleStr);
   const nLen = needleCps.length;
   const hLen = hayCps.length;
-  if (nLen === 0 || nLen > hLen) return { hayCps, positions: [] };
+  if (nLen === 0 || nLen > hLen) return { hayCps, origCps, positions: [] };
 
   const isEmailToken = resolvedMode === "exact_token" && needleStr.includes("@");
   const isDomainLikeToken =
@@ -952,6 +956,18 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
     if (!allEq) continue;
 
     const rightIdx = pos + nLen;
+    // Detect explicit URL authority context ("://" immediately before the contiguous hostname span)
+    // symmetrically for both left and right domain boundary checks.
+    let inUrlContext = false;
+    if (isDomainLikeToken) {
+      let u = pos - 1;
+      while (u >= 0 && (DOMAIN_LABEL_CHAR_RE.test(hayCps[u]) || DOMAIN_SEP_RE.test(hayCps[u]) || hayCps[u] === "-")) {
+        u -= 1;
+      }
+      if (u >= 2 && hayCps[u] === "/" && hayCps[u - 1] === "/" && hayCps[u - 2] === ":") {
+        inUrlContext = true;
+      }
+    }
     let leftOk = true;
     if (checkLeft && pos > 0) {
       const prev = hayCps[pos - 1];
@@ -1046,71 +1062,75 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
           }
           if (k >= 0) {
             if (isDomainLikeToken && sawIdeographicStop) {
-              // Walk contiguous non-whitespace domain segments to the left across arbitrary-depth IDN chains
-              // (e.g. "cn.公司。例子。monitor.borealis.invalid", "节点2.4。monitor.borealis.invalid",
-              // "ＣＯＭ。monitor.borealis.invalid") using NFKC for compatibility-width ASCII labels, while
-              // preserving recognizable CJK prose boundaries ("確認完了。monitor.borealis.invalid",
-              // "版本为2.4。monitor.borealis.invalid").
-              const leftSegs = [];
-              let cur = k;
-              let sepAfter = "\u3002";
-              while (cur >= 0 && DOMAIN_LABEL_CHAR_RE.test(hayCps[cur])) {
-                let segStart = cur;
-                while (segStart >= 0 && (DOMAIN_LABEL_CHAR_RE.test(hayCps[segStart]) || hayCps[segStart] === "-")) {
-                  segStart -= 1;
+              if (inUrlContext) {
+                if (DOMAIN_LABEL_CHAR_RE.test(hayCps[k])) {
+                  leftOk = false;
                 }
-                const nfkc = hayCps
-                  .slice(segStart + 1, cur + 1)
-                  .join("")
-                  .normalize("NFKC");
-                leftSegs.push({ sepAfter, nfkc });
-                if (segStart >= 0 && DOMAIN_SEP_RE.test(hayCps[segStart])) {
-                  let prevSep = hayCps[segStart];
-                  let prevEnd = segStart;
-                  while (prevEnd >= 0 && DOMAIN_SEP_RE.test(hayCps[prevEnd])) {
-                    if (DOMAIN_EXPLICIT_DOT_RE.test(hayCps[prevEnd])) prevSep = hayCps[prevEnd];
-                    prevEnd -= 1;
+              } else {
+                // Walk contiguous non-whitespace domain segments to the left across arbitrary-depth IDN chains
+                // (e.g. "cn.公司。例子。monitor.borealis.invalid", "节点2.4。monitor.borealis.invalid",
+                // "ＣＯＭ。monitor.borealis.invalid") using NFKC for compatibility-width ASCII labels, while
+                // preserving recognizable CJK prose boundaries ("確認完了。monitor.borealis.invalid",
+                // "版本为2.4。monitor.borealis.invalid").
+                const leftSegs = [];
+                let cur = k;
+                let sepAfter = "\u3002";
+                while (cur >= 0 && DOMAIN_LABEL_CHAR_RE.test(hayCps[cur])) {
+                  let segStart = cur;
+                  while (segStart >= 0 && (DOMAIN_LABEL_CHAR_RE.test(hayCps[segStart]) || hayCps[segStart] === "-")) {
+                    segStart -= 1;
                   }
-                  if (prevEnd >= 0 && DOMAIN_LABEL_CHAR_RE.test(hayCps[prevEnd])) {
-                    sepAfter = prevSep;
-                    cur = prevEnd;
-                    continue;
+                  const nfkc = hayCps
+                    .slice(segStart + 1, cur + 1)
+                    .join("")
+                    .normalize("NFKC");
+                  leftSegs.push({ sepAfter, nfkc });
+                  if (segStart >= 0 && DOMAIN_SEP_RE.test(hayCps[segStart])) {
+                    let prevSep = hayCps[segStart];
+                    let prevEnd = segStart;
+                    while (prevEnd >= 0 && DOMAIN_SEP_RE.test(hayCps[prevEnd])) {
+                      if (DOMAIN_EXPLICIT_DOT_RE.test(hayCps[prevEnd])) prevSep = hayCps[prevEnd];
+                      prevEnd -= 1;
+                    }
+                    if (prevEnd >= 0 && DOMAIN_LABEL_CHAR_RE.test(hayCps[prevEnd])) {
+                      sepAfter = prevSep;
+                      cur = prevEnd;
+                      continue;
+                    }
                   }
-                }
-                break;
-              }
-              let sawDomainPrefix = false;
-              for (let si = 0; si < leftSegs.length; si += 1) {
-                const seg = leftSegs[si];
-                // Recognize prose decimals/versions like "版本为2.4。monitor.borealis.invalid" where
-                // leftSegs[si] is "4" (or "1") and leftSegs[si + 1] ends with a prose marker + digits ("版本为2").
-                const isProseDecimalDigits =
-                  /^\d+$/.test(seg.nfkc) &&
-                  si + 1 < leftSegs.length &&
-                  DOMAIN_EXPLICIT_DOT_RE.test(leftSegs[si + 1].sepAfter) &&
-                  (PROSE_DECIMAL_PREFIX_RE.test(leftSegs[si + 1].nfkc) ||
-                    (/^\d+$/.test(leftSegs[si + 1].nfkc) &&
-                      si + 2 < leftSegs.length &&
-                      DOMAIN_EXPLICIT_DOT_RE.test(leftSegs[si + 2].sepAfter) &&
-                      PROSE_DECIMAL_PREFIX_RE.test(leftSegs[si + 2].nfkc)));
-                if (isProseDecimalDigits) continue;
-                const isProseDecimalPrefix =
-                  si > 0 &&
-                  DOMAIN_EXPLICIT_DOT_RE.test(seg.sepAfter) &&
-                  /^\d+$/.test(leftSegs[si - 1].nfkc) &&
-                  PROSE_DECIMAL_PREFIX_RE.test(seg.nfkc);
-                if (isProseDecimalPrefix) continue;
-                if (si > 0 && DOMAIN_EXPLICIT_DOT_RE.test(seg.sepAfter)) {
-                  sawDomainPrefix = true;
                   break;
                 }
-                if (ASCII_DNS_LABEL_RE.test(seg.nfkc)) {
-                  sawDomainPrefix = true;
-                  break;
+                let sawDomainPrefix = false;
+                for (let si = 0; si < leftSegs.length; si += 1) {
+                  const seg = leftSegs[si];
+                  const isProseDecimalDigits =
+                    /^\d+$/.test(seg.nfkc) &&
+                    si + 1 < leftSegs.length &&
+                    DOMAIN_EXPLICIT_DOT_RE.test(leftSegs[si + 1].sepAfter) &&
+                    (PROSE_DECIMAL_PREFIX_RE.test(leftSegs[si + 1].nfkc) ||
+                      (/^\d+$/.test(leftSegs[si + 1].nfkc) &&
+                        si + 2 < leftSegs.length &&
+                        DOMAIN_EXPLICIT_DOT_RE.test(leftSegs[si + 2].sepAfter) &&
+                        PROSE_DECIMAL_PREFIX_RE.test(leftSegs[si + 2].nfkc)));
+                  if (isProseDecimalDigits) continue;
+                  const isProseDecimalPrefix =
+                    si > 0 &&
+                    DOMAIN_EXPLICIT_DOT_RE.test(seg.sepAfter) &&
+                    /^\d+$/.test(leftSegs[si - 1].nfkc) &&
+                    PROSE_DECIMAL_PREFIX_RE.test(seg.nfkc);
+                  if (isProseDecimalPrefix) continue;
+                  if (si > 0 && DOMAIN_EXPLICIT_DOT_RE.test(seg.sepAfter)) {
+                    sawDomainPrefix = true;
+                    break;
+                  }
+                  if (ASCII_DNS_LABEL_RE.test(seg.nfkc)) {
+                    sawDomainPrefix = true;
+                    break;
+                  }
                 }
-              }
-              if (sawDomainPrefix) {
-                leftOk = false;
+                if (sawDomainPrefix) {
+                  leftOk = false;
+                }
               }
             } else if (isDomainLikeToken ? DOMAIN_LABEL_CHAR_RE.test(hayCps[k]) : ALNUM_CHAR_RE.test(hayCps[k])) {
               leftOk = false;
@@ -1169,7 +1189,7 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
             }
           }
           if (rightOk) {
-            const rightTail = hayCps.slice(rightIdx, Math.min(hLen, rightIdx + 32)).join("");
+            const rightTail = hayCps.slice(rightIdx, Math.min(hLen, rightIdx + 80)).join("");
             if (
               NUMERIC_MAGNITUDE_SUFFIX_RE.test(rightTail) ||
               NUMERIC_JA_FROM_RANGE_RE.test(rightTail) ||
@@ -1195,82 +1215,85 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
           }
           if (k < hLen) {
             if (isDomainLikeToken && sawIdeographicStop) {
-              // Walk contiguous non-whitespace domain segments to the right across arbitrary-depth IDN chains
-              // (no fixed depth cutoff: handles 1..N labels like "。例。...。cn", "。例子。公司.cn", "。ＣＯＭ",
-              // "。节点2.4。中国") using NFKC for compatibility-width ASCII labels, while preserving genuine
-              // multi-sentence CJK prose including Title-case openers ("。证书已自动轮换。Priya 负责设置提醒。")
-              // and recognizable prose decimals/versions ("。证书已自动轮换。阈值为99.9%。", "。证书已自动轮换。版本为2.4。").
-              const inUrlContext = pos >= 3 && hayCps.slice(pos - 3, pos).join("") === "://";
-              const segments = [];
-              let cur = k;
-              let sepBefore = "\u3002";
-              while (cur < hLen && DOMAIN_LABEL_CHAR_RE.test(hayCps[cur])) {
-                let segEnd = cur;
-                while (segEnd < hLen && (DOMAIN_LABEL_CHAR_RE.test(hayCps[segEnd]) || hayCps[segEnd] === "-")) {
-                  segEnd += 1;
+              if (inUrlContext) {
+                if (DOMAIN_LABEL_CHAR_RE.test(hayCps[k])) {
+                  rightOk = false;
                 }
-                const nfkc = hayCps.slice(cur, segEnd).join("").normalize("NFKC");
-                segments.push({ sepBefore, nfkc, endIdx: segEnd });
-                if (segEnd < hLen && DOMAIN_SEP_RE.test(hayCps[segEnd])) {
-                  let nextSep = hayCps[segEnd];
-                  let nextStart = segEnd;
-                  while (nextStart < hLen && DOMAIN_SEP_RE.test(hayCps[nextStart])) {
-                    if (DOMAIN_EXPLICIT_DOT_RE.test(hayCps[nextStart])) nextSep = hayCps[nextStart];
-                    nextStart += 1;
+              } else {
+                // Walk contiguous non-whitespace domain segments to the right across arbitrary-depth IDN chains
+                // (no fixed depth cutoff: handles 1..N labels like "。例。...。cn", "。例子。公司.cn", "。ＣＯＭ",
+                // "。节点2.4。中国") using NFKC for compatibility-width ASCII labels, while preserving genuine
+                // multi-sentence CJK prose including Title-case openers ("。证书已自动轮换。Priya 负责设置提醒。")
+                // and recognizable prose decimals/versions ("。证书已自动轮换。阈值为99.9%。", "。证书已自动轮换。版本为2.4。").
+                const segments = [];
+                let cur = k;
+                let sepBefore = "\u3002";
+                while (cur < hLen && DOMAIN_LABEL_CHAR_RE.test(hayCps[cur])) {
+                  let segEnd = cur;
+                  while (segEnd < hLen && (DOMAIN_LABEL_CHAR_RE.test(hayCps[segEnd]) || hayCps[segEnd] === "-")) {
+                    segEnd += 1;
                   }
-                  if (nextStart < hLen && DOMAIN_LABEL_CHAR_RE.test(hayCps[nextStart])) {
-                    sepBefore = nextSep;
-                    cur = nextStart;
-                    continue;
-                  }
-                }
-                break;
-              }
-              let sawDomainContinuation = false;
-              for (let si = 0; si < segments.length; si += 1) {
-                const seg = segments[si];
-                const isProseDecimal =
-                  !inUrlContext &&
-                  si > 0 &&
-                  DOMAIN_EXPLICIT_DOT_RE.test(seg.sepBefore) &&
-                  /^\d+$/.test(seg.nfkc) &&
-                  (PROSE_DECIMAL_PREFIX_RE.test(segments[si - 1].nfkc) ||
-                    (si > 1 &&
-                      DOMAIN_EXPLICIT_DOT_RE.test(segments[si - 1].sepBefore) &&
-                      /^\d+$/.test(segments[si - 1].nfkc) &&
-                      PROSE_DECIMAL_PREFIX_RE.test(segments[si - 2].nfkc)));
-                if (isProseDecimal) continue;
-                if (DOMAIN_EXPLICIT_DOT_RE.test(seg.sepBefore)) {
-                  sawDomainContinuation = true;
-                  break;
-                }
-                if (ASCII_DNS_LABEL_RE.test(seg.nfkc)) {
-                  const isLastSeg = si === segments.length - 1;
-                  let hasFollowingCjkProse = false;
-                  if (
-                    !inUrlContext &&
-                    isLastSeg &&
-                    TITLE_CASE_NAME_RE.test(seg.nfkc) &&
-                    seg.endIdx + 1 < hLen &&
-                    /\s/.test(hayCps[seg.endIdx])
-                  ) {
-                    for (let p = seg.endIdx + 1; p < Math.min(hLen, seg.endIdx + 16); p += 1) {
-                      const ch = hayCps[p];
-                      if (ch === "\u3002" || ch === "." || ch === "\n") break;
-                      if (/\p{L}/u.test(ch) && ch.codePointAt(0) > 0x7f) {
-                        hasFollowingCjkProse = true;
-                        break;
-                      }
+                  const nfkc = hayCps.slice(cur, segEnd).join("").normalize("NFKC");
+                  segments.push({ sepBefore, nfkc, endIdx: segEnd });
+                  if (segEnd < hLen && DOMAIN_SEP_RE.test(hayCps[segEnd])) {
+                    let nextSep = hayCps[segEnd];
+                    let nextStart = segEnd;
+                    while (nextStart < hLen && DOMAIN_SEP_RE.test(hayCps[nextStart])) {
+                      if (DOMAIN_EXPLICIT_DOT_RE.test(hayCps[nextStart])) nextSep = hayCps[nextStart];
+                      nextStart += 1;
+                    }
+                    if (nextStart < hLen && DOMAIN_LABEL_CHAR_RE.test(hayCps[nextStart])) {
+                      sepBefore = nextSep;
+                      cur = nextStart;
+                      continue;
                     }
                   }
-                  if (!hasFollowingCjkProse) {
+                  break;
+                }
+                let sawDomainContinuation = false;
+                for (let si = 0; si < segments.length; si += 1) {
+                  const seg = segments[si];
+                  const isProseDecimal =
+                    si > 0 &&
+                    DOMAIN_EXPLICIT_DOT_RE.test(seg.sepBefore) &&
+                    /^\d+$/.test(seg.nfkc) &&
+                    (PROSE_DECIMAL_PREFIX_RE.test(segments[si - 1].nfkc) ||
+                      (si > 1 &&
+                        DOMAIN_EXPLICIT_DOT_RE.test(segments[si - 1].sepBefore) &&
+                        /^\d+$/.test(segments[si - 1].nfkc) &&
+                        PROSE_DECIMAL_PREFIX_RE.test(segments[si - 2].nfkc)));
+                  if (isProseDecimal) continue;
+                  if (DOMAIN_EXPLICIT_DOT_RE.test(seg.sepBefore)) {
                     sawDomainContinuation = true;
                     break;
                   }
+                  if (ASCII_DNS_LABEL_RE.test(seg.nfkc)) {
+                    const isLastSeg = si === segments.length - 1;
+                    let hasFollowingCjkProse = false;
+                    if (
+                      isLastSeg &&
+                      TITLE_CASE_NAME_RE.test(seg.nfkc) &&
+                      seg.endIdx + 1 < hLen &&
+                      /\s/.test(hayCps[seg.endIdx])
+                    ) {
+                      for (let p = seg.endIdx + 1; p < Math.min(hLen, seg.endIdx + 16); p += 1) {
+                        const ch = hayCps[p];
+                        if (ch === "\u3002" || ch === "." || ch === "\n") break;
+                        if (/\p{L}/u.test(ch) && ch.codePointAt(0) > 0x7f) {
+                          hasFollowingCjkProse = true;
+                          break;
+                        }
+                      }
+                    }
+                    if (!hasFollowingCjkProse) {
+                      sawDomainContinuation = true;
+                      break;
+                    }
+                  }
                 }
-              }
-              if (sawDomainContinuation) {
-                rightOk = false;
+                if (sawDomainContinuation) {
+                  rightOk = false;
+                }
               }
             } else if (isDomainLikeToken ? DOMAIN_LABEL_CHAR_RE.test(hayCps[k]) : ALNUM_CHAR_RE.test(hayCps[k])) {
               rightOk = false;
@@ -1290,7 +1313,7 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
 
     if (leftOk && rightOk) positions.push(pos);
   }
-  return { hayCps, positions };
+  return { hayCps, origCps, positions };
 }
 
 export function textContainsTerm(text, term, opts = {}) {
@@ -1442,7 +1465,7 @@ function isBarePluralMatrixSubject(word) {
   );
 }
 
-function isSubordinateNegativeObject(tokens, noIdx, subVerbTok, sawInOutParticle, nextAuxIdx) {
+function isSubordinateNegativeObject(tokens, origTokens, noIdx, subVerbTok, sawInOutParticle, nextAuxIdx) {
   if (sawInOutParticle || noIdx + 2 >= tokens.length || tokens[noIdx] !== "no") return false;
   if (subVerbTok && INTRANSITIVE_SUB_VERBS.has(subVerbTok)) return false;
   const n1 = tokens[noIdx + 1];
@@ -1477,9 +1500,25 @@ function isSubordinateNegativeObject(tokens, noIdx, subVerbTok, sawInOutParticle
   ) {
     return true;
   }
-  // 3. Singular n1 before a PLURAL noun at n2 (familiar or unfamiliar role nouns like "engineers", "operators",
-  //    "scientists", "members"): apply modifier and ergative guards BEFORE assuming an independent subject so
-  //    "no data scientists", "no data engineers", "no human operators", and "no staff members" stay intact.
+  // 2.5. Mid-sentence capitalized proper name (including names ending in "s" like "Lukas", "Lukas Weber",
+  //      "Carlos", "Thomas", "Kenji") directly before the matrix predicate — evaluated BEFORE plural common-noun
+  //      modifier exclusions so "log no data Lukas will" is never confused with "no data scientists".
+  const n2IsCapitalizedName =
+    Boolean(origTokens && origTokens[noIdx + 2] && /^\p{Lu}/u.test(origTokens[noIdx + 2])) &&
+    !ROLE_HEAD_NOUNS.has(n2);
+  if (n2IsCapitalizedName && !(subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok))) {
+    if (
+      (nextAuxIdx >= noIdx + 3 &&
+        nextAuxIdx <= noIdx + 4 &&
+        (nextAuxIdx === noIdx + 3 || !ROLE_HEAD_NOUNS.has(tokens[noIdx + 3]))) ||
+      (noIdx + 3 < tokens.length && (isSpineAdverb(tokens[noIdx + 3]) || tokens[noIdx + 3] === "never"))
+    ) {
+      return true;
+    }
+  }
+  // 3. Singular n1 before a lowercase PLURAL noun at n2 (familiar or unfamiliar role nouns like "engineers",
+  //    "operators", "scientists", "members"): apply modifier and ergative guards BEFORE assuming an independent
+  //    subject so "no data scientists", "no data engineers", "no human operators", and "no staff members" stay intact.
   if (isBarePluralMatrixSubject(n2)) {
     if (SUBJECT_MODIFIER_WORDS.has(n1)) return false;
     if (subVerbTok && ERGATIVE_SUB_VERBS.has(subVerbTok)) return false;
@@ -1504,7 +1543,7 @@ function isSubordinateNegativeObject(tokens, noIdx, subVerbTok, sawInOutParticle
   return false;
 }
 
-function findInnerClauseFloor(tokens) {
+function findInnerClauseFloor(tokens, origTokens = null) {
   let floor = 0;
   for (let k = tokens.length - 1; k >= 1; k -= 1) {
     if (tokens[k] === "that" && REPORTING_THAT_VERBS.has(tokens[k - 1])) {
@@ -1694,7 +1733,7 @@ function findInnerClauseFloor(tokens) {
       }
       if (
         nextAuxIdx >= 0 &&
-        isSubordinateNegativeObject(tokens, predEnd, predVerbTok, sawInOutParticle, nextAuxIdx)
+        isSubordinateNegativeObject(tokens, origTokens, predEnd, predVerbTok, sawInOutParticle, nextAuxIdx)
       ) {
         predEnd += 2;
       }
@@ -1752,7 +1791,7 @@ function findInnerClauseFloor(tokens) {
     if (
       tok === "no" &&
       soleMatrixAuxIdx >= k + 3 &&
-      isSubordinateNegativeObject(tokens, k, k === subVerbEnd ? subVerbTok : tokens[k - 1], k === subVerbEnd ? subSawInOutParticle : (tokens[k - 1] === "in" || tokens[k - 1] === "out"), soleMatrixAuxIdx)
+      isSubordinateNegativeObject(tokens, origTokens, k, k === subVerbEnd ? subVerbTok : tokens[k - 1], k === subVerbEnd ? subSawInOutParticle : (tokens[k - 1] === "in" || tokens[k - 1] === "out"), soleMatrixAuxIdx)
     ) {
       // Subordinate negative direct object ("ask no questions | engineers will ...", "signed no forms | Kenji will ...")
       return k + 2;
@@ -1952,7 +1991,7 @@ function hasNegativeQuantifierSubject(tokens, subjEnd, floor) {
  * - Recognizes progressive/prospective/adverbial negated delaying urgency constructions without turning
  *   temporal nouns ("after a short delay", "waiting list") into negations.
  */
-function isPositionNegated(hayCps, startIdx) {
+function isPositionNegated(hayCps, startIdx, origCps = null) {
   const winStart = Math.max(0, startIdx - 220);
   const preCps = hayCps.slice(winStart, startIdx);
   let cut = 0;
@@ -1977,6 +2016,24 @@ function isPositionNegated(hayCps, startIdx) {
     .map((w) => w.replace(/^["'`]+|["'`]+$/g, ""))
     .filter(Boolean);
 
+  let rawOrigWords = null;
+  if (origCps) {
+    const preOrigStr = origCps
+      .slice(winStart + cut, startIdx)
+      .join("")
+      .replace(TEMPORAL_NO_PHRASE_RE, " ")
+      .replace(CONCESSIVE_NO_MATTER_RE, " ")
+      .replace(WITHOUT_DELAY_PHRASE_RE, " ");
+    const candOrigWords = preOrigStr
+      .trim()
+      .split(/\s+/)
+      .map((w) => w.replace(/^["'`]+|["'`]+$/g, ""))
+      .filter(Boolean);
+    if (candOrigWords.length === rawWords.length) {
+      rawOrigWords = candOrigWords;
+    }
+  }
+
   // Isolate the current coordinated clause tail (after last coordinator, or from "nor" inclusive)
   let clauseStart = 0;
   for (let k = rawWords.length - 1; k >= 0; k -= 1) {
@@ -1991,8 +2048,9 @@ function isPositionNegated(hayCps, startIdx) {
   }
   const tokens = rawWords.slice(clauseStart);
   if (tokens.length === 0) return false;
+  const origTokens = rawOrigWords ? rawOrigWords.slice(clauseStart) : null;
 
-  const clauseFloor = findInnerClauseFloor(tokens);
+  const clauseFloor = findInnerClauseFloor(tokens, origTokens);
 
   let negCount = 0;
   let i = tokens.length - 1;
@@ -2153,13 +2211,13 @@ export function textContainsPolarityTerm(text, term) {
     // "not keep"): satisfied iff the underlying verb occurs with net negated polarity, supporting standalone
     // long-distance prohibitions ("Do not allow operators without training to drop sessions_v1") while still
     // rejecting double-negated affirmatives ("Do not allow anyone to not drop sessions_v1").
-    const { hayCps, positions } = findTermMatchPositions(text, negVerbMatch[1], { mode: "lexical" });
-    return positions.some((pos) => isPositionNegated(hayCps, pos));
+    const { hayCps, origCps, positions } = findTermMatchPositions(text, negVerbMatch[1], { mode: "lexical" });
+    return positions.some((pos) => isPositionNegated(hayCps, pos, origCps));
   }
-  const { hayCps, positions } = findTermMatchPositions(text, term, { mode: "lexical" });
+  const { hayCps, origCps, positions } = findTermMatchPositions(text, term, { mode: "lexical" });
   if (positions.length === 0) return false;
   if (EXPLICIT_NEGATED_PHRASE_RE.test(trimmed)) return true;
-  return positions.some((pos) => !isPositionNegated(hayCps, pos));
+  return positions.some((pos) => !isPositionNegated(hayCps, pos, origCps));
 }
 
 export function summaryMatchesTerms(summary, requiredTerms, exactTokens = [], { exactCaseSensitive = true } = {}) {
@@ -2175,16 +2233,20 @@ export function summaryMatchesTerms(summary, requiredTerms, exactTokens = [], { 
 function isPositiveTermExplicitlyNegated(text, term) {
   const trimmed = term.trim();
   if (NEGATED_VERB_PHRASE_RE.test(trimmed) || EXPLICIT_NEGATED_PHRASE_RE.test(trimmed)) return false;
-  const { hayCps, positions } = findTermMatchPositions(text, term, { mode: "lexical" });
-  return positions.length > 0 && positions.every((pos) => isPositionNegated(hayCps, pos));
+  const { hayCps, origCps, positions } = findTermMatchPositions(text, term, { mode: "lexical" });
+  return positions.length > 0 && positions.every((pos) => isPositionNegated(hayCps, pos, origCps));
 }
 
 function groupMatchesPolarity(summary, terms) {
   const predicateTerms = [];
-  const topicFallbackTerms = [];
+  const substantiveFallbacks = [];
+  const reportingFallbacks = [];
   for (const t of terms) {
-    if (TOPIC_NOUN_FALLBACK_TERMS.has(t.trim().toLowerCase())) {
-      topicFallbackTerms.push(t);
+    const low = t.trim().toLowerCase();
+    if (REPORTING_HEADER_FALLBACK_TERMS.has(low)) {
+      reportingFallbacks.push(t);
+    } else if (TOPIC_NOUN_FALLBACK_TERMS.has(low)) {
+      substantiveFallbacks.push(t);
     } else {
       predicateTerms.push(t);
     }
@@ -2194,14 +2256,26 @@ function groupMatchesPolarity(summary, terms) {
   if (predicateTerms.some((t) => textContainsPolarityTerm(summary, t))) {
     return true;
   }
-  // 2. If no predicate term is affirmed, an explicitly negated predicate term blocks fallback topic nouns
-  //    from rescuing the match (e.g. "Do not enable WAL by default", "Do not set retention to 30 days",
-  //    "Do not export the German bundle").
+  // 2. Scope fallback veto to each sentence so a negated predicate in an UNRELATED sentence ("Confirmed: 30-day
+  //    retention. Do not set a reminder." / "Perform manual rotation of the staging TLS certificate. Do not rotate
+  //    the production certificate.") does NOT suppress an affirmative nominal assertion in its own sentence, while
+  //    same-sentence negation ("Confirmed: do not set retention to 30 days.", "Manual rotation: do not rotate the
+  //    staging TLS certificate.", "Do not enable WAL by default.") remains blocked.
+  const sentences = summary
+    .split(SENTENCE_SPLIT_RE)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const sent of sentences) {
+    if (predicateTerms.some((t) => isPositiveTermExplicitlyNegated(sent, t))) continue;
+    if (substantiveFallbacks.some((t) => textContainsPolarityTerm(sent, t))) {
+      return true;
+    }
+  }
+  // 3. Bare reporting headers ("confirmed", "確定", "合意") only satisfy the group if no predicate term is negated anywhere.
   if (predicateTerms.some((t) => isPositiveTermExplicitlyNegated(summary, t))) {
     return false;
   }
-  // 3. When no predicate term appears at all, fallback topic nouns apply (e.g. "API-902の上限を120。").
-  return topicFallbackTerms.some((t) => textContainsPolarityTerm(summary, t));
+  return reportingFallbacks.some((t) => textContainsPolarityTerm(summary, t));
 }
 
 export function summaryMatchesDecision(summary, expDecision, { exactCaseSensitive = true } = {}) {
