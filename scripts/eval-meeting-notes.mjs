@@ -79,8 +79,9 @@ const NEGATION_CUES = new Set([
   "omit",
 ]);
 const CLAUSE_BREAK_RE = /[,;.:!?()[\]{}—–/]/;
-const RANGE_DASH_CHARS = new Set(["-", "\u2013", "\u2014", "\u2212"]);
+const RANGE_DASH_RE = /^(?:\p{Dash_Punctuation}|\u2212)$/u;
 const EXPLICIT_NEGATED_PHRASE_RE = /^(?:no|not|do\s+not|don't|never|without|disable|disabled)\b/i;
+const TEMPORAL_NO_PHRASE_RE = /\bno\s+(?:later|earlier|more|less|sooner|fewer)\s+than\b/g;
 
 function safeFormatVal(value) {
   if (typeof value === "string") return JSON.stringify(value);
@@ -231,8 +232,14 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
   if (typeof text !== "string" || typeof term !== "string" || term.length === 0) return { hayCps: [], positions: [] };
   const resolvedMode = mode;
   const isCaseSensitive = caseSensitive ?? (resolvedMode === "exact_token");
-  const normText = resolvedMode === "lexical" ? text.normalize("NFC").replace(/\s+/g, " ") : text.normalize("NFC");
-  const normTerm = resolvedMode === "lexical" ? term.normalize("NFC").replace(/\s+/g, " ") : term.normalize("NFC");
+  const normText =
+    resolvedMode === "lexical"
+      ? text.normalize("NFC").replace(/[\u2018\u2019\u02BC]/g, "'").replace(/\s+/g, " ")
+      : text.normalize("NFC");
+  const normTerm =
+    resolvedMode === "lexical"
+      ? term.normalize("NFC").replace(/[\u2018\u2019\u02BC]/g, "'").replace(/\s+/g, " ")
+      : term.normalize("NFC");
   const hayStr = isCaseSensitive ? normText : normText.toLowerCase();
   const needleStr = isCaseSensitive ? normTerm : normTerm.toLowerCase();
 
@@ -270,15 +277,24 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
         } else if (isPureNumeric) {
           if (
             prev === "." ||
-            RANGE_DASH_CHARS.has(prev) ||
+            RANGE_DASH_RE.test(prev) ||
             (prev === "," && pos >= 2 && DIGIT_CHAR_RE.test(hayCps[pos - 2]))
           ) {
+            leftOk = false;
+          } else if (
+            nLen === 3 &&
+            /^\d{3}$/.test(needleStr) &&
+            prev === " " &&
+            pos >= 2 &&
+            DIGIT_CHAR_RE.test(hayCps[pos - 2])
+          ) {
+            // Reject trailing 3-digit group in space-grouped thousands like "1 120"
             leftOk = false;
           } else {
             // Reject whitespace-separated range prefixes like "10 - 30" or "10 – 30"
             let k = pos - 1;
             while (k >= 0 && /\s/.test(hayCps[k])) k -= 1;
-            if (k >= 0 && RANGE_DASH_CHARS.has(hayCps[k])) {
+            if (k >= 0 && RANGE_DASH_RE.test(hayCps[k])) {
               let k2 = k - 1;
               while (k2 >= 0 && /\s/.test(hayCps[k2])) k2 -= 1;
               if (k2 >= 0 && DIGIT_CHAR_RE.test(hayCps[k2])) {
@@ -315,12 +331,22 @@ function findTermMatchPositions(text, term, { mode = "lexical", caseSensitive } 
         } else if (isPureNumeric) {
           if ((next === "." || next === ",") && rightIdx + 1 < hLen && DIGIT_CHAR_RE.test(hayCps[rightIdx + 1])) {
             rightOk = false;
+          } else if (
+            next === " " &&
+            rightIdx + 3 < hLen &&
+            DIGIT_CHAR_RE.test(hayCps[rightIdx + 1]) &&
+            DIGIT_CHAR_RE.test(hayCps[rightIdx + 2]) &&
+            DIGIT_CHAR_RE.test(hayCps[rightIdx + 3]) &&
+            (rightIdx + 4 === hLen || !DIGIT_CHAR_RE.test(hayCps[rightIdx + 4]))
+          ) {
+            // Reject whitespace-grouped thousands like "30 000", "30\u202F000", "30\u00A0000"
+            rightOk = false;
           } else {
-            // Reject hyphen/en-dash/em-dash/minus numeric ranges (e.g. "30-60", "30–60", "30 - 60"),
+            // Reject any Unicode dash/hyphen/minus numeric ranges (e.g. "30-60", "30‑60", "30‒60", "30–60", "30 - 60"),
             // while allowing non-numeric compounds like "30-day".
             let k = rightIdx;
             while (k < hLen && /\s/.test(hayCps[k])) k += 1;
-            if (k < hLen && RANGE_DASH_CHARS.has(hayCps[k])) {
+            if (k < hLen && RANGE_DASH_RE.test(hayCps[k])) {
               let k2 = k + 1;
               while (k2 < hLen && /\s/.test(hayCps[k2])) k2 += 1;
               if (k2 < hLen && DIGIT_CHAR_RE.test(hayCps[k2])) {
@@ -350,11 +376,15 @@ export function textContainsTerm(text, term, opts = {}) {
 
 /**
  * Determine whether a lexical predicate at `startIdx` has odd (negated) vs even (positive / double-negated)
- * negation polarity within its local clause window (e.g. "do not perform" -> odd/negated,
- * "do not disable automatic" -> even/positive, "do not forget to approve" -> even/positive).
+ * negation polarity within its local clause window:
+ * - Strips temporal/comparative idioms ("no later than", "no earlier than", "no more than", etc.) so they
+ *   never suppress affirmative predicates.
+ * - Treats coordinating "nor" as starting a fresh negative clause (so "neither drop nor delete" negates BOTH
+ *   "drop" and "delete" instead of double-counting neither+nor as affirmative).
+ * - Preserves double-negation polarity ("do not disable", "don't disable", "do not forget to approve").
  */
 function isPositionNegated(hayCps, startIdx) {
-  const winStart = Math.max(0, startIdx - 48);
+  const winStart = Math.max(0, startIdx - 56);
   const preCps = hayCps.slice(winStart, startIdx);
   let cut = 0;
   for (let i = preCps.length - 1; i >= 0; i -= 1) {
@@ -363,7 +393,11 @@ function isPositionNegated(hayCps, startIdx) {
       break;
     }
   }
-  const preStr = preCps.slice(cut).join("").toLowerCase();
+  const preStr = preCps
+    .slice(cut)
+    .join("")
+    .toLowerCase()
+    .replace(TEMPORAL_NO_PHRASE_RE, " ");
   if (/(?:不|不要|勿|禁止|没有|未)\s*$/.test(preStr)) return true;
 
   const words = preStr
@@ -375,6 +409,7 @@ function isPositionNegated(hayCps, startIdx) {
     const w = words[i].replace(/^["'`]+|["'`]+$/g, "");
     if (w === "and" || w === "but" || w === "instead" || w === "while" || w === "however") break;
     clauseWords.push(w);
+    if (w === "nor") break;
   }
   let negCount = 0;
   for (const w of clauseWords) {
@@ -1373,13 +1408,22 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
       naiveParts.push(`${fmtRate(naive.unstated_slot_fabrication_rate_pct)} unstated-slot fabrication (${mdCode("USFR")})`);
     }
     if (naiveParts.length > 0) {
-      const hasHalluc = hasRahr || hasFdhr;
-      const naiveHeading =
-        hasHalluc && hasUsfr
-          ? "Over-extraction exposes hallucination and slot fabrication"
-          : hasHalluc
-            ? "Over-extraction exposes retracted and false-decision hallucination"
-            : "Over-extraction fabricates unstated owners or deadlines";
+      let naiveHeading;
+      if (hasRahr && hasFdhr && hasUsfr) {
+        naiveHeading = "Over-extraction exposes hallucination and slot fabrication";
+      } else if (hasRahr && hasFdhr) {
+        naiveHeading = "Over-extraction exposes retracted and false-decision hallucination";
+      } else if (hasRahr && hasUsfr) {
+        naiveHeading = "Over-extraction exposes retracted-action hallucination and slot fabrication";
+      } else if (hasFdhr && hasUsfr) {
+        naiveHeading = "Over-extraction exposes false-decision hallucination and slot fabrication";
+      } else if (hasRahr) {
+        naiveHeading = "Over-extraction exposes retracted-action hallucination";
+      } else if (hasFdhr) {
+        naiveHeading = "Over-extraction exposes false-decision hallucination";
+      } else {
+        naiveHeading = "Over-extraction fabricates unstated owners or deadlines";
+      }
       const recallPrefix =
         naive.action_recall_pct !== null
           ? `${mdCode("naive_over_extractor")} achieves ${fmtRate(naive.action_recall_pct)} action recall, yet triggers `
@@ -1427,7 +1471,7 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     "- **Deadline Grounding Accuracy**: Exact ISO `YYYY-MM-DD` match on matched actions with an explicit deadline (`matched_named_due_total`).",
     "- **Decision Recall / Precision / F1**: Exact 1-to-1 matching requiring term coverage, negation-aware polarity alignment (`required_any_terms` / `disallowed_terms`), and exact status (`decided`, `deferred`, or `open_question`).",
     "- **Retracted Action Hallucination (`RAHR`) & False Decision Hallucination (`FDHR`)**: Deterministic negation-aware CNF lexical-variant triggers checked across all predicted `action_items` (`RAHR`) and all predicted `status: \"decided\"` items (`FDHR`). Because detection is deterministic and judge-free, novel paraphrases outside configured lexical/inflection trigger groups are out of scope by design.",
-    "- **Latency Statistics**: Optional `latency_ms` (if supplied, must be present on every prediction as a finite non-negative number `<= Number.MAX_SAFE_INTEGER`) reports nearest-rank percentiles and mean rounded to `0.1 ms` (safe-integer inputs use exact BigInt half-up accumulation converted to IEEE-754 `Number`, exact to `0.1 ms` below `1e14 ms`; fractional inputs use overflow-safe incremental averaging rounded to `0.1 ms`).",
+    "- **Latency Statistics**: Optional `latency_ms` (if supplied, must be present on every prediction as a finite non-negative number `<= Number.MAX_SAFE_INTEGER`) reports nearest-rank percentiles and mean (safe-integer inputs use exact BigInt half-up accumulation converted to IEEE-754 `Number`, exact to `0.1 ms` below `1e14 ms`; fractional inputs use overflow-safe incremental averaging rounded to `0.1 ms` below `1e14 ms` and unrounded floating-point mean at or above `1e14 ms`).",
     "",
     "## 4. Evaluate Your Own Meeting-Notes Pipeline Locally",
     "",

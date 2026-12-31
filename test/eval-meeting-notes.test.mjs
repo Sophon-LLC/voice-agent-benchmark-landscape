@@ -72,9 +72,14 @@ test("lexical vs exact-token matching accepts transcript compounds and blocks em
     "Set default retention to .30 days",
     "Set default retention to 30.5 days",
     "Set default retention to 30-60 days",
+    "Set default retention to 30\u201160 days",
+    "Set default retention to 30\u201260 days",
     "Set default retention to 30\u201360 days",
     "Set default retention to 30 - 60 days",
     "Set default retention to 30,000 days",
+    "Set default retention to 30 000 days",
+    "Set default retention to 30\u202F000 days",
+    "Set default retention to 30\u00A0000 days",
   ]) {
     assert.equal(summaryMatchesTerms(badNum, ["retention", "30"]), false, `Must reject: ${badNum}`);
   }
@@ -349,6 +354,55 @@ test("anti-gaming checks reject contradictory decisions, inflected retracted tas
     summaryMatchesDecision("Set default retention to 30 days and never disable automatic upload", mtg02.expected_decisions[0]),
     false,
   );
+  // R4 P1-4: coordinated neither...nor, temporal "no later than", and U+2019 typographic apostrophe "don’t"
+  const r4CoordOk = strictPreds.map((p) => {
+    if (p.id === "MTG-06") {
+      return { ...p, decisions: [{ summary: "Keep sessions_v1 intact; neither drop nor delete it", status: "decided" }] };
+    }
+    return p;
+  });
+  const evalR4Coord = evaluatePredictions(fixtures, r4CoordOk);
+  assert.equal(evalR4Coord.overall.decision_f1_pct, 100);
+  assert.equal(evalR4Coord.overall.false_decision_hallucination_rate_pct, 0);
+  assert.equal(
+    summaryMatchesDecision("Neither drop nor delete sessions_v1; keep it intact", mtg06.expected_decisions[0]),
+    true,
+  );
+
+  const r4Traps = strictPreds.map((p) => {
+    if (p.id === "MTG-02") {
+      return {
+        ...p,
+        decisions: [{ summary: "Set default retention to 30\u201160 days and don\u2019t disable automatic upload", status: "decided" }],
+      };
+    }
+    if (p.id === "MTG-04") {
+      return { ...p, decisions: [{ summary: "No later than May 15 approve manual TLS rotation", status: "decided" }] };
+    }
+    if (p.id === "MTG-06") {
+      return { ...p, decisions: [{ summary: "No later than June 5 drop sessions_v1", status: "decided" }] };
+    }
+    return p;
+  });
+  const evalR4 = evaluatePredictions(fixtures, r4Traps);
+  const r4ById = new Map(evalR4.per_fixture.map((r) => [r.id, r]));
+  assert.equal(r4ById.get("MTG-02").matched_decisions_exact_status, 0);
+  assert.equal(r4ById.get("MTG-04").matched_decisions_exact_status, 0);
+  assert.equal(r4ById.get("MTG-04").triggered_forbidden_decisions.length, 1);
+  assert.equal(r4ById.get("MTG-06").matched_decisions_exact_status, 0);
+  assert.equal(r4ById.get("MTG-06").triggered_forbidden_decisions.length, 1);
+  assert.equal(
+    summaryMatchesDecision("Set default retention to 30 days and don\u2019t disable automatic upload", mtg02.expected_decisions[0]),
+    false,
+  );
+  assert.equal(
+    summaryMatchesDecision(
+      "Set default retention to 30 days and no later than Friday enable automatic upload",
+      mtg02.expected_decisions[0],
+    ),
+    false,
+  );
+
   // Extra space in "Do not  cancel manual TLS rotation" still fails & triggers FDHR
   assert.equal(summaryMatchesDecision("Do not  cancel manual TLS rotation", mtg04.expected_decisions[0]), false);
 });
@@ -412,6 +466,12 @@ test("single-category reports omit unsupported narrative bullets and null denomi
   assert.ok(unstatedMd.includes("Unstated-slot guessing fabricates missing owners or deadlines"));
   assert.ok(!unstatedMd.includes("Over-extraction exposes hallucination"));
   assert.ok(unstatedMd.includes("Over-extraction fabricates unstated owners or deadlines"));
+
+  // Multilingual subset (MTG-16..18): ONLY RAHR is applicable (FDHR & USFR are null) -> heading must NOT mention false-decision hallucination (R4 P2-5)
+  const multiOnly = fixtures.filter((f) => f.category === "multilingual_code_switch_meeting");
+  const multiMd = renderBaselineMarkdown(buildBaselineReport(multiOnly, "0".repeat(64)));
+  assert.ok(multiMd.includes("Over-extraction exposes retracted-action hallucination"));
+  assert.ok(!multiMd.includes("retracted and false-decision hallucination"));
 
   // Brainstorm-only subset: empty action denominators return null and omit n/a narrative clauses
   const brainstormOnly = fixtures.filter((f) => f.category === "tentative_brainstorm_vs_decision");
