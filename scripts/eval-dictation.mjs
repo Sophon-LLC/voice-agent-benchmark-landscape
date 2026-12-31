@@ -37,13 +37,21 @@ const VALID_ENTITY_TYPES = new Set([
 // extensions like "caféteria" or "10２" are rejected, while Latin entities adjacent to CJK text
 // without spaces remain matchable).
 const NON_CJK_WORD_CHAR_RE = /(?:[\p{N}_]|(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])\p{L})/u;
+const UNICODE_WORD_OR_MARK_RE = /[\p{L}\p{N}\p{M}_]/u;
+const COMBINING_MARK_RE = /\p{M}/u;
 const UNICODE_DIGIT_RE = /\p{N}/u;
-const CURRENCY_OR_SIGN_LEFT_RE = /[+\-\u2212$€£¥,./]/u;
-const IDENT_CONT_LEFT_RE = /[-_./=@#:]/;
-const IDENT_CONT_RIGHT_RE = /[-_=/@]/;
+const CURRENCY_OR_SIGN_LEFT_RE = /[\p{Sc}\p{Pd}+＋.．,，٫٬/／:]/u;
+const DECIMAL_OR_GROUP_SEP_RE = /[.．,，٫٬]/u;
+const PERCENT_RE = /[%％]/u;
+const SLASH_RE = /[/／]/u;
+const DASH_RE = /\p{Pd}/u;
+const IDENT_CONT_LEFT_RE = /[\p{Pd}_./=@#:$＋+]/u;
+const IDENT_CONT_RIGHT_RE = /[\p{Pd}_=/@+$＋]/u;
 const STRUCTURED_LEFT_DELIM_RE =
-  /^[\s([{"'「『（【《<，。、：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
-const STRUCTURED_RIGHT_CONT_RE = /[A-Za-z0-9_/\-#?&=+%~@:]/;
+  /^[\s([{"'`«‹\u201C\u2018「『（【《<，。、：；\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
+const STRUCTURED_CLOSING_DELIM_RE = /^[\s)\]}"'`»›\u201D\u2019」』）】》>]$/u;
+const STRUCTURED_RIGHT_CONT_ALWAYS_RE = /[A-Za-z0-9_/\-#&=+%~@\\]/;
+const STRUCTURED_RIGHT_CONT_IF_FOLLOWED_RE = /[?:;]/;
 
 const KNOWN_CLI_FLAGS = new Set([
   "-h",
@@ -115,6 +123,10 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
   const first = needleCPs[0];
   const last = needleCPs[needleCPs.length - 1];
 
+  // 0. Combining marks directly attached to either edge alter the grapheme/token
+  if (prev && COMBINING_MARK_RE.test(prev)) return false;
+  if (next && COMBINING_MARK_RE.test(next)) return false;
+
   // 1. Universal Unicode non-CJK word/digit continuation guard
   if (NON_CJK_WORD_CHAR_RE.test(first) && prev && NON_CJK_WORD_CHAR_RE.test(prev)) {
     return false;
@@ -128,30 +140,37 @@ function isEntityBoundaryValid(hayCPs, startIdx, endIdx, needleCPs, entityType) 
     if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || CURRENCY_OR_SIGN_LEFT_RE.test(prev))) {
       return false;
     }
-    if (next && NON_CJK_WORD_CHAR_RE.test(next)) return false;
-    if ((next === "." || next === ",") && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
-    if (next === "%" && last !== "%") return false;
-    if (next === "-" && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
+    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || PERCENT_RE.test(next))) return false;
+    if (next && DECIMAL_OR_GROUP_SEP_RE.test(next) && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
+    if (next && SLASH_RE.test(next) && next2 && UNICODE_DIGIT_RE.test(next2)) return false;
+    if (next && DASH_RE.test(next) && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
     return true;
   }
 
   if (entityType === "path" || entityType === "url" || entityType === "email") {
     if (prev && !STRUCTURED_LEFT_DELIM_RE.test(prev)) return false;
-    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || STRUCTURED_RIGHT_CONT_RE.test(next))) return false;
-    if (next === "." && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
+    if (next && (NON_CJK_WORD_CHAR_RE.test(next) || STRUCTURED_RIGHT_CONT_ALWAYS_RE.test(next))) return false;
+    if (next && STRUCTURED_RIGHT_CONT_IF_FOLLOWED_RE.test(next) && next2 && !STRUCTURED_CLOSING_DELIM_RE.test(next2)) {
+      return false;
+    }
+    if ((next === "." || next === "．") && next2 && (UNICODE_WORD_OR_MARK_RE.test(next2) || next2 === "." || next2 === "．")) {
+      return false;
+    }
     return true;
   }
 
   if (entityType === "code_identifier" || entityType === "ticket" || entityType === "product_or_version") {
     if (prev && (NON_CJK_WORD_CHAR_RE.test(prev) || IDENT_CONT_LEFT_RE.test(prev))) return false;
     if (next && (NON_CJK_WORD_CHAR_RE.test(next) || IDENT_CONT_RIGHT_RE.test(next))) return false;
-    if (next === "." && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
+    if ((next === "." || next === "．") && next2 && (UNICODE_WORD_OR_MARK_RE.test(next2) || next2 === "." || next2 === "．")) {
+      return false;
+    }
     return true;
   }
 
-  // Default / person / date / time / safety_negation: prevent hyphenated or dotted token extensions
-  if (prev === "-" && startIdx > 1 && NON_CJK_WORD_CHAR_RE.test(hayCPs[startIdx - 2])) return false;
-  if (next === "-" && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
+  // Default / person / date / time / safety_negation: prevent hyphenated extensions
+  if (prev && DASH_RE.test(prev) && startIdx > 1 && NON_CJK_WORD_CHAR_RE.test(hayCPs[startIdx - 2])) return false;
+  if (next && DASH_RE.test(next) && next2 && NON_CJK_WORD_CHAR_RE.test(next2)) return false;
   return true;
 }
 
@@ -244,8 +263,8 @@ export function validateFixtures(fixtures, { requireBaselineFields = false } = {
         throw new Error(`Fixture line ${line}: ${strField} must be a non-empty string`);
       }
     }
-    if (row.language.trim().length < 2 || row.language !== row.language.trim()) {
-      throw new Error(`Fixture line ${line}: language must be a trimmed string of length >= 2`);
+    if (Array.from(row.language).length < 2 || !/^\S[^\r\n]*\S$/u.test(row.language)) {
+      throw new Error(`Fixture line ${line}: language must be a single-line trimmed string of >= 2 Unicode code points`);
     }
     // Validate optional baseline fields whenever present (even on custom reference corpora)
     for (const optField of baselineOnlyFields) {
@@ -549,15 +568,15 @@ export function renderBaselineMarkdown(
 
   if (rawProfile && overProfile) {
     const corruptedTypes = [...new Set(corruptedCases.flatMap((c) => c.missed_entities.map((m) => m.type)))];
-    const typeDetail =
-      corruptedTypes.length > 0
-        ? ` (affected entity types: ${corruptedTypes.map((t) => mdCode(t)).join(", ")})`
-        : " (no corrupted entities observed in this run)";
     const missedTotal = overProfile.summary.entities_total - overProfile.summary.entities_preserved;
+    const overFinding =
+      missedTotal > 0
+        ? `- **Entity preservation vs. WER (${mdCode(overProfile.profile)})**: Measured \`${overProfile.summary.normalized_wer_pct.toFixed(1)}%\` normalized WER and \`${overProfile.summary.surface_cer_pct.toFixed(1)}%\` surface CER, with \`${missedTotal}\` missed ground-truth entities across \`${overProfile.summary.entity_corrupted_cases}/${overProfile.case_count}\` cases (\`${overProfile.summary.entity_preservation_pct.toFixed(1)}%\` entity preservation; affected entity types: ${corruptedTypes.map((t) => mdCode(t)).join(", ")}).`
+        : `- **Entity preservation vs. WER (${mdCode(overProfile.profile)})**: Measured \`${overProfile.summary.normalized_wer_pct.toFixed(1)}%\` normalized WER, \`${overProfile.summary.surface_cer_pct.toFixed(1)}%\` surface CER, and \`${overProfile.summary.entity_preservation_pct.toFixed(1)}%\` entity preservation (\`${overProfile.summary.entities_preserved}/${overProfile.summary.entities_total}\`; no corrupted entities observed in this run).`;
     lines.push(
       "",
-      `- **Formatting vs. WER gap (${mdCode(rawProfile.profile)})**: Raw unpunctuated ASR output produces \`${rawProfile.summary.surface_cer_pct.toFixed(1)}%\` surface character edit burden and \`${rawProfile.summary.entity_preservation_pct.toFixed(1)}%\` exact entity preservation (\`${rawProfile.summary.entities_preserved}/${rawProfile.summary.entities_total}\`).`,
-      `- **Silent entity corruption gap (${mdCode(overProfile.profile)})**: This rewrite profile records \`${overProfile.summary.normalized_wer_pct.toFixed(1)}%\` normalized WER and \`${overProfile.summary.surface_cer_pct.toFixed(1)}%\` surface CER, yet misses \`${missedTotal}\` ground-truth entities across \`${overProfile.summary.entity_corrupted_cases}/${overProfile.case_count}\` cases (\`${overProfile.summary.entity_preservation_pct.toFixed(1)}%\` entity preservation)${typeDetail}.`,
+      `- **Surface edit burden (${mdCode(rawProfile.profile)})**: Measured \`${rawProfile.summary.surface_cer_pct.toFixed(1)}%\` surface character edit burden, \`${rawProfile.summary.normalized_wer_pct.toFixed(1)}%\` normalized WER, and \`${rawProfile.summary.entity_preservation_pct.toFixed(1)}%\` exact entity preservation (\`${rawProfile.summary.entities_preserved}/${rawProfile.summary.entities_total}\`).`,
+      overFinding,
     );
   }
 
@@ -645,7 +664,7 @@ function readOptionValue(argv, index, flag, { allowDash = false } = {}) {
   if (val === undefined || val === "") {
     throw new Error(`${flag} requires a value`);
   }
-  if (KNOWN_CLI_FLAGS.has(val) || (!allowDash && val.startsWith("-"))) {
+  if (KNOWN_CLI_FLAGS.has(val) || (val.startsWith("-") && !(allowDash && val === "-"))) {
     throw new Error(`${flag} received flag-like token ${val} instead of a value`);
   }
   return val;

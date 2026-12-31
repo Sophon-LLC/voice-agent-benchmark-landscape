@@ -42,24 +42,40 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
   assert.equal(normalizeForWer("Hi Elena, $14,250!"), "hi elena 14 250");
   assert.equal(normalizeForCer("请把 Gemma 4 的 P50 控制在 500 ms。"), "请把gemma4的p50控制在500ms");
 
-  // P1-01 regression matrix: ALL structured & Unicode entity corruptions MUST return 0 matches
+  // P1-01 + R2-P1-01 regression matrix: ALL structured & Unicode entity corruptions MUST return 0 matches
   const mustReject = [
     ["-$14,250", "$14,250", "currency"],
+    ["－$14,250", "$14,250", "currency"],
     ["$250.99", "$250", "currency"],
     ["$2500", "$250", "currency"],
     ["-10 s", "10", "number"],
+    ["－10 s", "10", "number"],
     ["10.5 s", "10", "number"],
+    ["10．5 s", "10", "number"],
+    ["10٫5 s", "10", "number"],
+    ["10/2 s", "10", "number"],
     ["100 s", "10", "number"],
     ["10２ s", "10", "number"],
     ["10% off", "10", "number"],
+    ["10％ off", "10", "number"],
+    ["18.5%%", "18.5%", "number"],
     ["v2.4.1.9", "v2.4.1", "product_or_version"],
+    ["v2.4.1+build.9", "v2.4.1", "product_or_version"],
     ["v20", "v2", "product_or_version"],
     ["---fail-on=high", "--fail-on=high", "code_identifier"],
+    ["auditPdfBytes$2", "auditPdfBytes", "code_identifier"],
+    ["auditPdfBytes\u0338alt", "auditPdfBytes", "code_identifier"],
     ["/tmp/etc/nginx/conf.d/edge.conf.bak", "/etc/nginx/conf.d/edge.conf", "path"],
+    ["/etc/nginx/conf.d/edge.conf.备份", "/etc/nginx/conf.d/edge.conf", "path"],
+    ["/etc/nginx/conf.d/edge.conf..bak", "/etc/nginx/conf.d/edge.conf", "path"],
     ["https://status.example.org/incidents/4092/deleted", "https://status.example.org/incidents/4092", "url"],
+    ["https://status.example.org/incidents/4092;v=2", "https://status.example.org/incidents/4092", "url"],
+    ["https://status.example.org/incidents/4092?x=1", "https://status.example.org/incidents/4092", "url"],
+    ["https://status.example.org/incidents/4092#frag", "https://status.example.org/incidents/4092", "url"],
     ["OPS-847-2", "OPS-847", "ticket"],
     ["prod-us-east-1-dr", "prod-us-east-1", "code_identifier"],
     ["support@example.test.invalid", "support@example.test", "email"],
+    ["support@example.test.公司", "support@example.test", "email"],
     ["caféteria", "café", "person"],
     ["Do not run terraform destroy.", "NOT", "safety_negation"],
     ["aaa", "aa", "code_identifier"],
@@ -72,17 +88,51 @@ test("levenshteinDistance, normalization, entity multiplicity, and type-aware Un
     );
   }
 
-  // Ordinary sentence punctuation and CJK adjacency MUST still match
+  // Ordinary sentence punctuation, typographic quotes, backticks, and CJK adjacency MUST still match (R2-P2-01)
   assert.equal(countEntityOccurrences("Confirm $14,250.", "$14,250", "currency"), 1);
   assert.equal(countEntityOccurrences("Transfer $250 and reserve $250.", "$250", "currency"), 2);
   assert.equal(countEntityOccurrences("Under v2.4.1.", "v2.4.1", "product_or_version"), 1);
   assert.equal(countEntityOccurrences("Check https://status.example.org/incidents/4092.", "https://status.example.org/incidents/4092", "url"), 1);
   assert.equal(countEntityOccurrences("Inspect /etc/nginx/conf.d/edge.conf, please.", "/etc/nginx/conf.d/edge.conf", "path"), 1);
+  assert.equal(countEntityOccurrences("Inspect “/etc/nginx/conf.d/edge.conf” now.", "/etc/nginx/conf.d/edge.conf", "path"), 1);
+  assert.equal(countEntityOccurrences("Update `README.md` today.", "README.md", "path"), 1);
+  assert.equal(countEntityOccurrences("Did you notify support@example.test?", "support@example.test", "email"), 1);
   assert.equal(countEntityOccurrences("Reply to support@example.test.", "support@example.test", "email"), 1);
   assert.equal(countEntityOccurrences("请把Gemma 4 E4B的README.md更新。", "Gemma 4 E4B", "product_or_version"), 1);
   assert.equal(countEntityOccurrences("请把Gemma 4 E4B的README.md更新。", "README.md", "path"), 1);
   assert.equal(countEntityOccurrences("Do NOT run terraform destroy.", "NOT", "safety_negation"), 1);
   assert.equal(countEntityOccurrences("$$$", "$$", "default"), 1);
+});
+
+test("end-to-end evaluator rejects 7 Round-2 structured & fullwidth corruptions via CLI stdin (R2-P1-01 E2E)", async () => {
+  const raw = await readFile(FIXTURES_PATH, "utf8");
+  const fixtures = parseJsonlRows(raw);
+  const preds = fixtures.map((f) => ({ id: f.id, hypothesis: f.reference_text }));
+  const byId = new Map(preds.map((p) => [p.id, p]));
+  byId.get("DICT-01").hypothesis = byId.get("DICT-01").hypothesis.replace("$14,250", "－$14,250");
+  byId.get("DICT-03").hypothesis = byId
+    .get("DICT-03")
+    .hypothesis.replace("v2.4.1", "v2.4.1+build.9")
+    .replace("auditPdfBytes", "auditPdfBytes$2");
+  byId.get("DICT-04").hypothesis = byId
+    .get("DICT-04")
+    .hypothesis.replace("/incidents/4092", "/incidents/4092;v=2")
+    .replace("edge.conf", "edge.conf.备份");
+  byId.get("DICT-10").hypothesis = byId.get("DICT-10").hypothesis.replace("10 s", "10．5 s");
+  byId.get("DICT-14").hypothesis = byId.get("DICT-14").hypothesis.replace("support@example.test", "support@example.test.公司");
+
+  const stdinPayload = `${preds.map((p) => JSON.stringify(p)).join("\n")}\n`;
+  const run = spawnSync(
+    process.execPath,
+    [scriptPath, "--predictions", "-", "--format", "json", "--profile", "r2-7-corruptions"],
+    { input: stdinPayload, encoding: "utf8" },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  const res = JSON.parse(run.stdout);
+  assert.equal(res.summary.entities_preserved, 47);
+  assert.equal(res.summary.entities_total, 54);
+  assert.equal(res.summary.entity_preservation_pct, 87);
+  assert.equal(res.summary.entity_corrupted_cases, 5);
 });
 
 test("end-to-end evaluator rejects 5 structured corruptions across oracle predictions (P1-01 E2E)", async () => {
@@ -179,10 +229,12 @@ test("validateFixtures and evaluatePredictions fail closed on NFC duplicates, sc
     /duplicate entity text.*NFC/,
   );
 
-  // P2-01: language length < 2 or untrimmed MUST be rejected
-  const badLang = structuredClone(fixtures);
-  badLang[0].language = "x";
-  assert.throws(() => validateFixtures(badLang, { requireBaselineFields: true }), /language must be a trimmed string/);
+  // P2-01 + R2-P2-02: language codepoint length < 2, untrimmed, or multiline MUST be rejected
+  for (const invalidLang of ["x", " en", "𠮷", "e\nn", "a\rb"]) {
+    const badLang = structuredClone(fixtures);
+    badLang[0].language = invalidLang;
+    assert.throws(() => validateFixtures(badLang, { requireBaselineFields: true }), /language must be a single-line trimmed string/);
+  }
 
   // P2-02: malformed optional baseline fields on custom fixtures MUST be rejected when present
   assert.throws(
@@ -235,15 +287,20 @@ test("baseline Markdown derives corrupted entity types dynamically (zero hardcod
   const md = renderBaselineMarkdown(mutated);
   assert.match(md, /no corrupted entities observed in this run/);
   assert.doesNotMatch(md, /safety_negation/);
+  assert.doesNotMatch(md, /Raw unpunctuated ASR output/);
+  assert.doesNotMatch(md, /Silent entity corruption gap/);
 });
 
 test("CLI --check-baseline, strict flag validation, and stdin predictions work in read-only environments", async () => {
   const checkRes = await execFileAsync(process.execPath, [scriptPath, "--check-baseline"]);
   assert.match(checkRes.stdout, /Verified 3 dictation baseline artifacts/);
 
-  // P2-03: reject missing/flag-like option values and incompatible mode+eval options
+  // P2-03 + R2-P2-03: reject missing/flag-like option values (only literal "-" allowed for stdin) and incompatible flags
   assert.throws(() => parseCliArgs(["--write-baseline", "--check-baseline"]), /Conflicting modes/);
   assert.throws(() => parseCliArgs(["--check-baseline", "--profile", "--write-baseline"]), /flag-like token/);
+  assert.throws(() => parseCliArgs(["--predictions", "--bogus"]), /flag-like token/);
+  assert.throws(() => parseCliArgs(["--predictions", "-x"]), /flag-like token/);
+  assert.throws(() => parseCliArgs(["--predictions", "--"]), /flag-like token/);
   assert.throws(() => parseCliArgs(["--check-baseline", "--references", "nonexistent.jsonl"]), /cannot be combined/);
   assert.throws(() => parseCliArgs(["--check-baseline", "--format", "json"]), /cannot be combined/);
   assert.throws(() => parseCliArgs(["--bogus"]), /Unknown argument/);

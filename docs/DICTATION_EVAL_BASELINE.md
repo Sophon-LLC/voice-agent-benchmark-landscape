@@ -12,8 +12,8 @@
 | `raw_asr_unformatted` | `70.6%` | `73.8%` | `80.6%` | `126.7%` | **`1.9%`** (`1/54`) | `16/16` | `0.0%` (`0/16`) |
 | `over_aggressive_rewrite` | `4.7%` | `3.2%` | `2.9%` | `6.4%` | **`87.0%`** (`47/54`) | `6/16` | `62.5%` (`10/16`) |
 
-- **Formatting vs. WER gap (`raw_asr_unformatted`)**: Raw unpunctuated ASR output produces `80.6%` surface character edit burden and `1.9%` exact entity preservation (`1/54`).
-- **Silent entity corruption gap (`over_aggressive_rewrite`)**: This rewrite profile records `4.7%` normalized WER and `2.9%` surface CER, yet misses `7` ground-truth entities across `6/16` cases (`87.0%` entity preservation) (affected entity types: `currency`, `date`, `product_or_version`, `number`, `safety_negation`).
+- **Surface edit burden (`raw_asr_unformatted`)**: Measured `80.6%` surface character edit burden, `70.6%` normalized WER, and `1.9%` exact entity preservation (`1/54`).
+- **Entity preservation vs. WER (`over_aggressive_rewrite`)**: Measured `4.7%` normalized WER and `2.9%` surface CER, with `7` missed ground-truth entities across `6/16` cases (`87.0%` entity preservation; affected entity types: `currency`, `date`, `product_or_version`, `number`, `safety_negation`).
 
 ## 2. Entity Corruptions Observed on `over_aggressive_rewrite` (`6` Cases)
 
