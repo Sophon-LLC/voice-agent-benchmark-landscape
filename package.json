@@ -20,6 +20,9 @@
     "eval:meeting": "node scripts/eval-meeting-notes.mjs",
     "eval:meeting:baseline": "node scripts/eval-meeting-notes.mjs --write-baseline",
     "eval:meeting:check": "node scripts/eval-meeting-notes.mjs --check-baseline",
+    "eval:cross-app": "node scripts/eval-cross-app-voice-action.mjs",
+    "eval:cross-app:baseline": "node scripts/eval-cross-app-voice-action.mjs --write-baseline",
+    "eval:cross-app:check": "node scripts/eval-cross-app-voice-action.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"
