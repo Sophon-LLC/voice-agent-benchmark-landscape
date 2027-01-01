@@ -9,7 +9,7 @@ Real-time voice agents frequently fail not on single-turn ASR accuracy, but on *
 - **Hesitation endpointing (4 fixtures)**: Fixed 500 ms VAD (`aggressive_vad_no_cancel`) triggers premature cutoffs on **100.0%** of mid-sentence pauses, whereas semantic pause-aware controllers drop `PER` to **0.0%**.
 - **In-flight tool cancellation (8 fixtures)**: Halting TTS without transactional queue cancellation leaves **100.0%** orphan executions (`OTER`) in `duplex_echo_aware_no_revision`, while `reference_duplex_controller` reaches **0.0%** `OTER` with `TTFC p50/p95` of **195 / 220 ms**.
 - **Mid-turn slot superseding (4 fixtures)**: Without explicit stale-slot eviction, **100.0%** of barge-in revisions retain superseded pre-interruption values (`SSCR`), compared to **0.0%** under `reference_duplex_controller`.
-- **Acoustic & multi-speaker isolation (3 backchannel + 5 echo/crosstalk fixtures)**: Energy-triggered VAD suffers **100.0%** `BFIR` and **100.0%** `ESFR`; adding front-end AEC/backchannel gating drops `BFIR` to **0.0%** and `ESFR` to **20.0%**, while speaker-diarized active-command isolation reaches **0.0%**.
+- **Acoustic & multi-speaker isolation (3 backchannel + 5 echo/crosstalk)**: Energy-triggered VAD suffers **100.0%** `BFIR` and **100.0%** `ESFR`; adding front-end AEC/backchannel gating drops `BFIR` to **0.0%** and `ESFR` to **20.0%**, while speaker-diarized active-command isolation reaches **0.0%**.
 
 ## 1. Profile Comparison Matrix
 

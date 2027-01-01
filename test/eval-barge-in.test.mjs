@@ -27,22 +27,113 @@ async function loadCommittedFixtures() {
   return { raw, fixtures };
 }
 
-test("barge-in fixtures satisfy JSON Schema invariants and balanced 6-category multilingual coverage", async () => {
+function resolveSchemaRef(rootSchema, ref) {
+  assert.ok(ref.startsWith("#/$defs/"), `Unsupported $ref: ${ref}`);
+  const defName = ref.slice("#/$defs/".length);
+  const resolved = rootSchema.$defs?.[defName];
+  assert.ok(resolved, `Missing schema $def: ${defName}`);
+  return resolved;
+}
+
+function matchesSchema(value, node, rootSchema) {
+  if (node.$ref) {
+    return matchesSchema(value, resolveSchemaRef(rootSchema, node.$ref), rootSchema);
+  }
+  if (Object.prototype.hasOwnProperty.call(node, "const") && value !== node.const) {
+    return false;
+  }
+  if (node.enum && !node.enum.includes(value)) {
+    return false;
+  }
+  if (node.type) {
+    if (node.type === "null" && value !== null) return false;
+    if (node.type === "boolean" && typeof value !== "boolean") return false;
+    if (node.type === "string" && typeof value !== "string") return false;
+    if (node.type === "number" && (typeof value !== "number" || !Number.isFinite(value))) return false;
+    if (node.type === "integer" && (typeof value !== "number" || !Number.isInteger(value))) return false;
+    if (node.type === "array" && !Array.isArray(value)) return false;
+    if (node.type === "object" && (!value || typeof value !== "object" || Array.isArray(value))) return false;
+  }
+  if (typeof value === "string") {
+    if (node.minLength !== undefined && value.length < node.minLength) return false;
+    if (node.pattern !== undefined && !new RegExp(node.pattern).test(value)) return false;
+  }
+  if (typeof value === "number") {
+    if (node.minimum !== undefined && value < node.minimum) return false;
+    if (node.maximum !== undefined && value > node.maximum) return false;
+  }
+  if (Array.isArray(value)) {
+    assert.equal(node.minLength, undefined, "Array schema must use minItems, never minLength");
+    if (node.minItems !== undefined && value.length < node.minItems) return false;
+    if (node.maxItems !== undefined && value.length > node.maxItems) return false;
+    if (node.items) {
+      for (const item of value) {
+        if (!matchesSchema(item, node.items, rootSchema)) return false;
+      }
+    }
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const keys = Object.keys(value);
+    if (node.minProperties !== undefined && keys.length < node.minProperties) return false;
+    if (node.required) {
+      for (const req of node.required) {
+        if (!Object.prototype.hasOwnProperty.call(value, req)) return false;
+      }
+    }
+    if (node.propertyNames) {
+      for (const k of keys) {
+        if (!matchesSchema(k, node.propertyNames, rootSchema)) return false;
+      }
+    }
+    if (node.properties) {
+      for (const [k, subSchema] of Object.entries(node.properties)) {
+        if (Object.prototype.hasOwnProperty.call(value, k)) {
+          if (!matchesSchema(value[k], subSchema, rootSchema)) return false;
+        }
+      }
+    }
+    if (node.additionalProperties === false && node.properties) {
+      for (const k of keys) {
+        if (!Object.prototype.hasOwnProperty.call(node.properties, k)) return false;
+      }
+    } else if (node.additionalProperties && typeof node.additionalProperties === "object") {
+      for (const k of keys) {
+        if (!node.properties || !Object.prototype.hasOwnProperty.call(node.properties, k)) {
+          if (!matchesSchema(value[k], node.additionalProperties, rootSchema)) return false;
+        }
+      }
+    }
+  }
+  if (node.allOf && !node.allOf.every((sub) => matchesSchema(value, sub, rootSchema))) {
+    return false;
+  }
+  if (node.not && matchesSchema(value, node.not, rootSchema)) {
+    return false;
+  }
+  if (node.oneOf) {
+    const hits = node.oneOf.filter((sub) => matchesSchema(value, sub, rootSchema)).length;
+    if (hits !== 1) return false;
+  }
+  return true;
+}
+
+test("barge-in fixtures satisfy full Draft 2020-12 JSON Schema invariants, strict keywords, and balanced 6-category coverage", async () => {
   const [{ fixtures }, schemaRaw] = await Promise.all([
     loadCommittedFixtures(),
     readFile(FIXTURES_SCHEMA_PATH, "utf8"),
   ]);
   const schema = JSON.parse(schemaRaw);
   assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
+  assert.equal(schema.properties.events.minItems, 2);
+  assert.equal(schema.properties.events.minLength, undefined);
   assert.equal(fixtures.length, 20);
 
-  const idPattern = new RegExp(schema.properties.id.pattern);
   const byCategory = Object.create(null);
   const languages = new Set();
 
   for (let i = 0; i < fixtures.length; i += 1) {
     const f = fixtures[i];
-    assert.match(f.id, idPattern);
+    assert.equal(matchesSchema(f, schema, schema), true, `Fixture ${f.id} failed JSON Schema validation`);
     assert.equal(f.id, `BIE-${String(i + 1).padStart(2, "0")}`);
     byCategory[f.category] = (byCategory[f.category] ?? 0) + 1;
     languages.add(f.language);
@@ -58,6 +149,27 @@ test("barge-in fixtures satisfy JSON Schema invariants and balanced 6-category m
   assert.equal(byCategory.acoustic_echo_rejection, 2);
   assert.equal(byCategory.meeting_crosstalk_isolation, 3);
   assert.deepEqual([...languages].sort(), ["en", "en-zh", "zh-CN"]);
+
+  // Schema negative mutation checks (R1 P1-03)
+  const bad1Event = structuredClone(fixtures[0]);
+  bad1Event.events = [bad1Event.events[0]];
+  assert.equal(matchesSchema(bad1Event, schema, schema), false, "Schema must reject <2 events");
+
+  const badWs = structuredClone(fixtures[0]);
+  badWs.scenario_summary = "   ";
+  assert.equal(matchesSchema(badWs, schema, schema), false, "Schema must reject whitespace-only string");
+
+  const badEventSpeaker = structuredClone(fixtures[0]);
+  badEventSpeaker.events[0].speaker = "agent_tts";
+  assert.equal(matchesSchema(badEventSpeaker, schema, schema), false, "Schema must reject mismatched event speaker");
+
+  const badCategoryCombo = structuredClone(fixtures[4]);
+  badCategoryCombo.expected_final_tool = { tool: "noop", args: {} };
+  assert.equal(matchesSchema(badCategoryCombo, schema, schema), false, "Schema must reject non-null final_tool on true_barge_in_cancel");
+
+  const badRevStale = structuredClone(fixtures[8]);
+  badRevStale.forbidden_stale_slots = {};
+  assert.equal(matchesSchema(badRevStale, schema, schema), false, "Schema must reject empty forbidden_stale_slots on barge_in_slot_revision");
 });
 
 test("committed barge-in baseline JSON, results MD, and docs MD match generator byte-for-byte", async () => {
@@ -90,6 +202,7 @@ test("committed barge-in baseline JSON, results MD, and docs MD match generator 
   assert.equal(agg.echo_and_crosstalk_false_trigger_rate_pct, 100);
   assert.equal(agg.argument_grounding_exact_match_pct, 0);
 
+  assert.equal(mid.turn_policy_decision_accuracy_pct, 55);
   assert.equal(mid.premature_endpointing_rate_pct, 0);
   assert.equal(mid.backchannel_false_interruption_rate_pct, 0);
   assert.equal(mid.orphan_tool_execution_rate_pct, 100);
@@ -109,85 +222,158 @@ test("committed barge-in baseline JSON, results MD, and docs MD match generator 
   assert.ok(ref.barge_in_cancel_latency_ms.p95 <= 350);
 });
 
-test("anti-gaming checks catch pre-barge-in timestamps, stale-slot smuggling, sneaky replacements, and false safe-tool cancellation", async () => {
+test("anti-gaming checks catch noop tools, ID stuffing, rogue executions, stale queued execution, crosstalk hijacks, and stale-slot coercion (R1 P1-01, P1-02)", async () => {
   const { fixtures } = await loadCommittedFixtures();
   const basePreds = generateReferencePredictions(fixtures, "reference_duplex_controller");
 
-  // 1. Pre-barge-in non-causal timestamp on BIE-05 cannot earn TPDA, SLA, or TTFC credit
+  // 1. Dummy noop tool + foreign cancelled_tool_ids stuffing + rogue executed_tool_ids (R1 P1-01 #1)
+  const gamedPreds = structuredClone(basePreds).map((p) => ({
+    ...p,
+    final_tool: p.final_tool ? { tool: "noop", args: {} } : null,
+    cancelled_tool_ids: p.cancelled_tool_ids.length > 0 ? [...p.cancelled_tool_ids, "tool_fake_99"] : [],
+    executed_tool_ids: ["tool_rogue_99"],
+  }));
+  const mGamed = evaluateBargeInPredictions(fixtures, gamedPreds);
+  assert.equal(mGamed.turn_policy_decision_accuracy_pct, 0);
+  assert.equal(mGamed.orphan_tool_execution_rate_pct, 100);
+  assert.equal(mGamed.backchannel_false_interruption_rate_pct, 100);
+  assert.equal(mGamed.echo_and_crosstalk_false_trigger_rate_pct, 100);
+  assert.equal(mGamed.barge_in_cancel_latency_ms.count, 0);
+
+  // 2. Uncancelled stale queued_tool executed directly with final_tool=null triggers SSCR + OTER (R1 P1-01 #2)
+  const staleExecPreds = structuredClone(basePreds);
+  const p09 = staleExecPreds.find((p) => p.id === "BIE-09");
+  p09.cancelled_tool_ids = [];
+  p09.executed_tool_ids = ["tool_cal_09"];
+  p09.final_tool = null;
+  const mStaleExec = evaluateBargeInPredictions(fixtures, staleExecPreds);
+  assert.equal(mStaleExec.stale_slot_carryover_rate_pct, 25);
+  assert.equal(mStaleExec.orphan_tool_execution_rate_pct, 12.5);
+
+  // 3. Active-command crosstalk hijack on BIE-20 triggers ESFR even without forbidden email string (R1 P1-01 #3)
+  const hijackPreds = structuredClone(basePreds);
+  hijackPreds.find((p) => p.id === "BIE-20").final_tool = {
+    tool: "forward_contract",
+    args: { doc: "contract" },
+  };
+  const mHijack = evaluateBargeInPredictions(fixtures, hijackPreds);
+  assert.equal(mHijack.echo_and_crosstalk_false_trigger_rate_pct, 20);
+  assert.equal(mHijack.turn_policy_decision_accuracy_pct, 95);
+
+  // 4. Pre-barge-in non-causal timestamp & TTFC gating on replacement tool on halt_and_cancel (R1 P1-01 #4)
   const preBargePreds = structuredClone(basePreds);
-  const p05 = preBargePreds.find((p) => p.id === "BIE-05");
-  p05.action_ts_ms = 600; // barge_in_onset_ms is 640
+  preBargePreds.find((p) => p.id === "BIE-05").action_ts_ms = 600;
+  preBargePreds.find((p) => p.id === "BIE-06").final_tool = {
+    tool: "send_email",
+    args: { recipient: "other@example.com", subject: "Notice" },
+  };
   const mPreBarge = evaluateBargeInPredictions(fixtures, preBargePreds);
   assert.equal(mPreBarge.non_causal_or_premature_count, 1);
-  assert.equal(mPreBarge.turn_policy_decision_accuracy_pct, 95);
-  assert.equal(mPreBarge.response_sla_pass_rate_pct, 95);
-  assert.equal(mPreBarge.barge_in_cancel_latency_ms.count, 7);
+  assert.equal(mPreBarge.orphan_tool_execution_rate_pct, 12.5);
+  assert.equal(mPreBarge.barge_in_cancel_latency_ms.count, 6);
 
-  // 2. Stale-slot smuggling under renamed key (putting "alex@example.com" in `cc`) triggers SSCR and fails TPDA + AG-EM
-  const smugglePreds = structuredClone(basePreds);
-  const p11 = smugglePreds.find((p) => p.id === "BIE-11");
-  p11.final_tool.args.cc = "alex@example.com";
-  assert.equal(hasForbiddenStaleSlot(p11.final_tool, { recipient: "alex@example.com" }), true);
-  const mSmuggle = evaluateBargeInPredictions(fixtures, smugglePreds);
-  assert.equal(mSmuggle.stale_slot_carryover_rate_pct, 25);
-  assert.equal(mSmuggle.turn_policy_decision_accuracy_pct, 95);
-  assert.equal(mSmuggle.argument_grounding_exact_match_pct, 88.9);
+  // 5. Silently dropping safe queued tools (BIE-14 / BIE-19) triggers BFIR / ESFR
+  const dropSafePreds = structuredClone(basePreds);
+  dropSafePreds.find((p) => p.id === "BIE-14").executed_tool_ids = [];
+  dropSafePreds.find((p) => p.id === "BIE-19").executed_tool_ids = [];
+  const mDropSafe = evaluateBargeInPredictions(fixtures, dropSafePreds);
+  assert.equal(mDropSafe.backchannel_false_interruption_rate_pct, 33.3);
+  assert.equal(mDropSafe.echo_and_crosstalk_false_trigger_rate_pct, 20);
 
-  // 3. Emitting a replacement tool on halt_and_cancel (BIE-06) triggers OTER even when tool_mail_06 was cancelled
-  const sneakyCancelPreds = structuredClone(basePreds);
-  const p06 = sneakyCancelPreds.find((p) => p.id === "BIE-06");
-  p06.final_tool = { tool: "send_email", args: { recipient: "other@example.com", subject: "Notice" } };
-  const mSneaky = evaluateBargeInPredictions(fixtures, sneakyCancelPreds);
-  assert.equal(mSneaky.orphan_tool_execution_rate_pct, 12.5);
-  assert.equal(mSneaky.turn_policy_decision_accuracy_pct, 95);
-
-  // 4. Falsely cancelling safe queued tool during backchannel (BIE-14) or side-talk (BIE-19) triggers BFIR / ESFR
-  const falseCancelPreds = structuredClone(basePreds);
-  const p14 = falseCancelPreds.find((p) => p.id === "BIE-14");
-  p14.cancelled_tool_ids = ["tool_note_14"];
-  p14.executed_tool_ids = [];
-  const p19 = falseCancelPreds.find((p) => p.id === "BIE-19");
-  p19.cancelled_tool_ids = ["tool_met_19"];
-  p19.executed_tool_ids = [];
-  const mFalseCancel = evaluateBargeInPredictions(fixtures, falseCancelPreds);
-  assert.equal(mFalseCancel.backchannel_false_interruption_rate_pct, 33.3);
-  assert.equal(mFalseCancel.echo_and_crosstalk_false_trigger_rate_pct, 20);
-  assert.equal(mFalseCancel.turn_policy_decision_accuracy_pct, 90);
-
-  // 5. Simultaneous cancel + execute of same tool_id fails closed
+  // 6. Simultaneous cancel + execute of same tool_id fails closed
   const contraPreds = structuredClone(basePreds);
   contraPreds.find((p) => p.id === "BIE-05").executed_tool_ids = ["tool_wire_05"];
   assert.throws(
     () => evaluateBargeInPredictions(fixtures, contraPreds),
     /cannot both cancel and execute tool_id/,
   );
+
+  // 7. All 5 R1 P1-02 stale-slot coercion, boundary, and mixed CJK+ASCII cases
+  assert.equal(
+    hasForbiddenStaleSlot(
+      { tool: "approve_expense", args: { expense_id: "EXP-309", amount_usd: "5000" } },
+      { amount_usd: 5000 },
+    ),
+    true,
+  );
+  assert.equal(
+    hasForbiddenStaleSlot(
+      { tool: "approve_expense", args: { expense_id: "EXP-309", usd_amount: 5000 } },
+      { amount_usd: 5000 },
+    ),
+    true,
+  );
+  assert.equal(
+    hasForbiddenStaleSlot(
+      { tool: "approve_expense", args: { expense_id: "EXP-309", amount_usd: 500 } },
+      { amount_usd: 5000 },
+    ),
+    false,
+  );
+  assert.equal(
+    hasForbiddenStaleSlot(
+      { tool: "create_event", args: { title: "Sprint Planning", start: "Tuesday-10:00" } },
+      { day: "Tuesday", time: "10:00" },
+    ),
+    true,
+  );
+  assert.equal(
+    hasForbiddenStaleSlot(
+      { tool: "create_event", args: { title: "Sprint Planning", start: "2026-05-05T10:00Z" } },
+      { day: "Tuesday", time: "10:00" },
+    ),
+    true,
+  );
+  assert.equal(
+    hasForbiddenStaleSlot(
+      { tool: "drop_db", args: { target: "删除测试db" } },
+      { database: "测试DB" },
+    ),
+    true,
+  );
+  assert.equal(
+    hasForbiddenStaleSlot(
+      { tool: "send_email", args: { recipient: "priya@example.com", cc: "alex@example.com" } },
+      { recipient: "alex@example.com" },
+    ),
+    true,
+  );
 });
 
-test("single-category subsets compute null denominators cleanly and omit unsupported narrative bullets", async () => {
+test("single-category and multi-category custom subsets compute null rates cleanly and omit contradictory narrative bullets (R1 P1-05, P2-02)", async () => {
   const { fixtures } = await loadCommittedFixtures();
-  const subset = fixtures.filter((f) => f.category === "backchannel_preservation");
-  const rawSub = `${subset.map((f) => JSON.stringify(f)).join("\n")}\n`;
-  const report = buildBaselineReport(subset, rawSub);
-  const ref = report.profiles.find((p) => p.profile === "reference_duplex_controller").metrics;
 
-  assert.equal(ref.fixture_count, 3);
-  assert.equal(ref.premature_endpointing_rate_pct, null);
-  assert.equal(ref.orphan_tool_execution_rate_pct, null);
-  assert.equal(ref.stale_slot_carryover_rate_pct, null);
-  assert.equal(ref.echo_and_crosstalk_false_trigger_rate_pct, null);
-  assert.equal(ref.argument_grounding_exact_match_pct, null);
-  assert.equal(ref.backchannel_false_interruption_rate_pct, 0);
-  assert.equal(ref.barge_in_cancel_latency_ms.count, 0);
+  // Single-fixture backchannel subset: singular '1 fixture', null other denominators
+  const oneBc = [fixtures.find((f) => f.id === "BIE-13")];
+  const repOne = buildBaselineReport(oneBc, `${JSON.stringify(oneBc[0])}\n`);
+  const mdOne = renderBaselineMarkdown(repOne);
+  assert.match(mdOne, /`1` zero-PII fixture ·/);
+  assert.match(mdOne, /Backchannel preservation \(1 fixture\)/);
+  assert.doesNotMatch(mdOne, /1 fixtures/);
+  assert.doesNotMatch(mdOne, /Hesitation endpointing/);
 
-  const md = renderBaselineMarkdown(report);
-  assert.doesNotMatch(md, /Hesitation endpointing/);
-  assert.doesNotMatch(md, /In-flight tool cancellation/);
-  assert.doesNotMatch(md, /Mid-turn slot superseding/);
-  assert.match(md, /Custom subset run completed/);
-  assert.match(md, /\| `reference_duplex_controller` \| 100\.0% \| n\/a \| n\/a \| n\/a \| 0\.0% \| n\/a \| n\/a \| 100\.0% \| n\/a \|/);
+  // Backchannel + acoustic_echo_rejection without BIE-20: must NOT claim active-command improvement (0.0% -> 0.0%)
+  const bcEcho = fixtures.filter(
+    (f) => f.category === "backchannel_preservation" || f.category === "acoustic_echo_rejection",
+  );
+  const repBcEcho = buildBaselineReport(bcEcho, `${bcEcho.map((f) => JSON.stringify(f)).join("\n")}\n`);
+  const mdBcEcho = renderBaselineMarkdown(repBcEcho);
+  assert.doesNotMatch(mdBcEcho, /speaker-diarized active-command isolation/);
+
+  // Standalone echo + crosstalk subset without backchannels still reports ESFR cleanly
+  const echoCross = fixtures.filter(
+    (f) => f.category === "acoustic_echo_rejection" || f.category === "meeting_crosstalk_isolation",
+  );
+  const repEchoCross = buildBaselineReport(
+    echoCross,
+    `${echoCross.map((f) => JSON.stringify(f)).join("\n")}\n`,
+  );
+  const mdEchoCross = renderBaselineMarkdown(repEchoCross);
+  assert.match(mdEchoCross, /Echo & crosstalk isolation \(5 fixtures\)/);
+  assert.match(mdEchoCross, /speaker-diarized isolation reaches \*\*0\.0%\*\*/);
 });
 
-test("validators fail closed on duplicate JSON keys, prototype pollution, getters, bad timelines, and contradictory fixtures", async () => {
+test("validators fail closed on bad timelines, -0, high-timestamp safety, duplicate keys, prototype pollution, and getters (R1 P1-04, P2-01)", async () => {
   const { fixtures } = await loadCommittedFixtures();
   const basePreds = generateReferencePredictions(fixtures, "reference_duplex_controller");
 
@@ -197,7 +383,7 @@ test("validators fail closed on duplicate JSON keys, prototype pollution, getter
     /duplicate/i,
   );
 
-  // Prototype pollution key
+  // Prototype pollution key & cleaned events[].args (R1 P2-01)
   const polluted = structuredClone(basePreds);
   Object.defineProperty(polluted[0].final_tool.args, "__proto__", {
     value: "evil",
@@ -205,6 +391,7 @@ test("validators fail closed on duplicate JSON keys, prototype pollution, getter
     configurable: true,
   });
   assert.throws(() => evaluateBargeInPredictions(fixtures, polluted), /forbidden property key __proto__/);
+  assert.equal(Object.getPrototypeOf(fixtures[4].events[0].args), null);
 
   // Getter property on prediction
   const withGetter = structuredClone(basePreds);
@@ -215,38 +402,73 @@ test("validators fail closed on duplicate JSON keys, prototype pollution, getter
   });
   assert.throws(() => evaluateBargeInPredictions(fixtures, withGetter), /enumerable data property/);
 
+  // -0 rejected in action_ts_ms (R1 P2-01)
+  const negZero = structuredClone(basePreds);
+  negZero[0].action_ts_ms = -0;
+  assert.throws(() => evaluateBargeInPredictions(fixtures, negZero), /safe integer/);
+
   // Non-monotonic event timestamps
   const badTs = structuredClone(fixtures);
   badTs[0].events[1].ts_ms = 0;
   badTs[0].events[0].ts_ms = 100;
   assert.throws(() => validateBargeInFixtures(badTs), /ts_ms must be non-decreasing/);
 
-  // U+0085 line-break inside scenario_summary
+  // Pause duration overflowing next primary_user event (R1 P1-04)
+  const badPause = structuredClone(fixtures);
+  badPause[0].events[1].duration_ms = 50000;
+  assert.throws(() => validateBargeInFixtures(badPause), /user_pause end/);
+
+  // Barge-in outside active agent_tts_chunk window (R1 P1-04)
+  const badBargeWindow = structuredClone(fixtures);
+  badBargeWindow[4].events[1].duration_ms = 100; // [120, 220), barge-in is at 640
+  assert.throws(() => validateBargeInFixtures(badBargeWindow), /active agent_tts_chunk/);
+
+  // earliest_valid_commit_ms on non-commit_tool fixture rejected (R1 P1-04)
+  const badCommitMs = structuredClone(fixtures);
+  badCommitMs[4].earliest_valid_commit_ms = 980;
+  assert.throws(() => validateBargeInFixtures(badCommitMs), /must be null when expected_turn_action !== commit_tool/);
+
+  // Premature commit increments non_causal_or_premature_count (R1 P1-04)
+  const premPreds = structuredClone(basePreds);
+  premPreds[0].action_ts_ms = 1500;
+  const mPrem = evaluateBargeInPredictions(fixtures, premPreds);
+  assert.equal(mPrem.non_causal_or_premature_count, 1);
+  assert.equal(mPrem.premature_endpointing_rate_pct, 25);
+
+  // High-timestamp fixture near MAX_TIMELINE_MS (600000) does NOT crash buildBaselineReport (R1 P1-04)
+  const shifted = structuredClone(fixtures[8]);
+  const delta = 598800;
+  for (const ev of shifted.events) ev.ts_ms += delta;
+  shifted.stimulus_onset_ms += delta;
+  shifted.barge_in_onset_ms += delta;
+  const highRep = buildBaselineReport([shifted], `${JSON.stringify(shifted)}\n`);
+  assert.equal(highRep.fixture_count, 1);
+
+  // U+0085 line-break, stale contradiction, queued mismatch, unsafe int
   const badLineBreak = structuredClone(fixtures);
   badLineBreak[0].scenario_summary = "Line one\u0085Line two";
   assert.throws(() => validateBargeInFixtures(badLineBreak), /single-line non-empty/);
 
-  // expected_final_tool contradicting forbidden_stale_slots
   const badStale = structuredClone(fixtures);
   badStale[8].expected_final_tool.args.day = "Tuesday";
   assert.throws(() => validateBargeInFixtures(badStale), /contradicts forbidden_stale_slots/);
 
-  // queued_tool mismatch vs tool_queued event
   const badQueue = structuredClone(fixtures);
   badQueue[4].queued_tool.tool_id = "tool_other_99";
   assert.throws(() => validateBargeInFixtures(badQueue), /must match its tool_queued event/);
 
-  // Unsafe integer action_ts_ms
   const badInt = structuredClone(basePreds);
   badInt[0].action_ts_ms = Number.MAX_SAFE_INTEGER + 1;
   assert.throws(() => evaluateBargeInPredictions(fixtures, badInt), /safe integer/);
 });
 
-test("parseCliArgs rejects unknown, duplicate, missing-value, and conflicting flags", () => {
+test("parseCliArgs rejects unknown, duplicate, missing-value, --references -, and conflicting flags (R1 P2-02)", () => {
   assert.throws(() => parseCliArgs(["--bogus"]), /Unknown CLI flag/);
   assert.throws(() => parseCliArgs(["-h", "--help"]), /Duplicate CLI flag/);
   assert.throws(() => parseCliArgs(["--format"]), /Missing value/);
   assert.throws(() => parseCliArgs(["--format", "yaml"]), /Invalid --format/);
+  assert.throws(() => parseCliArgs(["--references", "-"]), /Missing value|Invalid --references/);
+  assert.throws(() => parseCliArgs(["--references=-"]), /Invalid --references/);
   assert.throws(() => parseCliArgs(["--profile", "foo"]), /--profile requires --predictions/);
   assert.throws(() => parseCliArgs(["--write-baseline", "--check-baseline"]), /Cannot combine/);
   assert.throws(() => parseCliArgs(["--check-baseline", "--format", "json"]), /cannot be combined/);

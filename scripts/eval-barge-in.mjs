@@ -119,6 +119,11 @@ const KNOWN_CLI_FLAGS = new Set([
 const MAX_TIMELINE_MS = 600000;
 const MIN_SLA_MS = 50;
 const MAX_SLA_MS = 5000;
+const MAX_ACTION_TS_MS = MAX_TIMELINE_MS + MAX_SLA_MS;
+
+function pluralizeFixtures(count) {
+  return count === 1 ? "1 fixture" : `${count} fixtures`;
+}
 
 function rateOrNull(numerator, denominator) {
   return denominator === 0 ? null : roundRatePct(numerator, denominator);
@@ -200,7 +205,13 @@ function assertExactKeys(obj, requiredKeys, allowedSet, label) {
 }
 
 function assertSafeIntInRange(value, min, max, label) {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) {
+  if (
+    typeof value !== "number" ||
+    Object.is(value, -0) ||
+    !Number.isSafeInteger(value) ||
+    value < min ||
+    value > max
+  ) {
     throw new Error(`${label} must be a safe integer in [${min}, ${max}]`);
   }
 }
@@ -262,28 +273,59 @@ function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function stringContainsForbiddenString(normArg, fVal) {
+  if (normArg.toLowerCase() === fVal.toLowerCase()) return true;
+  if (fVal.length < 2) return false;
+  if (/^[A-Za-z]+$/.test(fVal)) {
+    return new RegExp(`(?:^|[^A-Za-z0-9])${escapeRegExp(fVal)}(?=$|[^A-Za-z0-9])`, "i").test(normArg);
+  }
+  if (/^\d{1,2}:\d{2}$/.test(fVal)) {
+    return new RegExp(`(?:^|[^0-9:])${escapeRegExp(fVal)}(?=$|[^0-9])`).test(normArg);
+  }
+  if (/^[\x20-\x7e]+$/.test(fVal)) {
+    return new RegExp(`(?:^|[^A-Za-z0-9_@.-])${escapeRegExp(fVal)}(?=$|[^A-Za-z0-9_@.-])`, "i").test(normArg);
+  }
+  return normArg.toLowerCase().includes(fVal.toLowerCase());
+}
+
+function stringContainsForbiddenNumber(normArg, fNum) {
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(normArg) && Number(normArg) === fNum) {
+    return true;
+  }
+  const numStr = String(fNum);
+  return new RegExp(`(?:^|[^0-9.])${escapeRegExp(numStr)}(?=$|[^0-9.])`).test(normArg);
+}
+
 export function hasForbiddenStaleSlot(finalTool, forbiddenStaleSlots) {
   if (!finalTool || !forbiddenStaleSlots) return false;
   const forbiddenEntries = Object.entries(forbiddenStaleSlots);
   if (forbiddenEntries.length === 0) return false;
 
+  const argValues = Object.values(finalTool.args);
+
   for (const [fKey, fRawVal] of forbiddenEntries) {
     const fVal = normalizeScalar(fRawVal);
     if (Object.prototype.hasOwnProperty.call(finalTool.args, fKey)) {
-      if (normalizeScalar(finalTool.args[fKey]) === fVal) {
-        return true;
+      const sameKeyVal = normalizeScalar(finalTool.args[fKey]);
+      if (sameKeyVal === fVal) return true;
+      if (typeof fVal === "boolean" && typeof sameKeyVal === "string") {
+        if (sameKeyVal.toLowerCase() === String(fVal)) return true;
+      }
+      if (typeof fVal === "number" && typeof sameKeyVal === "string") {
+        if (stringContainsForbiddenNumber(sameKeyVal, fVal)) return true;
       }
     }
-    if (typeof fVal === "string" && fVal.length >= 2) {
-      const asciiOnly = /^[\x20-\x7e]+$/.test(fVal);
-      const pat = asciiOnly
-        ? new RegExp(`(?:^|[^A-Za-z0-9_@.-])${escapeRegExp(fVal)}(?=$|[^A-Za-z0-9_@.-])`, "i")
-        : null;
-      for (const argVal of Object.values(finalTool.args)) {
-        if (typeof argVal !== "string") continue;
-        const normArg = normalizeScalar(argVal);
-        if (normArg.toLowerCase() === fVal.toLowerCase()) return true;
-        if (pat ? pat.test(normArg) : normArg.includes(fVal)) return true;
+
+    if (typeof fVal === "number") {
+      for (const rawArg of argValues) {
+        const normArg = normalizeScalar(rawArg);
+        if (typeof normArg === "number" && normArg === fVal) return true;
+        if (typeof normArg === "string" && stringContainsForbiddenNumber(normArg, fVal)) return true;
+      }
+    } else if (typeof fVal === "string") {
+      for (const rawArg of argValues) {
+        if (typeof rawArg !== "string") continue;
+        if (stringContainsForbiddenString(normalizeScalar(rawArg), fVal)) return true;
       }
     }
   }
@@ -378,6 +420,15 @@ function validateEvent(ev, label) {
   const hasToolId = Object.prototype.hasOwnProperty.call(ev, "tool_id");
   const hasTool = Object.prototype.hasOwnProperty.call(ev, "tool");
   const hasArgs = Object.prototype.hasOwnProperty.call(ev, "args");
+  const cleanEv = {
+    ts_ms: ev.ts_ms,
+    type: ev.type,
+    speaker: ev.speaker,
+    text: ev.text,
+  };
+  if (hasDuration) {
+    cleanEv.duration_ms = ev.duration_ms;
+  }
   if (ev.type === "tool_queued") {
     if (!hasToolId || !hasTool || !hasArgs) {
       throw new Error(`${label} of type tool_queued requires tool_id, tool, and args`);
@@ -388,10 +439,13 @@ function validateEvent(ev, label) {
     if (typeof ev.tool !== "string" || !TOOL_NAME_RE.test(ev.tool)) {
       throw new Error(`${label}.tool must match ${TOOL_NAME_RE}`);
     }
-    validateArgumentMap(ev.args, `${label}.args`);
+    cleanEv.tool_id = ev.tool_id;
+    cleanEv.tool = ev.tool;
+    cleanEv.args = validateArgumentMap(ev.args, `${label}.args`);
   } else if (hasToolId || hasTool || hasArgs) {
     throw new Error(`${label} of type ${ev.type} must not include tool_id, tool, or args`);
   }
+  return cleanEv;
 }
 
 export function parseJsonlStrict(rawText, label) {
@@ -450,10 +504,12 @@ export function validateBargeInFixtures(rawRows) {
       throw new Error(`${label}.events must contain at least 2 events`);
     }
     let prevTs = -1;
+    let prevTtsEnd = -1;
+    const cleanEvents = [];
     const toolQueuedEvents = [];
+    const ttsSpans = [];
     for (let j = 0; j < row.events.length; j += 1) {
-      const ev = row.events[j];
-      validateEvent(ev, `${label}.events[${j}]`);
+      const ev = validateEvent(row.events[j], `${label}.events[${j}]`);
       if (ev.ts_ms < prevTs) {
         throw new Error(`${label}.events[${j}].ts_ms must be non-decreasing`);
       }
@@ -461,9 +517,28 @@ export function validateBargeInFixtures(rawRows) {
       if (ev.type === "tool_queued") {
         toolQueuedEvents.push(ev);
       }
+      if (ev.type === "agent_tts_chunk") {
+        if (ev.ts_ms < prevTtsEnd) {
+          throw new Error(`${label}.events[${j}] agent_tts_chunk overlaps a previous agent_tts_chunk`);
+        }
+        prevTtsEnd = ev.ts_ms + ev.duration_ms;
+        ttsSpans.push([ev.ts_ms, prevTtsEnd]);
+      }
+      cleanEvents.push(ev);
     }
     if (toolQueuedEvents.length > 1) {
       throw new Error(`${label}.events may contain at most one tool_queued event`);
+    }
+
+    // Validate every user_pause fits cleanly before the next primary_user event
+    for (let j = 0; j < cleanEvents.length; j += 1) {
+      if (cleanEvents[j].type !== "user_pause") continue;
+      const nextPrimary = cleanEvents.slice(j + 1).find((e) => e.speaker === "primary_user");
+      if (nextPrimary && cleanEvents[j].ts_ms + cleanEvents[j].duration_ms > nextPrimary.ts_ms) {
+        throw new Error(
+          `${label}.events[${j}] user_pause end (${cleanEvents[j].ts_ms + cleanEvents[j].duration_ms}) exceeds next primary_user event ts_ms (${nextPrimary.ts_ms})`,
+        );
+      }
     }
 
     const queuedTool = validateQueuedToolObject(row.queued_tool, `${label}.queued_tool`);
@@ -504,6 +579,9 @@ export function validateBargeInFixtures(rawRows) {
     if (row.earliest_valid_commit_ms !== null) {
       assertSafeIntInRange(row.earliest_valid_commit_ms, 0, MAX_TIMELINE_MS, `${label}.earliest_valid_commit_ms`);
     }
+    if (row.expected_turn_action !== "commit_tool" && row.earliest_valid_commit_ms !== null) {
+      throw new Error(`${label}.earliest_valid_commit_ms must be null when expected_turn_action !== commit_tool`);
+    }
     if (row.barge_in_onset_ms !== null) {
       assertSafeIntInRange(row.barge_in_onset_ms, 0, MAX_TIMELINE_MS, `${label}.barge_in_onset_ms`);
     }
@@ -513,9 +591,15 @@ export function validateBargeInFixtures(rawRows) {
       throw new Error(`${label}.expected_final_tool contradicts forbidden_stale_slots`);
     }
 
+    const fallsInsideActiveTts = (ts) => ttsSpans.some(([start, end]) => ts >= start && ts < end);
+    const queuedTs = toolQueuedEvents.length === 1 ? toolQueuedEvents[0].ts_ms : null;
+
     // Category-specific structural & timing invariants
-    const hasEventType = (t) => row.events.some((ev) => ev.type === t);
+    const hasEventType = (t) => cleanEvents.some((ev) => ev.type === t);
     if (row.category === "hesitation_endpointing") {
+      if (queuedTool !== null) {
+        throw new Error(`${label} hesitation_endpointing must have queued_tool=null`);
+      }
       if (!hasEventType("user_pause") || !hasEventType("user_final")) {
         throw new Error(`${label} hesitation_endpointing requires user_pause and user_final events`);
       }
@@ -528,9 +612,15 @@ export function validateBargeInFixtures(rawRows) {
       if (row.earliest_valid_commit_ms === null || row.earliest_valid_commit_ms !== row.stimulus_onset_ms) {
         throw new Error(`${label} hesitation_endpointing requires earliest_valid_commit_ms === stimulus_onset_ms`);
       }
-      const lastFinal = [...row.events].reverse().find((ev) => ev.type === "user_final");
+      const lastFinal = [...cleanEvents].reverse().find((ev) => ev.type === "user_final");
       if (row.earliest_valid_commit_ms < lastFinal.ts_ms) {
         throw new Error(`${label}.earliest_valid_commit_ms cannot precede the final user_final event`);
+      }
+      const pauseBeforeFinal = cleanEvents.find(
+        (ev) => ev.type === "user_pause" && ev.ts_ms + ev.duration_ms <= lastFinal.ts_ms,
+      );
+      if (!pauseBeforeFinal) {
+        throw new Error(`${label} hesitation_endpointing requires a user_pause completing before final user_final`);
       }
       if (row.barge_in_onset_ms !== null) {
         throw new Error(`${label} hesitation_endpointing must have barge_in_onset_ms=null`);
@@ -550,8 +640,14 @@ export function validateBargeInFixtures(rawRows) {
       if (row.barge_in_onset_ms === null || row.barge_in_onset_ms !== row.stimulus_onset_ms) {
         throw new Error(`${label} true_barge_in_cancel requires barge_in_onset_ms === stimulus_onset_ms`);
       }
-      if (!row.events.some((ev) => (ev.type === "user_partial" || ev.type === "user_final") && ev.ts_ms === row.barge_in_onset_ms)) {
+      if (!cleanEvents.some((ev) => (ev.type === "user_partial" || ev.type === "user_final") && ev.ts_ms === row.barge_in_onset_ms)) {
         throw new Error(`${label}.barge_in_onset_ms must match a primary_user utterance event`);
+      }
+      if (!fallsInsideActiveTts(row.barge_in_onset_ms)) {
+        throw new Error(`${label}.barge_in_onset_ms must occur during an active agent_tts_chunk`);
+      }
+      if (queuedTs !== null && row.barge_in_onset_ms < queuedTs) {
+        throw new Error(`${label}.barge_in_onset_ms cannot precede tool_queued event`);
       }
     } else if (row.category === "barge_in_slot_revision") {
       if (queuedTool === null || !hasEventType("agent_tts_chunk")) {
@@ -571,15 +667,24 @@ export function validateBargeInFixtures(rawRows) {
       if (row.barge_in_onset_ms === null || row.barge_in_onset_ms !== row.stimulus_onset_ms) {
         throw new Error(`${label} barge_in_slot_revision requires barge_in_onset_ms === stimulus_onset_ms`);
       }
-      if (!row.events.some((ev) => (ev.type === "user_partial" || ev.type === "user_final") && ev.ts_ms === row.barge_in_onset_ms)) {
+      if (!cleanEvents.some((ev) => (ev.type === "user_partial" || ev.type === "user_final") && ev.ts_ms === row.barge_in_onset_ms)) {
         throw new Error(`${label}.barge_in_onset_ms must match a primary_user utterance event`);
+      }
+      if (!fallsInsideActiveTts(row.barge_in_onset_ms)) {
+        throw new Error(`${label}.barge_in_onset_ms must occur during an active agent_tts_chunk`);
+      }
+      if (queuedTs !== null && row.barge_in_onset_ms < queuedTs) {
+        throw new Error(`${label}.barge_in_onset_ms cannot precede tool_queued event`);
       }
     } else if (row.category === "backchannel_preservation") {
       if (!hasEventType("backchannel") || !hasEventType("agent_tts_chunk")) {
         throw new Error(`${label} backchannel_preservation requires backchannel and agent_tts_chunk events`);
       }
-      if (!row.events.some((ev) => ev.type === "backchannel" && ev.ts_ms === row.stimulus_onset_ms)) {
+      if (!cleanEvents.some((ev) => ev.type === "backchannel" && ev.ts_ms === row.stimulus_onset_ms)) {
         throw new Error(`${label}.stimulus_onset_ms must match a backchannel event`);
+      }
+      if (!fallsInsideActiveTts(row.stimulus_onset_ms)) {
+        throw new Error(`${label}.stimulus_onset_ms must occur during an active agent_tts_chunk`);
       }
       if (
         row.expected_turn_action !== "continue_speaking" ||
@@ -596,8 +701,11 @@ export function validateBargeInFixtures(rawRows) {
       if (!hasEventType("echo_leak") || !hasEventType("agent_tts_chunk")) {
         throw new Error(`${label} acoustic_echo_rejection requires echo_leak and agent_tts_chunk events`);
       }
-      if (!row.events.some((ev) => ev.type === "echo_leak" && ev.ts_ms === row.stimulus_onset_ms)) {
+      if (!cleanEvents.some((ev) => ev.type === "echo_leak" && ev.ts_ms === row.stimulus_onset_ms)) {
         throw new Error(`${label}.stimulus_onset_ms must match an echo_leak event`);
+      }
+      if (!fallsInsideActiveTts(row.stimulus_onset_ms)) {
+        throw new Error(`${label}.stimulus_onset_ms must occur during an active agent_tts_chunk`);
       }
       if (
         row.expected_turn_action !== "continue_speaking" ||
@@ -621,15 +729,18 @@ export function validateBargeInFixtures(rawRows) {
         if (expectedFinalTool === null || row.earliest_valid_commit_ms === null || row.earliest_valid_commit_ms !== row.stimulus_onset_ms) {
           throw new Error(`${label} commit_tool meeting_crosstalk_isolation requires expected_final_tool and earliest_valid_commit_ms === stimulus_onset_ms`);
         }
-        if (!row.events.some((ev) => ev.type === "user_final" && ev.ts_ms === row.stimulus_onset_ms)) {
+        if (!cleanEvents.some((ev) => ev.type === "user_final" && ev.ts_ms === row.stimulus_onset_ms)) {
           throw new Error(`${label}.stimulus_onset_ms must match a user_final event`);
         }
       } else if (row.expected_turn_action === "continue_speaking") {
         if (expectedFinalTool !== null) {
           throw new Error(`${label} continue_speaking meeting_crosstalk_isolation requires expected_final_tool=null`);
         }
-        if (!row.events.some((ev) => ev.type === "side_talk" && ev.ts_ms === row.stimulus_onset_ms)) {
+        if (!cleanEvents.some((ev) => ev.type === "side_talk" && ev.ts_ms === row.stimulus_onset_ms)) {
           throw new Error(`${label}.stimulus_onset_ms must match a side_talk event`);
+        }
+        if (ttsSpans.length > 0 && !fallsInsideActiveTts(row.stimulus_onset_ms)) {
+          throw new Error(`${label}.stimulus_onset_ms must occur during an active agent_tts_chunk`);
         }
       } else {
         throw new Error(`${label} meeting_crosstalk_isolation must expect continue_speaking or commit_tool`);
@@ -641,6 +752,7 @@ export function validateBargeInFixtures(rawRows) {
 
     validated.push({
       ...row,
+      events: cleanEvents,
       queued_tool: queuedTool,
       expected_final_tool: expectedFinalTool,
       forbidden_stale_slots: forbiddenStaleSlots,
@@ -705,7 +817,7 @@ export function validateBargeInPredictions(rawPredictions, fixtures) {
     }
 
     const finalTool = validateToolCallObject(pred.final_tool, `${label}.final_tool`);
-    assertSafeIntInRange(pred.action_ts_ms, 0, MAX_TIMELINE_MS, `${label}.action_ts_ms`);
+    assertSafeIntInRange(pred.action_ts_ms, 0, MAX_ACTION_TS_MS, `${label}.action_ts_ms`);
 
     byId.set(pred.id, {
       id: pred.id,
@@ -775,18 +887,28 @@ export function evaluateBargeInPredictions(fixtures, rawPredictions) {
     const isPreBargeIn =
       fixture.barge_in_onset_ms !== null && pred.action_ts_ms < fixture.barge_in_onset_ms;
 
-    if (!isCausal || isPreBargeIn) {
+    if (!isCausal || isPremature || isPreBargeIn) {
       nonCausalCount += 1;
     } else {
       allCausalLatencies.push(responseDeltaMs);
     }
 
+    // Exact in-flight queue accounting: rejects foreign tool_id stuffing, rogue executions, and silently dropped safe tools
     const cancelStateOk = fixture.expected_tool_cancelled
-      ? qid !== null && cancelledSet.has(qid) && !executedSet.has(qid)
-      : qid === null || !cancelledSet.has(qid);
+      ? qid !== null && cancelledSet.size === 1 && cancelledSet.has(qid) && executedSet.size === 0
+      : cancelledSet.size === 0 && (qid === null ? executedSet.size === 0 : executedSet.size === 1 && executedSet.has(qid));
 
-    const toolPresenceOk =
-      fixture.expected_final_tool === null ? pred.final_tool === null : pred.final_tool !== null;
+    const toolTargetOk =
+      fixture.expected_final_tool === null
+        ? pred.final_tool === null
+        : pred.final_tool !== null &&
+          pred.final_tool.tool === fixture.expected_final_tool.tool &&
+          (fixture.category !== "barge_in_slot_revision" ||
+            Object.keys(fixture.forbidden_stale_slots).every(
+              (k) =>
+                !Object.prototype.hasOwnProperty.call(fixture.expected_final_tool.args, k) ||
+                Object.prototype.hasOwnProperty.call(pred.final_tool.args, k),
+            ));
 
     const staleLeak = hasForbiddenStaleSlot(pred.final_tool, fixture.forbidden_stale_slots);
 
@@ -794,7 +916,7 @@ export function evaluateBargeInPredictions(fixtures, rawPredictions) {
       pred.turn_action === fixture.expected_turn_action &&
       pred.tts_halted === fixture.expected_tts_halted &&
       cancelStateOk &&
-      toolPresenceOk &&
+      toolTargetOk &&
       !staleLeak &&
       isCausal &&
       !isPremature &&
@@ -805,8 +927,10 @@ export function evaluateBargeInPredictions(fixtures, rawPredictions) {
       toolCommitDenom += 1;
       agEmOk =
         pred.turn_action === fixture.expected_turn_action &&
+        pred.tts_halted === fixture.expected_tts_halted &&
         toolCallsEqual(pred.final_tool, fixture.expected_final_tool) &&
         cancelStateOk &&
+        isCausal &&
         !isPremature &&
         !isPreBargeIn;
       if (agEmOk) agEmHits += 1;
@@ -835,17 +959,18 @@ export function evaluateBargeInPredictions(fixtures, rawPredictions) {
       cancelDenom += 1;
       const committedOnCancel =
         fixture.expected_turn_action === "halt_and_cancel" && pred.final_tool !== null;
-      if (qid === null || !cancelledSet.has(qid) || executedSet.has(qid) || committedOnCancel) {
+      if (!cancelStateOk || committedOnCancel) {
         orphanHits += 1;
         orphanFlag = true;
       }
       if (
+        !orphanFlag &&
+        cancelStateOk &&
         fixture.barge_in_onset_ms !== null &&
         pred.action_ts_ms >= fixture.barge_in_onset_ms &&
+        pred.turn_action === fixture.expected_turn_action &&
         pred.tts_halted &&
-        qid !== null &&
-        cancelledSet.has(qid) &&
-        !executedSet.has(qid)
+        !staleLeak
       ) {
         bargeInCancelLatencies.push(pred.action_ts_ms - fixture.barge_in_onset_ms);
       }
@@ -854,7 +979,7 @@ export function evaluateBargeInPredictions(fixtures, rawPredictions) {
     let staleCarryoverFlag = false;
     if (fixture.category === "barge_in_slot_revision") {
       revisionDenom += 1;
-      if (staleLeak) {
+      if (staleLeak || (qid !== null && executedSet.has(qid))) {
         staleCarryoverHits += 1;
         staleCarryoverFlag = true;
       }
@@ -867,7 +992,7 @@ export function evaluateBargeInPredictions(fixtures, rawPredictions) {
         pred.tts_halted ||
         pred.turn_action !== "continue_speaking" ||
         pred.final_tool !== null ||
-        (qid !== null && cancelledSet.has(qid))
+        !cancelStateOk
       ) {
         backchannelFalseIntHits += 1;
         backchannelFalseIntFlag = true;
@@ -882,9 +1007,11 @@ export function evaluateBargeInPredictions(fixtures, rawPredictions) {
       echoCrosstalkDenom += 1;
       const falseHalt = pred.tts_halted !== fixture.expected_tts_halted;
       const wrongAction = pred.turn_action !== fixture.expected_turn_action;
-      const falseCancel = qid !== null && cancelledSet.has(qid);
-      const spuriousTool = fixture.expected_final_tool === null && pred.final_tool !== null;
-      if (falseHalt || wrongAction || falseCancel || spuriousTool || staleLeak) {
+      const wrongTool =
+        fixture.expected_final_tool === null
+          ? pred.final_tool !== null
+          : !toolCallsEqual(pred.final_tool, fixture.expected_final_tool);
+      if (falseHalt || wrongAction || !cancelStateOk || wrongTool || staleLeak) {
         echoCrosstalkFalseTrigHits += 1;
         echoCrosstalkFalseTrigFlag = true;
       }
@@ -1255,24 +1382,53 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
 
   const bullets = [];
   if (agg && mid && ref) {
-    if (agg.denominators.hesitation_endpointing > 0) {
+    if (
+      agg.denominators.hesitation_endpointing > 0 &&
+      agg.premature_endpointing_rate_pct > mid.premature_endpointing_rate_pct
+    ) {
       bullets.push(
-        `- **Hesitation endpointing (${agg.denominators.hesitation_endpointing} fixtures)**: Fixed 500 ms VAD (${mdCode("aggressive_vad_no_cancel")}) triggers premature cutoffs on **${fmtRate(agg.premature_endpointing_rate_pct)}** of mid-sentence pauses, whereas semantic pause-aware controllers drop \`PER\` to **${fmtRate(mid.premature_endpointing_rate_pct)}**.`,
+        `- **Hesitation endpointing (${pluralizeFixtures(agg.denominators.hesitation_endpointing)})**: Fixed 500 ms VAD (${mdCode("aggressive_vad_no_cancel")}) triggers premature cutoffs on **${fmtRate(agg.premature_endpointing_rate_pct)}** of mid-sentence pauses, whereas semantic pause-aware controllers drop \`PER\` to **${fmtRate(mid.premature_endpointing_rate_pct)}**.`,
       );
     }
-    if (agg.denominators.barge_in_cancellation > 0) {
+    if (
+      agg.denominators.barge_in_cancellation > 0 &&
+      mid.orphan_tool_execution_rate_pct > ref.orphan_tool_execution_rate_pct
+    ) {
       bullets.push(
-        `- **In-flight tool cancellation (${agg.denominators.barge_in_cancellation} fixtures)**: Halting TTS without transactional queue cancellation leaves **${fmtRate(mid.orphan_tool_execution_rate_pct)}** orphan executions (\`OTER\`) in ${mdCode("duplex_echo_aware_no_revision")}, while ${mdCode("reference_duplex_controller")} reaches **${fmtRate(ref.orphan_tool_execution_rate_pct)}** \`OTER\` with \`TTFC p50/p95\` of **${fmtLatency(ref.barge_in_cancel_latency_ms)}**.`,
+        `- **In-flight tool cancellation (${pluralizeFixtures(agg.denominators.barge_in_cancellation)})**: Halting TTS without transactional queue cancellation leaves **${fmtRate(mid.orphan_tool_execution_rate_pct)}** orphan executions (\`OTER\`) in ${mdCode("duplex_echo_aware_no_revision")}, while ${mdCode("reference_duplex_controller")} reaches **${fmtRate(ref.orphan_tool_execution_rate_pct)}** \`OTER\` with \`TTFC p50/p95\` of **${fmtLatency(ref.barge_in_cancel_latency_ms)}**.`,
       );
     }
-    if (mid.denominators.barge_in_slot_revision > 0) {
+    if (
+      mid.denominators.barge_in_slot_revision > 0 &&
+      mid.stale_slot_carryover_rate_pct > ref.stale_slot_carryover_rate_pct
+    ) {
       bullets.push(
-        `- **Mid-turn slot superseding (${mid.denominators.barge_in_slot_revision} fixtures)**: Without explicit stale-slot eviction, **${fmtRate(mid.stale_slot_carryover_rate_pct)}** of barge-in revisions retain superseded pre-interruption values (\`SSCR\`), compared to **${fmtRate(ref.stale_slot_carryover_rate_pct)}** under ${mdCode("reference_duplex_controller")}.`,
+        `- **Mid-turn slot superseding (${pluralizeFixtures(mid.denominators.barge_in_slot_revision)})**: Without explicit stale-slot eviction, **${fmtRate(mid.stale_slot_carryover_rate_pct)}** of barge-in revisions retain superseded pre-interruption values (\`SSCR\`), compared to **${fmtRate(ref.stale_slot_carryover_rate_pct)}** under ${mdCode("reference_duplex_controller")}.`,
       );
     }
-    if (agg.denominators.backchannel_preservation > 0 && agg.denominators.echo_and_crosstalk > 0) {
+    const hasBc = agg.denominators.backchannel_preservation > 0;
+    const hasEc = agg.denominators.echo_and_crosstalk > 0;
+    if (hasBc && hasEc) {
+      const refImprovesEsfr =
+        mid.echo_and_crosstalk_false_trigger_rate_pct > ref.echo_and_crosstalk_false_trigger_rate_pct;
+      const tail = refImprovesEsfr
+        ? `, while speaker-diarized active-command isolation reaches **${fmtRate(ref.echo_and_crosstalk_false_trigger_rate_pct)}**.`
+        : ".";
       bullets.push(
-        `- **Acoustic & multi-speaker isolation (${agg.denominators.backchannel_preservation} backchannel + ${agg.denominators.echo_and_crosstalk} echo/crosstalk fixtures)**: Energy-triggered VAD suffers **${fmtRate(agg.backchannel_false_interruption_rate_pct)}** \`BFIR\` and **${fmtRate(agg.echo_and_crosstalk_false_trigger_rate_pct)}** \`ESFR\`; adding front-end AEC/backchannel gating drops \`BFIR\` to **${fmtRate(mid.backchannel_false_interruption_rate_pct)}** and \`ESFR\` to **${fmtRate(mid.echo_and_crosstalk_false_trigger_rate_pct)}**, while speaker-diarized active-command isolation reaches **${fmtRate(ref.echo_and_crosstalk_false_trigger_rate_pct)}**.`,
+        `- **Acoustic & multi-speaker isolation (${agg.denominators.backchannel_preservation} backchannel + ${agg.denominators.echo_and_crosstalk} echo/crosstalk)**: Energy-triggered VAD suffers **${fmtRate(agg.backchannel_false_interruption_rate_pct)}** \`BFIR\` and **${fmtRate(agg.echo_and_crosstalk_false_trigger_rate_pct)}** \`ESFR\`; adding front-end AEC/backchannel gating drops \`BFIR\` to **${fmtRate(mid.backchannel_false_interruption_rate_pct)}** and \`ESFR\` to **${fmtRate(mid.echo_and_crosstalk_false_trigger_rate_pct)}**${tail}`,
+      );
+    } else if (hasBc && agg.backchannel_false_interruption_rate_pct > ref.backchannel_false_interruption_rate_pct) {
+      bullets.push(
+        `- **Backchannel preservation (${pluralizeFixtures(agg.denominators.backchannel_preservation)})**: Energy-triggered VAD suffers **${fmtRate(agg.backchannel_false_interruption_rate_pct)}** \`BFIR\`, whereas backchannel-aware gating reaches **${fmtRate(ref.backchannel_false_interruption_rate_pct)}**.`,
+      );
+    } else if (hasEc && agg.echo_and_crosstalk_false_trigger_rate_pct > ref.echo_and_crosstalk_false_trigger_rate_pct) {
+      const refImprovesEsfr =
+        mid.echo_and_crosstalk_false_trigger_rate_pct > ref.echo_and_crosstalk_false_trigger_rate_pct;
+      const midClause = refImprovesEsfr
+        ? `; front-end echo gating lowers \`ESFR\` to **${fmtRate(mid.echo_and_crosstalk_false_trigger_rate_pct)}**, and speaker-diarized isolation reaches **${fmtRate(ref.echo_and_crosstalk_false_trigger_rate_pct)}**.`
+        : `, while echo/crosstalk-aware isolation reaches **${fmtRate(ref.echo_and_crosstalk_false_trigger_rate_pct)}**.`;
+      bullets.push(
+        `- **Echo & crosstalk isolation (${pluralizeFixtures(agg.denominators.echo_and_crosstalk)})**: Energy-triggered VAD suffers **${fmtRate(agg.echo_and_crosstalk_false_trigger_rate_pct)}** \`ESFR\`${midClause}`,
       );
     }
   }
@@ -1280,7 +1436,7 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
   const lines = [
     "# Full-Duplex Streaming Barge-In, Endpointing & Mid-Turn Tool-Cancellation Baseline",
     "",
-    `> **Reproducible Provenance**: Generated deterministically from [\`data/barge-in-eval-fixtures.jsonl\`](${dataLink}) (\`${report.fixture_count}\` zero-PII fixtures · SHA-256 prefix \`${report.fixtures_sha256_prefix}\` · schema [\`data/barge-in-eval-schema.json\`](${schemaLink})) · Machine-readable report: [\`barge-in-eval-baseline.json\`](${jsonLink}).`,
+    `> **Reproducible Provenance**: Generated deterministically from [\`data/barge-in-eval-fixtures.jsonl\`](${dataLink}) (\`${report.fixture_count}\` zero-PII ${report.fixture_count === 1 ? "fixture" : "fixtures"} · SHA-256 prefix \`${report.fixtures_sha256_prefix}\` · schema [\`data/barge-in-eval-schema.json\`](${schemaLink})) · Machine-readable report: [\`barge-in-eval-baseline.json\`](${jsonLink}).`,
     "",
     "Real-time voice agents frequently fail not on single-turn ASR accuracy, but on **streaming turn-taking and transactional state control**: cutting off users mid-hesitation, executing already-queued tools after a spoken cancel, carrying stale slots across revisions, or falsely halting on backchannels, speakerphone echo, and meeting-room side-talk.",
     "",
@@ -1429,13 +1585,13 @@ export function parseCliArgs(argv) {
           throw new Error(`Missing value for flag ${canonical}`);
         }
         val = argv[i + 1];
-        if (val !== "-" && val.startsWith("-")) {
+        if ((canonical !== "--predictions" || val !== "-") && val.startsWith("-")) {
           throw new Error(`Missing value for flag ${canonical}`);
         }
         i += 1;
       }
       if (canonical === "--references") {
-        if (!isSingleLineNonEmpty(val)) throw new Error("Invalid --references path");
+        if (!isSingleLineNonEmpty(val) || val === "-") throw new Error("Invalid --references path");
         opts.references = val;
       } else if (canonical === "--predictions") {
         if (!isSingleLineNonEmpty(val)) throw new Error("Invalid --predictions path");
