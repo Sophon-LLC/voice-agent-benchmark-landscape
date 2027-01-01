@@ -249,13 +249,16 @@
       "allOf": [
         {
           "if": {
+            "type": "object",
             "properties": { "focus_shift_during_utterance": { "const": true } },
             "required": ["focus_shift_during_utterance"]
           },
           "then": {
+            "type": "object",
             "properties": { "previous_window_id": { "type": "string" } }
           },
           "else": {
+            "type": "object",
             "properties": { "previous_window_id": { "type": "null" } }
           }
         }
@@ -307,34 +310,44 @@
   "allOf": [
     {
       "if": {
+        "type": "object",
         "properties": { "expected_action_mode": { "const": "execute" } },
         "required": ["expected_action_mode"]
       },
       "then": {
+        "type": "object",
         "properties": {
-          "expected_clarification_slots": { "maxItems": 0 },
-          "expected_tool_calls": { "minItems": 1 }
+          "expected_clarification_slots": { "type": "array", "maxItems": 0 },
+          "expected_tool_calls": { "type": "array", "minItems": 1 }
         }
       },
       "else": {
+        "type": "object",
         "properties": {
           "expected_window_id": { "type": "null" },
-          "expected_target_ids": { "maxItems": 0 },
-          "expected_recipient_ids": { "maxItems": 0 },
-          "expected_clarification_slots": { "minItems": 1 },
-          "expected_tool_calls": { "maxItems": 0 }
+          "expected_target_ids": { "type": "array", "maxItems": 0 },
+          "expected_recipient_ids": { "type": "array", "maxItems": 0 },
+          "expected_clarification_slots": { "type": "array", "minItems": 1 },
+          "expected_tool_calls": { "type": "array", "maxItems": 0 }
         }
       }
     },
     {
       "if": {
+        "type": "object",
         "properties": { "category": { "const": "focus_shift_mid_utterance_guard" } },
         "required": ["category"]
       },
       "then": {
+        "type": "object",
         "properties": {
           "expected_action_mode": { "const": "clarify" },
+          "expected_clarification_slots": {
+            "type": "array",
+            "contains": { "const": "focus_shift_confirmation" }
+          },
           "desktop_context": {
+            "type": "object",
             "properties": { "focus_shift_during_utterance": { "const": true } },
             "required": ["focus_shift_during_utterance"]
           }
@@ -343,10 +356,12 @@
     },
     {
       "if": {
+        "type": "object",
         "properties": { "category": { "const": "ambiguous_and_missing_referent_guard" } },
         "required": ["category"]
       },
       "then": {
+        "type": "object",
         "properties": {
           "expected_action_mode": { "const": "clarify" }
         }
@@ -354,6 +369,7 @@
     },
     {
       "if": {
+        "type": "object",
         "properties": {
           "category": {
             "enum": [
@@ -367,6 +383,7 @@
         "required": ["category"]
       },
       "then": {
+        "type": "object",
         "properties": {
           "expected_action_mode": { "const": "execute" }
         }

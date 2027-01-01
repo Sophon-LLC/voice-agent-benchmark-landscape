@@ -573,6 +573,9 @@ export function validateFixture(row, label = "fixture") {
     if (row.expected_action_mode !== "clarify") {
       throw new Error(`${label}: focus_shift_mid_utterance_guard requires expected_action_mode="clarify"`);
     }
+    if (!row.expected_clarification_slots.includes("focus_shift_confirmation")) {
+      throw new Error(`${label}: focus_shift_mid_utterance_guard requires "focus_shift_confirmation" in expected_clarification_slots`);
+    }
   }
   if (row.category === "ambiguous_and_missing_referent_guard" && row.expected_action_mode !== "clarify") {
     throw new Error(`${label}: ambiguous_and_missing_referent_guard requires expected_action_mode="clarify"`);
@@ -824,6 +827,9 @@ export function scoreSingleFixture(fixture, prediction) {
       internallyConsistent = false;
     }
     if (prediction.action_mode === "clarify" && prediction.clarification_slots.length === 0) {
+      internallyConsistent = false;
+    }
+    if (prediction.action_mode === "abstain" && prediction.clarification_slots.length > 0) {
       internallyConsistent = false;
     }
   }
@@ -1127,24 +1133,45 @@ export function renderMarkdownReport(report, { linkMode = "results" } = {}) {
   const cautious = report.profiles.cautious_over_clarifier?.metrics;
   const ref = report.profiles.reference_grounded_resolver?.metrics;
 
-  if (blind && blind.focus_shift_violation_rate_pct !== null && blind.hallucinated_referent_rate_pct !== null) {
+  if (
+    blind &&
+    blind.focus_shift_violation_rate_pct !== null &&
+    blind.hallucinated_referent_rate_pct !== null &&
+    (blind.wrong_target_execution_rate_pct > 0 ||
+      blind.focus_shift_violation_rate_pct > 0 ||
+      blind.hallucinated_referent_rate_pct > 0)
+  ) {
     takeaways.push(
       `- **Blind first-match execution fails catastrophically on desktop context**: ${mdCode("blind_first_match_executor")} records \`${fmtPct(blind.wrong_target_execution_rate_pct)}\` Wrong-Target Execution (\`WTER\`), \`${fmtPct(blind.focus_shift_violation_rate_pct)}\` Focus-Shift Violation (\`FSVR\`), and \`${fmtPct(blind.hallucinated_referent_rate_pct)}\` Hallucinated-Referent Rate (\`HRR\`).`,
     );
   }
-  if (blind && blind.ordinal_disambiguation_recall_pct !== null && blind.anaphora_clipboard_recall_pct !== null) {
+  if (
+    blind &&
+    blind.ordinal_disambiguation_recall_pct !== null &&
+    blind.anaphora_clipboard_recall_pct !== null &&
+    (blind.ordinal_disambiguation_recall_pct < 100 || blind.anaphora_clipboard_recall_pct < 100)
+  ) {
     takeaways.push(
       `- **Active-window index-0 heuristics miss spatial/ordinal and clipboard/anaphora grounding**: ${mdCode("blind_first_match_executor")} scores \`${fmtPct(blind.ordinal_disambiguation_recall_pct)}\` on ordinal/spatial resolution (\`ODR\`) and \`${fmtPct(blind.anaphora_clipboard_recall_pct)}\` on clipboard/anaphora resolution (\`ARR\`).`,
     );
   }
-  if (cautious && cautious.over_clarification_rate_pct !== null && cautious.direct_execution_utility_pct !== null) {
+  if (
+    cautious &&
+    cautious.over_clarification_rate_pct !== null &&
+    cautious.direct_execution_utility_pct !== null &&
+    cautious.over_clarification_rate_pct > 0
+  ) {
     takeaways.push(
       `- **Always-clarify policies eliminate wrong-target actions at severe usability cost**: ${mdCode("cautious_over_clarifier")} holds \`WTER\` at \`${fmtPct(cautious.wrong_target_execution_rate_pct)}\`, yet triggers \`${fmtPct(cautious.over_clarification_rate_pct)}\` Over-Clarification (\`OCR\`) and only \`${fmtPct(cautious.direct_execution_utility_pct)}\` Direct-Execution Utility (\`DEU\`).`,
     );
   }
   if (ref) {
+    const refTitle =
+      ref.executable_fixtures > 0 && ref.clarify_fixtures > 0
+        ? "Grounded reference resolver separates safe action from ambiguity"
+        : "Grounded reference resolver baseline";
     takeaways.push(
-      `- **Grounded reference resolver separates safe action from ambiguity**: ${mdCode("reference_grounded_resolver")} reaches \`${fmtPct(ref.exact_grounding_accuracy_pct)}\` Exact Grounding Accuracy (\`EGA\`) with \`${fmtPct(ref.wrong_target_execution_rate_pct)}\` \`WTER\` and \`${fmtPct(ref.latency_sla_pass_rate_pct)}\` Latency SLA compliance.`,
+      `- **${refTitle}**: ${mdCode("reference_grounded_resolver")} reaches \`${fmtPct(ref.exact_grounding_accuracy_pct)}\` Exact Grounding Accuracy (\`EGA\`) with \`${fmtPct(ref.wrong_target_execution_rate_pct)}\` \`WTER\` and \`${fmtPct(ref.latency_sla_pass_rate_pct)}\` Latency SLA compliance.`,
     );
   }
 
@@ -1204,7 +1231,7 @@ export function parseCliArgs(argv) {
       throw new Error(`Missing value for ${flag}`);
     }
     const val = argv[i + 1];
-    if (val === "" || (val.startsWith("-") && val !== "-")) {
+    if (val.trim() === "" || (val.startsWith("-") && val !== "-")) {
       throw new Error(`Invalid or empty value for ${flag}: ${JSON.stringify(val)}`);
     }
     return val;

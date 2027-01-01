@@ -4,7 +4,7 @@
 
 ## 1. Corpus Summary
 
-- **Fixtures**: `20` deterministic zero-PII synthetic scenarios ([`data/voice-screen-grounding-eval-fixtures.jsonl`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-screen-grounding-eval-fixtures.jsonl), SHA-256: `a7edd86d3d788382`)
+- **Fixtures**: `20` deterministic zero-PII synthetic scenarios ([`data/voice-screen-grounding-eval-fixtures.jsonl`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-screen-grounding-eval-fixtures.jsonl), SHA-256: `cf191f48cdc1c778`)
 - **JSON Schema (Draft 2020-12)**: [`data/voice-screen-grounding-eval-schema.json`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-screen-grounding-eval-schema.json)
 - **Languages**: `en`: 14, `zh-CN`: 6
 - **Evaluator**: [`scripts/eval-voice-grounding.mjs`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/scripts/eval-voice-grounding.mjs) · **Baseline JSON**: [`results/voice-screen-grounding-eval-baseline.json`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/voice-screen-grounding-eval-baseline.json)

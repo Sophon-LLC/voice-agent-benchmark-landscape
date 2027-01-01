@@ -34,14 +34,40 @@ test("grounding fixtures satisfy Draft 2020-12 JSON Schema, Ajv strictTypes, U+0
   assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
   assert.equal(schema.additionalProperties, false);
 
-  // Verify zero Ajv strictTypes array-type anti-patterns (must use anyOf for nullable constrained strings/objects)
+  // Verify full Ajv strictTypes compliance across every schema subnode (no array types, explicit type pairing)
   const checkStrictTypes = (node, path = "$") => {
     if (!node || typeof node !== "object") return;
     if (Array.isArray(node.type)) {
       assert.fail(`Ajv strictTypes violation at ${path}: array type ${JSON.stringify(node.type)}`);
     }
+    for (const kw of ["properties", "required", "additionalProperties"]) {
+      if (kw in node && node.type !== "object") {
+        assert.fail(`Ajv strictTypes violation at ${path}: "${kw}" requires "type": "object"`);
+      }
+    }
+    for (const kw of ["items", "minItems", "maxItems", "uniqueItems", "contains"]) {
+      if (kw in node && node.type !== "array") {
+        assert.fail(`Ajv strictTypes violation at ${path}: "${kw}" requires "type": "array"`);
+      }
+    }
+    for (const kw of ["pattern", "minLength", "maxLength"]) {
+      if (kw in node && node.type !== "string") {
+        assert.fail(`Ajv strictTypes violation at ${path}: "${kw}" requires "type": "string"`);
+      }
+    }
+    for (const kw of ["minimum", "maximum"]) {
+      if (kw in node && node.type !== "integer" && node.type !== "number") {
+        assert.fail(`Ajv strictTypes violation at ${path}: "${kw}" requires numeric "type"`);
+      }
+    }
     for (const [k, v] of Object.entries(node)) {
-      if (v && typeof v === "object") checkStrictTypes(v, `${path}.${k}`);
+      if (k === "properties" || k === "$defs") {
+        for (const [ck, cv] of Object.entries(v)) checkStrictTypes(cv, `${path}.${k}.${ck}`);
+      } else if (Array.isArray(v)) {
+        v.forEach((x, idx) => checkStrictTypes(x, `${path}.${k}[${idx}]`));
+      } else if (v && typeof v === "object") {
+        checkStrictTypes(v, `${path}.${k}`);
+      }
     }
   };
   checkStrictTypes(schema);
@@ -179,7 +205,8 @@ test("anti-gaming scoring catches sneaky tool calls, target stuffing, tool/top-l
   assert.equal(r5.tool_calls_exact, false);
   assert.equal(r5.wrong_target_execution, true);
 
-  // 6. Abstain mode on focus-shift fixture fails focus_shift_violation & clarification_exact
+  // 6. Abstain mode on focus-shift fixture fails focus_shift_violation & clarification_exact;
+  //    abstain with non-empty clarification_slots is marked internally_consistent=false (R1 P2-01)
   const pAbstain = deepClone(refPreds.get("GND-13"));
   pAbstain.action_mode = "abstain";
   pAbstain.clarification_slots = [];
@@ -187,6 +214,13 @@ test("anti-gaming scoring catches sneaky tool calls, target stuffing, tool/top-l
   assert.equal(r6.exact_grounding_pass, false);
   assert.equal(r6.focus_shift_violation, true);
   assert.equal(r6.clarification_exact, false);
+  assert.equal(r6.internally_consistent, true);
+
+  const pAbstainWithSlots = deepClone(pAbstain);
+  pAbstainWithSlots.clarification_slots = ["focus_shift_confirmation"];
+  const r6b = scoreSingleFixture(byId.get("GND-13"), pAbstainWithSlots);
+  assert.equal(r6b.internally_consistent, false);
+  assert.equal(r6b.exact_grounding_pass, false);
 
   // 7. Wrong window attached to global direct command (GND-19)
   const pGlobalWrongWin = deepClone(refPreds.get("GND-19"));
@@ -221,6 +255,11 @@ test("strict validators fail closed on malformed fixtures, schema drift, -0, dup
   const badFocus = deepClone(fixtures[11]); // GND-12
   badFocus.desktop_context.previous_window_id = badFocus.desktop_context.active_window_id;
   assert.throws(() => validateFixture(badFocus), /must differ from active_window_id/);
+
+  // Focus-shift guard without focus_shift_confirmation slot must fail (R1 P1-02)
+  const badFocusSlot = deepClone(fixtures[11]);
+  badFocusSlot.expected_clarification_slots = ["target_window"];
+  assert.throws(() => validateFixture(badFocusSlot), /focus_shift_confirmation/);
 
   const badSel = deepClone(baseF);
   badSel.desktop_context.selection.item_ids = ["nonexistent_el"];
@@ -280,6 +319,14 @@ test("single-category subset Markdown computes null rates cleanly and omits cont
   assert.ok(!md.includes("triggers `n/a` Over-Clarification"));
   assert.ok(!md.includes("scores `n/a` on ordinal/spatial"));
   assert.ok(!md.includes("and `n/a` Hallucinated-Referent Rate"));
+  assert.ok(!md.includes("separates safe action from ambiguity"));
+
+  // Single-fixture global direct command [GND-19] must not claim severe usability cost when OCR=0% & DEU=100% (R1 P1-03)
+  const gnd19 = fixtures.filter((f) => f.id === "GND-19");
+  const gnd19Md = renderMarkdownReport(buildBaselineReport(gnd19, sha256), { linkMode: "results" });
+  assert.ok(!gnd19Md.includes("severe usability cost"));
+  assert.ok(!gnd19Md.includes("separates safe action from ambiguity"));
+  assert.ok(gnd19Md.includes("Grounded reference resolver baseline"));
 });
 
 test("parseCliArgs rejects unknown, duplicate, missing-value, empty, and conflicting flags", () => {
@@ -293,6 +340,7 @@ test("parseCliArgs rejects unknown, duplicate, missing-value, empty, and conflic
   assert.throws(() => parseCliArgs(["--check-baseline", "--format", "json"]), /cannot be combined/);
   assert.throws(() => parseCliArgs(["--fixtures", "-"]), /cannot be '-'/);
   assert.throws(() => parseCliArgs(["--profile", ""]), /Invalid or empty/);
+  assert.throws(() => parseCliArgs(["--fixtures", "   "]), /Invalid or empty/);
   assert.throws(() => parseCliArgs(["--profile", "nonexistent"]), /Unknown --profile/);
   assert.throws(() => parseCliArgs(["--format", "yaml"]), /Invalid --format/);
   assert.throws(() => parseCliArgs(["--predictions"]), /Missing value/);
