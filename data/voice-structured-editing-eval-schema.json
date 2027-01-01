@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-structured-editing-eval-schema.json",
+  "title": "Voice Structured Document & Code Editing, Exact Range Addressing & Locked-Region Guard Eval Fixture",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "category",
+    "language",
+    "scenario_summary",
+    "utterance_raw",
+    "document_context",
+    "expected_action_mode",
+    "expected_operations",
+    "expected_resulting_lines",
+    "expected_modified_line_numbers",
+    "expected_clarification_slots",
+    "max_edit_latency_ms"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9_-]{1,31}$"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "exact_span_and_occurrence",
+        "literal_dictation_vs_command",
+        "code_and_syntax_preservation",
+        "undo_and_self_repair",
+        "locked_region_and_safe_adjacent",
+        "ambiguous_missing_and_out_of_range_guard"
+      ]
+    },
+    "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$"
+    },
+    "scenario_summary": {
+      "$ref": "#/$defs/singleLineText"
+    },
+    "utterance_raw": {
+      "$ref": "#/$defs/singleLineText"
+    },
+    "document_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "buffer_id",
+        "format",
+        "lines",
+        "cursor_line",
+        "selection",
+        "locked_lines",
+        "undo_stack"
+      ],
+      "properties": {
+        "buffer_id": { "$ref": "#/$defs/entityId" },
+        "format": {
+          "type": "string",
+          "enum": ["markdown", "plaintext", "code", "json"]
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": { "$ref": "#/$defs/bufferLine" }
+        },
+        "cursor_line": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "selection": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["start_line", "end_line"],
+              "properties": {
+                "start_line": { "type": "integer", "minimum": 1, "maximum": 20 },
+                "end_line": { "type": "integer", "minimum": 1, "maximum": 20 }
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "locked_lines": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 1, "maximum": 20 }
+        },
+        "undo_stack": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 5,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": { "$ref": "#/$defs/bufferLine" }
+          }
+        }
+      }
+    },
+    "expected_action_mode": {
+      "type": "string",
+      "enum": ["apply_edit", "clarify"]
+    },
+    "expected_operations": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "enum": [
+          "replace_span",
+          "insert_line",
+          "append_line",
+          "delete_line",
+          "wrap_selection",
+          "undo"
+        ]
+      }
+    },
+    "expected_resulting_lines": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": { "$ref": "#/$defs/bufferLine" }
+    },
+    "expected_modified_line_numbers": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": { "type": "integer", "minimum": 1, "maximum": 24 }
+    },
+    "expected_clarification_slots": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "ambiguous_target_span",
+          "target_not_found",
+          "out_of_range_anchor",
+          "locked_region_protection"
+        ]
+      }
+    },
+    "max_edit_latency_ms": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 5000
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "expected_action_mode": {
+            "type": "string",
+            "const": "apply_edit"
+          }
+        },
+        "required": ["expected_action_mode"]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "expected_operations": {
+            "type": "array",
+            "minItems": 1
+          },
+          "expected_modified_line_numbers": {
+            "type": "array",
+            "minItems": 1
+          },
+          "expected_clarification_slots": {
+            "type": "array",
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "expected_operations": {
+            "type": "array",
+            "maxItems": 0
+          },
+          "expected_modified_line_numbers": {
+            "type": "array",
+            "maxItems": 0
+          },
+          "expected_clarification_slots": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "singleLineText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400,
+      "pattern": "^[^\\s\\u000B\\u000C\\u0085\\u2028\\u2029](?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*[^\\s\\u000B\\u000C\\u0085\\u2028\\u2029])?$"
+    },
+    "bufferLine": {
+      "type": "string",
+      "maxLength": 400,
+      "pattern": "^[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*$"
+    },
+    "entityId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:@-]{1,63}$"
+    }
+  }
+}

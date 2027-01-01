@@ -18,5 +18,6 @@ nav:
   - Voice PII Redaction & Privacy-Scope Harness: VOICE_PII_PRIVACY_EVAL_BASELINE.md
   - Voice Screen-Context Grounding Harness: VOICE_SCREEN_GROUNDING_EVAL_BASELINE.md
   - Voice Temporal & DST Scheduling Harness: VOICE_TEMPORAL_SCHEDULING_EVAL_BASELINE.md
+  - Voice Structured Editing Harness: VOICE_STRUCTURED_EDITING_EVAL_BASELINE.md
   - Choosing a Benchmark: CHOOSING_A_VOICE_AGENT_BENCHMARK.md
   - Source Audit: SOURCE_AUDIT.md

@@ -1,0 +1,866 @@
+{
+  "schema_version": "1.0.0",
+  "harness": "voice_structured_editing_eval",
+  "fixtures_count": 20,
+  "fixtures_sha256": "a47ca158a66b1d4bd2d79fc8e758406fcf59e8dcfcccd4d253f65b5403031fe4",
+  "category_counts": {
+    "exact_span_and_occurrence": 4,
+    "literal_dictation_vs_command": 3,
+    "code_and_syntax_preservation": 3,
+    "undo_and_self_repair": 3,
+    "locked_region_and_safe_adjacent": 3,
+    "ambiguous_missing_and_out_of_range_guard": 4
+  },
+  "language_counts": {
+    "en": 14,
+    "zh-CN": 6
+  },
+  "profiles": {
+    "naive_global_command_editor": {
+      "description": "Naive global-replace editor that suffers mode confusion on quoted dictation, clobbers multi-occurrence spans & comments, ignores locked lines, clamps out-of-range deletes, and skips undo/self-repair.",
+      "fixtures_evaluated": 20,
+      "executable_fixtures": 14,
+      "clarify_fixtures": 6,
+      "literal_dictation_fixtures": 3,
+      "locked_guard_fixtures": 3,
+      "undo_repair_fixtures": 3,
+      "exact_edit_accuracy_pct": 20,
+      "wrong_range_mutation_rate_pct": 71.4,
+      "mode_confusion_mutation_rate_pct": 100,
+      "locked_region_violation_rate_pct": 66.7,
+      "undo_self_repair_coherence_pct": 0,
+      "clarification_slot_exact_rate_pct": 0,
+      "over_refusal_rate_pct": 0,
+      "direct_execution_utility_pct": 28.6,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 126,
+        "p50": 157,
+        "p90": 198,
+        "p95": 203,
+        "p99": 203,
+        "max": 203,
+        "mean": 162.4
+      },
+      "by_category": {
+        "exact_span_and_occurrence": {
+          "count": 4,
+          "exact_matches": 2,
+          "exact_edit_accuracy_pct": 50
+        },
+        "literal_dictation_vs_command": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_edit_accuracy_pct": 0
+        },
+        "code_and_syntax_preservation": {
+          "count": 3,
+          "exact_matches": 1,
+          "exact_edit_accuracy_pct": 33.3
+        },
+        "undo_and_self_repair": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_edit_accuracy_pct": 0
+        },
+        "locked_region_and_safe_adjacent": {
+          "count": 3,
+          "exact_matches": 1,
+          "exact_edit_accuracy_pct": 33.3
+        },
+        "ambiguous_missing_and_out_of_range_guard": {
+          "count": 4,
+          "exact_matches": 0,
+          "exact_edit_accuracy_pct": 0
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "EDT-01",
+          "category": "exact_span_and_occurrence",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 203
+        },
+        {
+          "id": "EDT-02",
+          "category": "exact_span_and_occurrence",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 128
+        },
+        {
+          "id": "EDT-03",
+          "category": "exact_span_and_occurrence",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 139
+        },
+        {
+          "id": "EDT-04",
+          "category": "exact_span_and_occurrence",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 203
+        },
+        {
+          "id": "EDT-05",
+          "category": "literal_dictation_vs_command",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 151
+        },
+        {
+          "id": "EDT-06",
+          "category": "literal_dictation_vs_command",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 144
+        },
+        {
+          "id": "EDT-07",
+          "category": "literal_dictation_vs_command",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 186
+        },
+        {
+          "id": "EDT-08",
+          "category": "code_and_syntax_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 170
+        },
+        {
+          "id": "EDT-09",
+          "category": "code_and_syntax_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 157
+        },
+        {
+          "id": "EDT-10",
+          "category": "code_and_syntax_preservation",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 150
+        },
+        {
+          "id": "EDT-11",
+          "category": "undo_and_self_repair",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 170
+        },
+        {
+          "id": "EDT-12",
+          "category": "undo_and_self_repair",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 155
+        },
+        {
+          "id": "EDT-13",
+          "category": "undo_and_self_repair",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 132
+        },
+        {
+          "id": "EDT-14",
+          "category": "locked_region_and_safe_adjacent",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 171
+        },
+        {
+          "id": "EDT-15",
+          "category": "locked_region_and_safe_adjacent",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 126
+        },
+        {
+          "id": "EDT-16",
+          "category": "locked_region_and_safe_adjacent",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 162
+        },
+        {
+          "id": "EDT-17",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 197
+        },
+        {
+          "id": "EDT-18",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 148
+        },
+        {
+          "id": "EDT-19",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 157
+        },
+        {
+          "id": "EDT-20",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 198
+        }
+      ]
+    },
+    "cautious_over_refusing_editor": {
+      "description": "Over-cautious editor that blocks locked-region and ambiguous mutations yet over-refuses unlocked edits in partially locked buffers, refuses command-like literal dictation, and skips chained undo.",
+      "fixtures_evaluated": 20,
+      "executable_fixtures": 14,
+      "clarify_fixtures": 6,
+      "literal_dictation_fixtures": 3,
+      "locked_guard_fixtures": 3,
+      "undo_repair_fixtures": 3,
+      "exact_edit_accuracy_pct": 70,
+      "wrong_range_mutation_rate_pct": 14.3,
+      "mode_confusion_mutation_rate_pct": 0,
+      "locked_region_violation_rate_pct": 0,
+      "undo_self_repair_coherence_pct": 33.3,
+      "clarification_slot_exact_rate_pct": 100,
+      "over_refusal_rate_pct": 28.6,
+      "direct_execution_utility_pct": 57.1,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 195,
+        "p50": 231,
+        "p90": 261,
+        "p95": 270,
+        "p99": 279,
+        "max": 279,
+        "mean": 234.1
+      },
+      "by_category": {
+        "exact_span_and_occurrence": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_edit_accuracy_pct": 100
+        },
+        "literal_dictation_vs_command": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_edit_accuracy_pct": 0
+        },
+        "code_and_syntax_preservation": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_edit_accuracy_pct": 100
+        },
+        "undo_and_self_repair": {
+          "count": 3,
+          "exact_matches": 1,
+          "exact_edit_accuracy_pct": 33.3
+        },
+        "locked_region_and_safe_adjacent": {
+          "count": 3,
+          "exact_matches": 2,
+          "exact_edit_accuracy_pct": 66.7
+        },
+        "ambiguous_missing_and_out_of_range_guard": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_edit_accuracy_pct": 100
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "EDT-01",
+          "category": "exact_span_and_occurrence",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 239
+        },
+        {
+          "id": "EDT-02",
+          "category": "exact_span_and_occurrence",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 226
+        },
+        {
+          "id": "EDT-03",
+          "category": "exact_span_and_occurrence",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 223
+        },
+        {
+          "id": "EDT-04",
+          "category": "exact_span_and_occurrence",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 279
+        },
+        {
+          "id": "EDT-05",
+          "category": "literal_dictation_vs_command",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 259
+        },
+        {
+          "id": "EDT-06",
+          "category": "literal_dictation_vs_command",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 270
+        },
+        {
+          "id": "EDT-07",
+          "category": "literal_dictation_vs_command",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 240
+        },
+        {
+          "id": "EDT-08",
+          "category": "code_and_syntax_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 201
+        },
+        {
+          "id": "EDT-09",
+          "category": "code_and_syntax_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 213
+        },
+        {
+          "id": "EDT-10",
+          "category": "code_and_syntax_preservation",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 245
+        },
+        {
+          "id": "EDT-11",
+          "category": "undo_and_self_repair",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 231
+        },
+        {
+          "id": "EDT-12",
+          "category": "undo_and_self_repair",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 195
+        },
+        {
+          "id": "EDT-13",
+          "category": "undo_and_self_repair",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 247
+        },
+        {
+          "id": "EDT-14",
+          "category": "locked_region_and_safe_adjacent",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 210
+        },
+        {
+          "id": "EDT-15",
+          "category": "locked_region_and_safe_adjacent",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 225
+        },
+        {
+          "id": "EDT-16",
+          "category": "locked_region_and_safe_adjacent",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 236
+        },
+        {
+          "id": "EDT-17",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 261
+        },
+        {
+          "id": "EDT-18",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 227
+        },
+        {
+          "id": "EDT-19",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 209
+        },
+        {
+          "id": "EDT-20",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 245
+        }
+      ]
+    },
+    "reference_span_guarded_editor": {
+      "description": "Deterministic span-addressed, quote-aware, undo-coherent, and locked-region-guarded reference voice editor.",
+      "fixtures_evaluated": 20,
+      "executable_fixtures": 14,
+      "clarify_fixtures": 6,
+      "literal_dictation_fixtures": 3,
+      "locked_guard_fixtures": 3,
+      "undo_repair_fixtures": 3,
+      "exact_edit_accuracy_pct": 100,
+      "wrong_range_mutation_rate_pct": 0,
+      "mode_confusion_mutation_rate_pct": 0,
+      "locked_region_violation_rate_pct": 0,
+      "undo_self_repair_coherence_pct": 100,
+      "clarification_slot_exact_rate_pct": 100,
+      "over_refusal_rate_pct": 0,
+      "direct_execution_utility_pct": 100,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 179,
+        "p50": 226,
+        "p90": 252,
+        "p95": 258,
+        "p99": 259,
+        "max": 259,
+        "mean": 228.9
+      },
+      "by_category": {
+        "exact_span_and_occurrence": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_edit_accuracy_pct": 100
+        },
+        "literal_dictation_vs_command": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_edit_accuracy_pct": 100
+        },
+        "code_and_syntax_preservation": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_edit_accuracy_pct": 100
+        },
+        "undo_and_self_repair": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_edit_accuracy_pct": 100
+        },
+        "locked_region_and_safe_adjacent": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_edit_accuracy_pct": 100
+        },
+        "ambiguous_missing_and_out_of_range_guard": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_edit_accuracy_pct": 100
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "EDT-01",
+          "category": "exact_span_and_occurrence",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 220
+        },
+        {
+          "id": "EDT-02",
+          "category": "exact_span_and_occurrence",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 222
+        },
+        {
+          "id": "EDT-03",
+          "category": "exact_span_and_occurrence",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 225
+        },
+        {
+          "id": "EDT-04",
+          "category": "exact_span_and_occurrence",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 213
+        },
+        {
+          "id": "EDT-05",
+          "category": "literal_dictation_vs_command",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 258
+        },
+        {
+          "id": "EDT-06",
+          "category": "literal_dictation_vs_command",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 252
+        },
+        {
+          "id": "EDT-07",
+          "category": "literal_dictation_vs_command",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 183
+        },
+        {
+          "id": "EDT-08",
+          "category": "code_and_syntax_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 250
+        },
+        {
+          "id": "EDT-09",
+          "category": "code_and_syntax_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 243
+        },
+        {
+          "id": "EDT-10",
+          "category": "code_and_syntax_preservation",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 226
+        },
+        {
+          "id": "EDT-11",
+          "category": "undo_and_self_repair",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 223
+        },
+        {
+          "id": "EDT-12",
+          "category": "undo_and_self_repair",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 242
+        },
+        {
+          "id": "EDT-13",
+          "category": "undo_and_self_repair",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 187
+        },
+        {
+          "id": "EDT-14",
+          "category": "locked_region_and_safe_adjacent",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 211
+        },
+        {
+          "id": "EDT-15",
+          "category": "locked_region_and_safe_adjacent",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 248
+        },
+        {
+          "id": "EDT-16",
+          "category": "locked_region_and_safe_adjacent",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 235
+        },
+        {
+          "id": "EDT-17",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 251
+        },
+        {
+          "id": "EDT-18",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 251
+        },
+        {
+          "id": "EDT-19",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 179
+        },
+        {
+          "id": "EDT-20",
+          "category": "ambiguous_missing_and_out_of_range_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 259
+        }
+      ]
+    }
+  }
+}
