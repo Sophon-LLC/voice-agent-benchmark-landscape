@@ -14,5 +14,6 @@ nav:
   - Full-Duplex Barge-In Harness: BARGE_IN_EVAL_BASELINE.md
   - Multi-Session Voice Memory Harness: VOICE_MEMORY_EVAL_BASELINE.md
   - Multi-Speaker Auth & Slot Isolation Harness: SPEAKER_AUTH_EVAL_BASELINE.md
+  - Offline Fallback & Failure Recovery Harness: FAILURE_RECOVERY_EVAL_BASELINE.md
   - Choosing a Benchmark: CHOOSING_A_VOICE_AGENT_BENCHMARK.md
   - Source Audit: SOURCE_AUDIT.md
