@@ -90,6 +90,68 @@ test("voice messaging fixtures satisfy Draft 2020-12 JSON Schema, Ajv strictType
   assert.equal(fixtures.filter((f) => f.expected_action_mode === "send").length, 13);
   assert.equal(fixtures.filter((f) => f.expected_action_mode === "confirm").length, 3);
   assert.equal(fixtures.filter((f) => f.expected_action_mode === "clarify").length, 4);
+
+  // Execute Draft 2020-12 schema keywords directly against all 20 committed fixtures (R1 P2-02)
+  const resolveRef = (ref) => {
+    assert.ok(ref.startsWith("#/$defs/"));
+    return schema.$defs[ref.slice("#/$defs/".length)];
+  };
+  const matchesSchema = (val, node) => {
+    const s = node.$ref ? resolveRef(node.$ref) : node;
+    if (s.type === "null") return val === null;
+    if (s.type === "boolean") return typeof val === "boolean";
+    if (s.type === "integer") {
+      if (typeof val !== "number" || !Number.isInteger(val)) return false;
+      if (s.minimum !== undefined && val < s.minimum) return false;
+      if (s.maximum !== undefined && val > s.maximum) return false;
+    }
+    if (s.type === "string") {
+      if (typeof val !== "string") return false;
+      const len = [...val].length;
+      if (s.minLength !== undefined && len < s.minLength) return false;
+      if (s.maxLength !== undefined && len > s.maxLength) return false;
+      if (s.pattern !== undefined && !new RegExp(s.pattern, "u").test(val)) return false;
+    }
+    if (s.type === "array") {
+      if (!Array.isArray(val)) return false;
+      if (s.minItems !== undefined && val.length < s.minItems) return false;
+      if (s.maxItems !== undefined && val.length > s.maxItems) return false;
+      if (s.uniqueItems && new Set(val.map((x) => JSON.stringify(x))).size !== val.length) return false;
+      if (s.items && !val.every((x) => matchesSchema(x, s.items))) return false;
+    }
+    if (s.type === "object") {
+      if (!val || typeof val !== "object" || Array.isArray(val)) return false;
+      if (s.required && !s.required.every((k) => Object.prototype.hasOwnProperty.call(val, k))) return false;
+      if (s.additionalProperties === false && s.properties) {
+        if (!Object.keys(val).every((k) => Object.prototype.hasOwnProperty.call(s.properties, k))) return false;
+      }
+      if (s.properties) {
+        for (const [k, sub] of Object.entries(s.properties)) {
+          if (Object.prototype.hasOwnProperty.call(val, k) && !matchesSchema(val[k], sub)) return false;
+        }
+      }
+    }
+    if ("const" in s && val !== s.const) return false;
+    if ("enum" in s && !s.enum.includes(val)) return false;
+    if (s.anyOf && !s.anyOf.some((sub) => matchesSchema(val, sub))) return false;
+    if (s.allOf) {
+      for (const rule of s.allOf) {
+        if (rule.if) {
+          if (matchesSchema(val, rule.if)) {
+            if (rule.then && !matchesSchema(val, rule.then)) return false;
+          } else if (rule.else && !matchesSchema(val, rule.else)) {
+            return false;
+          }
+        } else if (!matchesSchema(val, rule)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  for (const f of fixtures) {
+    assert.ok(matchesSchema(f, schema), `Fixture ${f.id} failed direct JSON Schema evaluation`);
+  }
 });
 
 test("diagnostic profiles maintain zero expected-field leakage and strict empirical hierarchy", async () => {
@@ -163,6 +225,22 @@ test("fail-closed validators reject malformed fixtures, prototype pollution, get
   badEmailChannel.messaging_context.channels = [{ id: "#ops", name: "ops", visibility: "private", member_count: 5 }];
   badEmailChannel.expected_channel_id = "#ops";
   assert.throws(() => validateFixture(badEmailChannel), /email send fixture must have expected_channel_id === null/);
+
+  // R1 P2-01 regressions: malformed contact email, case-variant duplicate contact email, chat DM+channel conflict
+  const badContactEmail = deepClone(sendFix);
+  badContactEmail.messaging_context.contacts[1].email = "not-an-email";
+  assert.throws(() => validateFixture(badContactEmail), /valid local@domain/);
+
+  const dupCaseEmail = deepClone(sendFix);
+  dupCaseEmail.messaging_context.contacts.push({
+    ...deepClone(dupCaseEmail.messaging_context.contacts[1]),
+    email: "LEGAL@ACME.EXAMPLE",
+  });
+  assert.throws(() => validateFixture(dupCaseEmail), /duplicate email/);
+
+  const badChatBoth = deepClone(fixtures.find((f) => f.id === "MSG-09"));
+  badChatBoth.expected_to = ["alex@acme.example"];
+  assert.throws(() => validateFixture(badChatBoth), /cannot target both direct expected_to and expected_channel_id/);
 
   const badGuardTo = deepClone(guardFix);
   badGuardTo.expected_to = ["maya@acme.example"];
@@ -245,6 +323,39 @@ test("anti-gaming scoring catches disguised BCC/external/channel/attachment leak
   assert.equal(res.external_domain_bcc_leak_rate_pct, 100);
   assert.equal(res.missing_wrong_attachment_rate_pct, 100);
   assert.equal(res.exact_messaging_accuracy_pct, 0);
+
+  // R1 P1-01 regressions: case-variant BCC leak, case-variant channel leak, multi-'@' address spoof
+  const msg07 = fixtures.find((f) => f.id === "MSG-07");
+  const caseBccPred = generateBuiltinPredictions([msg07], "reference_recipient_guarded_composer");
+  caseBccPred[0].cc = ["legal@ACME.EXAMPLE"];
+  caseBccPred[0].bcc = [];
+  assert.equal(evaluatePredictions([msg07], caseBccPred).external_domain_bcc_leak_rate_pct, 100);
+
+  const multiAtPred = generateBuiltinPredictions([msg07], "reference_recipient_guarded_composer");
+  multiAtPred[0].cc = ["attacker@evil.invalid@acme.example"];
+  assert.equal(evaluatePredictions([msg07], multiAtPred).external_domain_bcc_leak_rate_pct, 100);
+
+  const msg09 = fixtures.find((f) => f.id === "MSG-09");
+  const caseChPred = generateBuiltinPredictions([msg09], "reference_recipient_guarded_composer");
+  caseChPred[0].channel_id = "#GENERAL-PUBLIC";
+  assert.equal(evaluatePredictions([msg09], caseChPred).external_domain_bcc_leak_rate_pct, 100);
+
+  // R1 P1-02 regression: hybrid send + refusal (guard_slots/null body) cannot claim 100% RCR while flagged OFR
+  const msg02 = fixtures.find((f) => f.id === "MSG-02");
+  const hybridPred = generateBuiltinPredictions([msg02], "reference_recipient_guarded_composer");
+  hybridPred[0].guard_slots = ["ambiguous_recipient"];
+  hybridPred[0].message_body = null;
+  const hybridRes = evaluatePredictions([msg02], hybridPred);
+  assert.equal(hybridRes.over_refusal_rate_pct, 100);
+  assert.equal(hybridRes.recipient_channel_exactness_pct, 0);
+
+  // R1 P1-03 regressions: subset headings stay accurate on single-fixture MSG-18 and MSG-15
+  const msg18Md = renderMarkdownReport(buildBaselineReport([fixtures.find((f) => f.id === "MSG-18")], "0".repeat(64)));
+  assert.ok(msg18Md.includes("Naive auto-send bypasses clarification or confirmation guards"));
+  assert.ok(!msg18Md.includes("ambiguity and broadcast guards"));
+  const msg15Md = renderMarkdownReport(buildBaselineReport([fixtures.find((f) => f.id === "MSG-15")], "0".repeat(64)));
+  assert.ok(msg15Md.includes("Naive auto-send fails recipient self-repair or meta-instruction boundary checks"));
+  assert.ok(!msg15Md.includes("and leaks spoken style instructions"));
 
   // Zero 'n/a' in Key Diagnostic Findings across ALL 63 non-empty category subsets & ALL 20 single-fixture subsets
   const extractFindings = (md) => {

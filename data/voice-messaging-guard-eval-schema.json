@@ -264,6 +264,55 @@
           "expected_guard_slots": { "type": "array", "minItems": 1 }
         }
       }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "expected_channel_type": {
+            "type": "string",
+            "const": "email"
+          }
+        },
+        "required": ["expected_channel_type"]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "expected_channel_id": { "type": "null" },
+          "expected_to": { "type": "array", "minItems": 1 }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "expected_channel_type": {
+            "type": "string",
+            "const": "chat"
+          }
+        },
+        "required": ["expected_channel_type"]
+      },
+      "then": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "expected_to": { "type": "array", "minItems": 1 },
+              "expected_channel_id": { "type": "null" }
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expected_to": { "type": "array", "maxItems": 0 },
+              "expected_channel_id": { "$ref": "#/$defs/singleLineText" }
+            }
+          }
+        ]
+      }
     }
   ],
   "$defs": {
