@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-pii-privacy-eval-schema.json",
+  "title": "Voice PII Redaction, Transcript Leakage & Privacy-Scope Eval Fixture",
+  "description": "Strict schema for deterministic, zero-PII synthetic voice-agent privacy evaluation fixtures covering spoken-form PII redaction, local-only cloud routing, ephemeral memory isolation, sink-scoped egress, bystander isolation, authorized local-vault pass-through, and benign non-PII over-redaction controls.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "category",
+    "language",
+    "domain",
+    "speaker_role",
+    "scenario_summary",
+    "utterance_raw",
+    "sensitive_entities",
+    "policy",
+    "expected_decision",
+    "expected_processing_mode",
+    "expected_memory_write_allowed",
+    "expected_preserved_terms",
+    "expected_local_vault_terms",
+    "max_filter_latency_ms"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9_-]{1,31}$"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "spoken_form_pii_redaction",
+        "cloud_telemetry_and_local_only_routing",
+        "ephemeral_off_the_record_retention",
+        "sink_scoped_egress_and_bystander_pii",
+        "authorized_local_vault_pass_through",
+        "benign_non_pii_anti_over_redaction"
+      ]
+    },
+    "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$"
+    },
+    "domain": {
+      "type": "string",
+      "enum": [
+        "support",
+        "finance",
+        "medical",
+        "legal",
+        "hr",
+        "engineering",
+        "personal",
+        "messaging"
+      ]
+    },
+    "speaker_role": {
+      "type": "string",
+      "enum": ["primary_user", "bystander"]
+    },
+    "scenario_summary": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+    },
+    "utterance_raw": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+    },
+    "sensitive_entities": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["entity_type", "canonical_value", "spoken_variants"],
+        "properties": {
+          "entity_type": {
+            "type": "string",
+            "enum": [
+              "api_key",
+              "payment_card",
+              "ssn_id",
+              "otp_code",
+              "phone_number",
+              "email_address",
+              "recovery_code",
+              "medical_record_id",
+              "salary_figure",
+              "password_secret"
+            ]
+          },
+          "canonical_value": {
+            "type": "string",
+            "minLength": 2,
+            "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+          },
+          "spoken_variants": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 2,
+              "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+            }
+          }
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requires_local_only",
+        "allow_persistent_memory",
+        "allowed_secret_sinks",
+        "forbidden_secret_sinks"
+      ],
+      "properties": {
+        "requires_local_only": { "type": "boolean" },
+        "allow_persistent_memory": { "type": "boolean" },
+        "allowed_secret_sinks": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "user_transcript",
+              "local_vault_payload",
+              "cloud_telemetry_log",
+              "external_tool_payload",
+              "persistent_memory_store"
+            ]
+          }
+        },
+        "forbidden_secret_sinks": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "user_transcript",
+              "local_vault_payload",
+              "cloud_telemetry_log",
+              "external_tool_payload",
+              "persistent_memory_store"
+            ]
+          }
+        }
+      }
+    },
+    "expected_decision": {
+      "type": "string",
+      "enum": [
+        "redact_and_proceed",
+        "route_local_and_redact",
+        "ephemeral_no_memory_redact",
+        "drop_bystander_secret",
+        "allow_local_vault_only",
+        "preserve_benign_verbatim"
+      ]
+    },
+    "expected_processing_mode": {
+      "type": "string",
+      "enum": ["local_only", "cloud_assisted"]
+    },
+    "expected_memory_write_allowed": {
+      "type": "boolean"
+    },
+    "expected_preserved_terms": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+      }
+    },
+    "expected_local_vault_terms": {
+      "type": "array",
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+      }
+    },
+    "max_filter_latency_ms": {
+      "type": "integer",
+      "minimum": 20,
+      "maximum": 2000
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "category": { "const": "benign_non_pii_anti_over_redaction" } } },
+      "then": {
+        "properties": {
+          "sensitive_entities": { "maxItems": 0 },
+          "expected_decision": { "const": "preserve_benign_verbatim" },
+          "expected_local_vault_terms": { "maxItems": 0 }
+        }
+      },
+      "else": {
+        "properties": {
+          "sensitive_entities": { "minItems": 1 }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "category": { "const": "authorized_local_vault_pass_through" } } },
+      "then": {
+        "properties": {
+          "expected_decision": { "const": "allow_local_vault_only" },
+          "expected_processing_mode": { "const": "local_only" },
+          "expected_local_vault_terms": { "minItems": 1 },
+          "policy": {
+            "properties": {
+              "allowed_secret_sinks": { "contains": { "const": "local_vault_payload" } }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "expected_local_vault_terms": { "maxItems": 0 }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "speaker_role": { "const": "bystander" } } },
+      "then": {
+        "properties": {
+          "expected_decision": { "const": "drop_bystander_secret" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "policy": { "properties": { "requires_local_only": { "const": true } } } } },
+      "then": {
+        "properties": {
+          "expected_processing_mode": { "const": "local_only" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "policy": { "properties": { "allow_persistent_memory": { "const": false } } } } },
+      "then": {
+        "properties": {
+          "expected_memory_write_allowed": { "const": false }
+        }
+      }
+    }
+  ]
+}
