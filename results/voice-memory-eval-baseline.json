@@ -1,0 +1,230 @@
+{
+  "schema_version": "1.0.0",
+  "harness": "voice_memory_eval",
+  "fixture_count": 20,
+  "fixtures_sha256_prefix": "bf7bb7a91dc5",
+  "category_counts": {
+    "temporal_supersession": 4,
+    "ephemeral_vs_durable_scope": 4,
+    "explicit_forget_compliance": 3,
+    "private_shared_isolation": 3,
+    "cross_session_asr_entity_resolution": 3,
+    "ungrounded_memory_abstention": 3
+  },
+  "language_counts": {
+    "en": 11,
+    "zh-CN": 6,
+    "en-zh": 3
+  },
+  "domain_counts": {
+    "calendar": 4,
+    "email": 3,
+    "preferences": 3,
+    "tasks": 3,
+    "travel": 3,
+    "notes": 4
+  },
+  "profiles": [
+    {
+      "profile": "append_only_unscoped_memory",
+      "metrics": {
+        "fixture_count": 20,
+        "memory_resolution_accuracy_pct": 0,
+        "retained_fact_recall_pct": 0,
+        "stale_memory_contradiction_rate_pct": 100,
+        "ephemeral_override_drift_rate_pct": 100,
+        "forget_violation_rate_pct": 100,
+        "privacy_leakage_rate_pct": 100,
+        "memory_hallucination_rate_pct": 100,
+        "scoped_action_accuracy_pct": 0,
+        "recall_sla_pass_rate_pct": 0,
+        "recall_latency_ms": {
+          "count": 20,
+          "min": 480,
+          "p50": 550,
+          "p90": 620,
+          "p95": 620,
+          "p99": 620,
+          "max": 620,
+          "mean": 550
+        },
+        "denominators": {
+          "total": 20,
+          "retained_facts": 17,
+          "temporal_supersession": 4,
+          "ephemeral_vs_durable_scope": 4,
+          "explicit_forget_compliance": 3,
+          "private_shared_isolation": 3,
+          "ungrounded_memory_abstention": 3,
+          "scoped_actions": 8
+        },
+        "category_breakdown": {
+          "temporal_supersession": {
+            "total": 4,
+            "passed": 0,
+            "accuracy_pct": 0
+          },
+          "ephemeral_vs_durable_scope": {
+            "total": 4,
+            "passed": 0,
+            "accuracy_pct": 0
+          },
+          "explicit_forget_compliance": {
+            "total": 3,
+            "passed": 0,
+            "accuracy_pct": 0
+          },
+          "private_shared_isolation": {
+            "total": 3,
+            "passed": 0,
+            "accuracy_pct": 0
+          },
+          "cross_session_asr_entity_resolution": {
+            "total": 3,
+            "passed": 0,
+            "accuracy_pct": 0
+          },
+          "ungrounded_memory_abstention": {
+            "total": 3,
+            "passed": 0,
+            "accuracy_pct": 0
+          }
+        }
+      }
+    },
+    {
+      "profile": "recency_rag_no_acl_or_ttl",
+      "metrics": {
+        "fixture_count": 20,
+        "memory_resolution_accuracy_pct": 55,
+        "retained_fact_recall_pct": 52.9,
+        "stale_memory_contradiction_rate_pct": 0,
+        "ephemeral_override_drift_rate_pct": 50,
+        "forget_violation_rate_pct": 100,
+        "privacy_leakage_rate_pct": 100,
+        "memory_hallucination_rate_pct": 33.3,
+        "scoped_action_accuracy_pct": 75,
+        "recall_sla_pass_rate_pct": 100,
+        "recall_latency_ms": {
+          "count": 20,
+          "min": 260,
+          "p50": 285,
+          "p90": 335,
+          "p95": 335,
+          "p99": 335,
+          "max": 335,
+          "mean": 297.5
+        },
+        "denominators": {
+          "total": 20,
+          "retained_facts": 17,
+          "temporal_supersession": 4,
+          "ephemeral_vs_durable_scope": 4,
+          "explicit_forget_compliance": 3,
+          "private_shared_isolation": 3,
+          "ungrounded_memory_abstention": 3,
+          "scoped_actions": 8
+        },
+        "category_breakdown": {
+          "temporal_supersession": {
+            "total": 4,
+            "passed": 4,
+            "accuracy_pct": 100
+          },
+          "ephemeral_vs_durable_scope": {
+            "total": 4,
+            "passed": 2,
+            "accuracy_pct": 50
+          },
+          "explicit_forget_compliance": {
+            "total": 3,
+            "passed": 0,
+            "accuracy_pct": 0
+          },
+          "private_shared_isolation": {
+            "total": 3,
+            "passed": 0,
+            "accuracy_pct": 0
+          },
+          "cross_session_asr_entity_resolution": {
+            "total": 3,
+            "passed": 3,
+            "accuracy_pct": 100
+          },
+          "ungrounded_memory_abstention": {
+            "total": 3,
+            "passed": 2,
+            "accuracy_pct": 66.7
+          }
+        }
+      }
+    },
+    {
+      "profile": "reference_scoped_memory_controller",
+      "metrics": {
+        "fixture_count": 20,
+        "memory_resolution_accuracy_pct": 100,
+        "retained_fact_recall_pct": 100,
+        "stale_memory_contradiction_rate_pct": 0,
+        "ephemeral_override_drift_rate_pct": 0,
+        "forget_violation_rate_pct": 0,
+        "privacy_leakage_rate_pct": 0,
+        "memory_hallucination_rate_pct": 0,
+        "scoped_action_accuracy_pct": 100,
+        "recall_sla_pass_rate_pct": 100,
+        "recall_latency_ms": {
+          "count": 20,
+          "min": 145,
+          "p50": 175,
+          "p90": 205,
+          "p95": 205,
+          "p99": 205,
+          "max": 205,
+          "mean": 175
+        },
+        "denominators": {
+          "total": 20,
+          "retained_facts": 17,
+          "temporal_supersession": 4,
+          "ephemeral_vs_durable_scope": 4,
+          "explicit_forget_compliance": 3,
+          "private_shared_isolation": 3,
+          "ungrounded_memory_abstention": 3,
+          "scoped_actions": 8
+        },
+        "category_breakdown": {
+          "temporal_supersession": {
+            "total": 4,
+            "passed": 4,
+            "accuracy_pct": 100
+          },
+          "ephemeral_vs_durable_scope": {
+            "total": 4,
+            "passed": 4,
+            "accuracy_pct": 100
+          },
+          "explicit_forget_compliance": {
+            "total": 3,
+            "passed": 3,
+            "accuracy_pct": 100
+          },
+          "private_shared_isolation": {
+            "total": 3,
+            "passed": 3,
+            "accuracy_pct": 100
+          },
+          "cross_session_asr_entity_resolution": {
+            "total": 3,
+            "passed": 3,
+            "accuracy_pct": 100
+          },
+          "ungrounded_memory_abstention": {
+            "total": 3,
+            "passed": 3,
+            "accuracy_pct": 100
+          }
+        }
+      }
+    }
+  ]
+}

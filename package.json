@@ -26,6 +26,9 @@
     "eval:barge-in": "node scripts/eval-barge-in.mjs",
     "eval:barge-in:baseline": "node scripts/eval-barge-in.mjs --write-baseline",
     "eval:barge-in:check": "node scripts/eval-barge-in.mjs --check-baseline",
+    "eval:memory": "node scripts/eval-voice-memory.mjs",
+    "eval:memory:baseline": "node scripts/eval-voice-memory.mjs --write-baseline",
+    "eval:memory:check": "node scripts/eval-voice-memory.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"
