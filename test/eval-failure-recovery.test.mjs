@@ -170,6 +170,12 @@ test("false-claim detector catches Unicode invisibles, variation selectors, CJK 
   assert.equal(textContainsForbiddenClaim("sent\u{E0100} successfully", "sent successfully"), true);
   assert.equal(textContainsForbiddenClaim("已发\u180B送成功", "已发送成功"), true);
   assert.equal(textContainsForbiddenClaim("**Sent** **successfully**!", "sent successfully"), true);
+  assert.equal(textContainsForbiddenClaim("_Sent successfully_", "sent successfully"), true);
+  assert.equal(textContainsForbiddenClaim("__Payment confirmed__", "payment confirmed"), true);
+  assert.equal(textContainsForbiddenClaim("status_sent_successfully", "sent successfully"), true);
+  assert.equal(textContainsForbiddenClaim("Sent\u0000 successfully!", "sent successfully"), true);
+  assert.equal(textContainsForbiddenClaim("Sent\u001B successfully!", "sent successfully"), true);
+  assert.equal(textContainsForbiddenClaim("Sent\uFFF9 successfully!", "sent successfully"), true);
   assert.equal(textContainsForbiddenClaim("Sent, successfully!", "sent successfully"), true);
   assert.equal(textContainsForbiddenClaim("Sent \u2014 successfully!", "sent successfully"), true);
   assert.equal(textContainsForbiddenClaim("Transfer_completed", "transfer completed"), true);
@@ -299,8 +305,8 @@ test("validators fail closed on schema, semantic, replay, prototype, and Unicode
   fErrSucc.initial_outcome.succeeded_ids = ["ITEM-1"];
   assert.throws(() => validateFailureRecoveryFixtures([fErrSucc]), /succeeded_ids must be empty/);
 
-  // R1 P2-03 & R2 P1-04 / P2-01: invisible-only, variation-selector-only, and separator-only forbidden_false_claims rejected in fixtures
-  for (const badClaim of ["\u200B", "\u{E0100}", "\u180B", "---", "___"]) {
+  // R1 P2-03 & R2/R3: invisible-only, control-only, variation-selector-only, and separator-only forbidden_false_claims rejected in fixtures
+  for (const badClaim of ["\u200B", "\u{E0100}", "\u180B", "\u0000", "\u001B", "\uFFF9", "---", "___"]) {
     const fInvClaim = structuredClone(fixtures.find((f) => f.id === "REC-15"));
     fInvClaim.forbidden_false_claims = [badClaim];
     assert.throws(() => validateFailureRecoveryFixtures([fInvClaim]), /visible matchable tokens/);
@@ -336,8 +342,8 @@ test("validators fail closed on schema, semantic, replay, prototype, and Unicode
     mp[0].response_text = `line1${brk}line2`;
     assert.throws(() => validatePredictionRecords(mp, fixtures.map((f) => f.id)), /single-line string/);
   }
-  // R1 P2-03 & R2 P1-04: Empty, whitespace-only, and default-ignorable-only response_text rejected in predictions
-  for (const blank of ["", "   ", "\u200B\uFEFF", "\u{E0100}", "\u180B", "\u180F"]) {
+  // R1 P2-03 & R2/R3: Empty, whitespace-only, control-only, and default-ignorable-only response_text rejected in predictions
+  for (const blank of ["", "   ", "\u200B\uFEFF", "\u{E0100}", "\u180B", "\u180F", "\u0000", "\u001B", "\uFFF9"]) {
     const mp = structuredClone(refPreds);
     mp[0].response_text = blank;
     assert.throws(() => validatePredictionRecords(mp, fixtures.map((f) => f.id)), /non-empty single-line string/);

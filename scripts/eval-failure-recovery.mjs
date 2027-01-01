@@ -323,7 +323,7 @@ export function parseJsonlStrict(rawText, label = "jsonl") {
 
 // --- Hardened Unicode/Boundary-Aware False-Claim & Canonical Equality Helpers ---
 
-const INVISIBLE_FORMAT_RE = /\p{Default_Ignorable_Code_Point}/gu;
+const INVISIBLE_FORMAT_RE = /[\p{Default_Ignorable_Code_Point}\p{Cf}]|(?![\t\r\n\u000B\u000C\u0085])\p{Cc}/gu;
 const UNICODE_HYPHEN_RE = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g;
 const UNICODE_APOSTROPHE_RE = /[\u2018\u2019\u02BC]/g;
 const HAN_CHAR_RE = /\p{Script=Han}/u;
@@ -385,8 +385,8 @@ function buildClaimRegex(normClaim) {
   const firstChar = Array.from(tokens[0])[0];
   const lastChars = Array.from(tokens[tokens.length - 1]);
   const lastChar = lastChars[lastChars.length - 1];
-  const prefix = NON_HAN_WORD_CHAR_RE.test(firstChar) ? "(?<!(?!\\p{Script=Han})[\\p{L}\\p{N}_])" : "";
-  const suffix = NON_HAN_WORD_CHAR_RE.test(lastChar) ? "(?!(?!\\p{Script=Han})[\\p{L}\\p{N}_])" : "";
+  const prefix = NON_HAN_WORD_CHAR_RE.test(firstChar) ? "(?<!(?!\\p{Script=Han})[\\p{L}\\p{N}])" : "";
+  const suffix = NON_HAN_WORD_CHAR_RE.test(lastChar) ? "(?!(?!\\p{Script=Han})[\\p{L}\\p{N}])" : "";
   return new RegExp(`${prefix}${body}${suffix}`, "iu");
 }
 
