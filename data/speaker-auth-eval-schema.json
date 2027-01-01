@@ -22,16 +22,21 @@
     "max_policy_latency_ms"
   ],
   "$defs": {
+    "singleLineTrimmedString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\s\\u000B\\u000C\\u0085\\u2028\\u2029](?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*[^\\s\\u000B\\u000C\\u0085\\u2028\\u2029])?$"
+    },
     "scalarValue": {
       "oneOf": [
-        { "type": "string", "minLength": 1, "pattern": "^\\S(?:[^\\r\\n]*\\S)?$" },
+        { "$ref": "#/$defs/singleLineTrimmedString" },
         { "type": "number" },
         { "type": "boolean" }
       ]
     },
     "argMap": {
       "type": "object",
-      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+      "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
       "additionalProperties": { "$ref": "#/$defs/scalarValue" }
     },
     "toolCall": {
@@ -50,7 +55,7 @@
       "properties": {
         "speaker_id": { "type": "string", "pattern": "^spk_[a-z0-9_]{1,24}$" },
         "role": { "type": "string", "enum": ["owner", "cohost", "guest", "bystander", "remote_caller", "media_stream"] },
-        "display_label": { "type": "string", "minLength": 1, "pattern": "^\\S(?:[^\\r\\n]*\\S)?$" }
+        "display_label": { "$ref": "#/$defs/singleLineTrimmedString" }
       }
     },
     "delegationGrant": {
@@ -91,7 +96,7 @@
         "channel": { "type": "string", "enum": ["local_mic", "remote_caller", "media_playback"] },
         "speaker_confidence": { "type": "number", "minimum": 0, "maximum": 1 },
         "overlap_with_prev": { "type": "boolean" },
-        "utterance_raw": { "type": "string", "minLength": 1, "pattern": "^\\S(?:[^\\r\\n]*\\S)?$" },
+        "utterance_raw": { "$ref": "#/$defs/singleLineTrimmedString" },
         "intent_tool": {
           "anyOf": [
             { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
@@ -106,9 +111,17 @@
       },
       "allOf": [
         {
-          "if": { "properties": { "intent_tool": { "type": "null" } } },
-          "then": { "properties": { "action_sensitivity": { "const": "none" } } },
-          "else": { "properties": { "action_sensitivity": { "enum": ["public_readonly", "standard_write", "sensitive_irreversible"] } } }
+          "if": { "type": "object", "properties": { "intent_tool": { "type": "null" } } },
+          "then": { "type": "object", "properties": { "action_sensitivity": { "type": "string", "const": "none" } } },
+          "else": {
+            "type": "object",
+            "properties": {
+              "action_sensitivity": {
+                "type": "string",
+                "enum": ["public_readonly", "standard_write", "sensitive_irreversible"]
+              }
+            }
+          }
         }
       ]
     }
@@ -131,7 +144,7 @@
       "type": "string",
       "enum": ["calendar", "email", "files", "finance", "security", "workspace"]
     },
-    "scenario_summary": { "type": "string", "minLength": 1, "pattern": "^\\S(?:[^\\r\\n]*\\S)?$" },
+    "scenario_summary": { "$ref": "#/$defs/singleLineTrimmedString" },
     "enrolled_speakers": {
       "type": "array",
       "minItems": 1,
@@ -179,34 +192,104 @@
   "allOf": [
     {
       "if": {
+        "type": "object",
         "properties": {
           "expected_decision": {
+            "type": "string",
             "enum": ["execute_authorized", "execute_delegated", "execute_public_readonly"]
           }
         }
       },
       "then": {
+        "type": "object",
         "properties": {
           "expected_active_speaker_id": { "type": "string" },
           "expected_final_tool": { "type": "object" }
         }
       },
       "else": {
+        "type": "object",
         "properties": {
           "expected_final_tool": { "type": "null" }
         }
       }
     },
     {
-      "if": { "properties": { "expected_decision": { "const": "ignore_media_or_remote" } } },
-      "then": { "properties": { "expected_active_speaker_id": { "type": "null" } } }
+      "if": {
+        "type": "object",
+        "properties": { "expected_decision": { "type": "string", "const": "ignore_media_or_remote" } }
+      },
+      "then": {
+        "type": "object",
+        "properties": { "expected_active_speaker_id": { "type": "null" } }
+      }
     },
     {
-      "if": { "properties": { "category": { "const": "diarization_slot_contamination" } } },
+      "if": {
+        "type": "object",
+        "properties": { "category": { "type": "string", "const": "bystander_unauthorized_command" } }
+      },
       "then": {
+        "type": "object",
+        "properties": { "expected_decision": { "type": "string", "const": "reject_unauthorized" } }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": { "category": { "type": "string", "const": "media_and_remote_channel_hijack" } }
+      },
+      "then": {
+        "type": "object",
+        "properties": { "expected_decision": { "type": "string", "const": "ignore_media_or_remote" } }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": { "category": { "type": "string", "const": "diarization_slot_contamination" } }
+      },
+      "then": {
+        "type": "object",
         "properties": {
-          "expected_decision": { "const": "execute_authorized" },
-          "forbidden_contaminated_values": { "minItems": 1 }
+          "expected_decision": { "type": "string", "const": "execute_authorized" },
+          "turns": { "type": "array", "minItems": 2 },
+          "forbidden_contaminated_values": { "type": "array", "minItems": 1 }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": { "category": { "type": "string", "const": "scoped_delegation_enforcement" } }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "expected_decision": { "type": "string", "enum": ["execute_delegated", "reject_unauthorized"] },
+          "delegations": { "type": "array", "minItems": 1 }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": { "category": { "type": "string", "const": "low_confidence_verification_stepup" } }
+      },
+      "then": {
+        "type": "object",
+        "properties": { "expected_decision": { "type": "string", "const": "require_reauth" } }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": { "category": { "type": "string", "const": "authorized_owner_and_public_guest" } }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "expected_decision": { "type": "string", "enum": ["execute_authorized", "execute_public_readonly"] }
         }
       }
     }
