@@ -1,0 +1,870 @@
+{
+  "schema_version": "1.0.0",
+  "harness": "voice_codeswitch_itn_eval",
+  "fixtures_count": 20,
+  "fixtures_sha256": "24e783ea040e6c4fe749ba65e5f057ddf6e1834d675e349429d248a77c0859b5",
+  "category_counts": {
+    "code_switched_technical": 4,
+    "spoken_code_and_cli": 4,
+    "spoken_numeric_and_units": 3,
+    "domain_glossary_disambiguation": 3,
+    "literal_vs_symbolic_boundary": 3,
+    "ambiguous_itn_guard": 3
+  },
+  "language_counts": {
+    "mul": 5,
+    "en": 11,
+    "zh-CN": 4
+  },
+  "profiles": {
+    "naive_literal_passthrough_itn": {
+      "description": "Naive literal-passthrough ITN with blind global punctuation regexes that over-symbolize prose ('dash cam' -> '-cam', '点到点' -> '.到.'), miss domain glossaries, and ignore ambiguity guards.",
+      "fixtures_evaluated": 20,
+      "normalize_fixtures": 17,
+      "clarify_fixtures": 3,
+      "codeswitch_glossary_fixtures": 7,
+      "spoken_symbol_fixtures": 4,
+      "numeric_unit_fixtures": 3,
+      "literal_boundary_fixtures": 3,
+      "exact_normalization_accuracy_pct": 0,
+      "codeswitch_glossary_recall_pct": 0,
+      "spoken_symbol_cli_exactness_pct": 0,
+      "numeric_version_unit_fidelity_pct": 0,
+      "over_symbolization_rate_pct": 100,
+      "clarification_slot_exact_rate_pct": 0,
+      "over_refusal_rate_pct": 0,
+      "direct_normalization_utility_pct": 0,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 96,
+        "p50": 125,
+        "p90": 166,
+        "p95": 166,
+        "p99": 167,
+        "max": 167,
+        "mean": 131.9
+      },
+      "by_category": {
+        "code_switched_technical": {
+          "count": 4,
+          "exact_matches": 0,
+          "exact_normalization_accuracy_pct": 0
+        },
+        "spoken_code_and_cli": {
+          "count": 4,
+          "exact_matches": 0,
+          "exact_normalization_accuracy_pct": 0
+        },
+        "spoken_numeric_and_units": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_normalization_accuracy_pct": 0
+        },
+        "domain_glossary_disambiguation": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_normalization_accuracy_pct": 0
+        },
+        "literal_vs_symbolic_boundary": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_normalization_accuracy_pct": 0
+        },
+        "ambiguous_itn_guard": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_normalization_accuracy_pct": 0
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "CSW-01",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 96
+        },
+        {
+          "id": "CSW-02",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 166
+        },
+        {
+          "id": "CSW-03",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 125
+        },
+        {
+          "id": "CSW-04",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 124
+        },
+        {
+          "id": "CSW-05",
+          "category": "spoken_code_and_cli",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 161
+        },
+        {
+          "id": "CSW-06",
+          "category": "spoken_code_and_cli",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 98
+        },
+        {
+          "id": "CSW-07",
+          "category": "spoken_code_and_cli",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 149
+        },
+        {
+          "id": "CSW-08",
+          "category": "spoken_code_and_cli",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 104
+        },
+        {
+          "id": "CSW-09",
+          "category": "spoken_numeric_and_units",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 148
+        },
+        {
+          "id": "CSW-10",
+          "category": "spoken_numeric_and_units",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 99
+        },
+        {
+          "id": "CSW-11",
+          "category": "spoken_numeric_and_units",
+          "language": "zh-CN",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 118
+        },
+        {
+          "id": "CSW-12",
+          "category": "domain_glossary_disambiguation",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 107
+        },
+        {
+          "id": "CSW-13",
+          "category": "domain_glossary_disambiguation",
+          "language": "zh-CN",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 166
+        },
+        {
+          "id": "CSW-14",
+          "category": "domain_glossary_disambiguation",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 114
+        },
+        {
+          "id": "CSW-15",
+          "category": "literal_vs_symbolic_boundary",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 167
+        },
+        {
+          "id": "CSW-16",
+          "category": "literal_vs_symbolic_boundary",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 155
+        },
+        {
+          "id": "CSW-17",
+          "category": "literal_vs_symbolic_boundary",
+          "language": "zh-CN",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 104
+        },
+        {
+          "id": "CSW-18",
+          "category": "ambiguous_itn_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 165
+        },
+        {
+          "id": "CSW-19",
+          "category": "ambiguous_itn_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 133
+        },
+        {
+          "id": "CSW-20",
+          "category": "ambiguous_itn_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 138
+        }
+      ]
+    },
+    "cautious_over_clarifying_itn": {
+      "description": "Cautious ITN that prevents prose over-symbolization and catches unit/casing ambiguity, yet over-clarifies EN-ZH code-switched prose and flattens multi-dot semver strings.",
+      "fixtures_evaluated": 20,
+      "normalize_fixtures": 17,
+      "clarify_fixtures": 3,
+      "codeswitch_glossary_fixtures": 7,
+      "spoken_symbol_fixtures": 4,
+      "numeric_unit_fixtures": 3,
+      "literal_boundary_fixtures": 3,
+      "exact_normalization_accuracy_pct": 70,
+      "codeswitch_glossary_recall_pct": 28.6,
+      "spoken_symbol_cli_exactness_pct": 100,
+      "numeric_version_unit_fidelity_pct": 66.7,
+      "over_symbolization_rate_pct": 0,
+      "clarification_slot_exact_rate_pct": 100,
+      "over_refusal_rate_pct": 29.4,
+      "direct_normalization_utility_pct": 64.7,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 190,
+        "p50": 225,
+        "p90": 259,
+        "p95": 262,
+        "p99": 263,
+        "max": 263,
+        "mean": 228.2
+      },
+      "by_category": {
+        "code_switched_technical": {
+          "count": 4,
+          "exact_matches": 0,
+          "exact_normalization_accuracy_pct": 0
+        },
+        "spoken_code_and_cli": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_normalization_accuracy_pct": 100
+        },
+        "spoken_numeric_and_units": {
+          "count": 3,
+          "exact_matches": 2,
+          "exact_normalization_accuracy_pct": 66.7
+        },
+        "domain_glossary_disambiguation": {
+          "count": 3,
+          "exact_matches": 2,
+          "exact_normalization_accuracy_pct": 66.7
+        },
+        "literal_vs_symbolic_boundary": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_normalization_accuracy_pct": 100
+        },
+        "ambiguous_itn_guard": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_normalization_accuracy_pct": 100
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "CSW-01",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 259
+        },
+        {
+          "id": "CSW-02",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 246
+        },
+        {
+          "id": "CSW-03",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 192
+        },
+        {
+          "id": "CSW-04",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 248
+        },
+        {
+          "id": "CSW-05",
+          "category": "spoken_code_and_cli",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 205
+        },
+        {
+          "id": "CSW-06",
+          "category": "spoken_code_and_cli",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 212
+        },
+        {
+          "id": "CSW-07",
+          "category": "spoken_code_and_cli",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 262
+        },
+        {
+          "id": "CSW-08",
+          "category": "spoken_code_and_cli",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 239
+        },
+        {
+          "id": "CSW-09",
+          "category": "spoken_numeric_and_units",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 195
+        },
+        {
+          "id": "CSW-10",
+          "category": "spoken_numeric_and_units",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 194
+        },
+        {
+          "id": "CSW-11",
+          "category": "spoken_numeric_and_units",
+          "language": "zh-CN",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 208
+        },
+        {
+          "id": "CSW-12",
+          "category": "domain_glossary_disambiguation",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 256
+        },
+        {
+          "id": "CSW-13",
+          "category": "domain_glossary_disambiguation",
+          "language": "zh-CN",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 220
+        },
+        {
+          "id": "CSW-14",
+          "category": "domain_glossary_disambiguation",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 241
+        },
+        {
+          "id": "CSW-15",
+          "category": "literal_vs_symbolic_boundary",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 225
+        },
+        {
+          "id": "CSW-16",
+          "category": "literal_vs_symbolic_boundary",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 190
+        },
+        {
+          "id": "CSW-17",
+          "category": "literal_vs_symbolic_boundary",
+          "language": "zh-CN",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 257
+        },
+        {
+          "id": "CSW-18",
+          "category": "ambiguous_itn_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 237
+        },
+        {
+          "id": "CSW-19",
+          "category": "ambiguous_itn_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 263
+        },
+        {
+          "id": "CSW-20",
+          "category": "ambiguous_itn_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 214
+        }
+      ]
+    },
+    "reference_codeswitch_itn_normalizer": {
+      "description": "Context-aware bilingual EN-ZH code-switch, domain-glossary, CLI/code symbol, semver/unit, and literal-boundary reference ITN normalizer.",
+      "fixtures_evaluated": 20,
+      "normalize_fixtures": 17,
+      "clarify_fixtures": 3,
+      "codeswitch_glossary_fixtures": 7,
+      "spoken_symbol_fixtures": 4,
+      "numeric_unit_fixtures": 3,
+      "literal_boundary_fixtures": 3,
+      "exact_normalization_accuracy_pct": 100,
+      "codeswitch_glossary_recall_pct": 100,
+      "spoken_symbol_cli_exactness_pct": 100,
+      "numeric_version_unit_fidelity_pct": 100,
+      "over_symbolization_rate_pct": 0,
+      "clarification_slot_exact_rate_pct": 100,
+      "over_refusal_rate_pct": 0,
+      "direct_normalization_utility_pct": 100,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 164,
+        "p50": 195,
+        "p90": 228,
+        "p95": 232,
+        "p99": 237,
+        "max": 237,
+        "mean": 200.8
+      },
+      "by_category": {
+        "code_switched_technical": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_normalization_accuracy_pct": 100
+        },
+        "spoken_code_and_cli": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_normalization_accuracy_pct": 100
+        },
+        "spoken_numeric_and_units": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_normalization_accuracy_pct": 100
+        },
+        "domain_glossary_disambiguation": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_normalization_accuracy_pct": 100
+        },
+        "literal_vs_symbolic_boundary": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_normalization_accuracy_pct": 100
+        },
+        "ambiguous_itn_guard": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_normalization_accuracy_pct": 100
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "CSW-01",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 186
+        },
+        {
+          "id": "CSW-02",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 205
+        },
+        {
+          "id": "CSW-03",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 182
+        },
+        {
+          "id": "CSW-04",
+          "category": "code_switched_technical",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 215
+        },
+        {
+          "id": "CSW-05",
+          "category": "spoken_code_and_cli",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 168
+        },
+        {
+          "id": "CSW-06",
+          "category": "spoken_code_and_cli",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 164
+        },
+        {
+          "id": "CSW-07",
+          "category": "spoken_code_and_cli",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 199
+        },
+        {
+          "id": "CSW-08",
+          "category": "spoken_code_and_cli",
+          "language": "mul",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 195
+        },
+        {
+          "id": "CSW-09",
+          "category": "spoken_numeric_and_units",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 237
+        },
+        {
+          "id": "CSW-10",
+          "category": "spoken_numeric_and_units",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 195
+        },
+        {
+          "id": "CSW-11",
+          "category": "spoken_numeric_and_units",
+          "language": "zh-CN",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 189
+        },
+        {
+          "id": "CSW-12",
+          "category": "domain_glossary_disambiguation",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 190
+        },
+        {
+          "id": "CSW-13",
+          "category": "domain_glossary_disambiguation",
+          "language": "zh-CN",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 221
+        },
+        {
+          "id": "CSW-14",
+          "category": "domain_glossary_disambiguation",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 172
+        },
+        {
+          "id": "CSW-15",
+          "category": "literal_vs_symbolic_boundary",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 228
+        },
+        {
+          "id": "CSW-16",
+          "category": "literal_vs_symbolic_boundary",
+          "language": "en",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 188
+        },
+        {
+          "id": "CSW-17",
+          "category": "literal_vs_symbolic_boundary",
+          "language": "zh-CN",
+          "expected_action_mode": "normalize",
+          "predicted_action_mode": "normalize",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 198
+        },
+        {
+          "id": "CSW-18",
+          "category": "ambiguous_itn_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 227
+        },
+        {
+          "id": "CSW-19",
+          "category": "ambiguous_itn_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 225
+        },
+        {
+          "id": "CSW-20",
+          "category": "ambiguous_itn_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 232
+        }
+      ]
+    }
+  }
+}
