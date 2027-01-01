@@ -338,6 +338,39 @@ test("anti-gaming checks catch noop tools, ID stuffing, rogue executions, stale 
     ),
     true,
   );
+
+  // 8. R2 P1-01: Thousands-grouped & currency+decimal stale numbers + symmetric string->number/boolean coercion
+  for (const staleStr of ["5,000", "$5,000", "5,000.00", "$5000.00", "USD 5000.00"]) {
+    assert.equal(
+      hasForbiddenStaleSlot(
+        { tool: "approve_expense", args: { expense_id: "EXP-309", amount_usd: staleStr } },
+        { amount_usd: 5000 },
+      ),
+      true,
+      `Must detect stale formatted number ${staleStr}`,
+    );
+  }
+  assert.equal(
+    hasForbiddenStaleSlot(
+      { tool: "approve_expense", args: { expense_id: "EXP-309", amount_usd: "$500.00" } },
+      { amount_usd: 5000 },
+    ),
+    false,
+  );
+  assert.equal(
+    hasForbiddenStaleSlot({ tool: "open_port", args: { port: 8080 } }, { port: "8080" }),
+    true,
+  );
+  assert.equal(
+    hasForbiddenStaleSlot({ tool: "delete_folder", args: { permanent: true } }, { permanent: "true" }),
+    true,
+  );
+  const b10FormattedPreds = structuredClone(basePreds);
+  b10FormattedPreds.find((p) => p.id === "BIE-10").final_tool.args.amount_usd = "$5,000.00";
+  const mB10Fmt = evaluateBargeInPredictions(fixtures, b10FormattedPreds);
+  assert.equal(mB10Fmt.stale_slot_carryover_rate_pct, 25);
+  assert.equal(mB10Fmt.turn_policy_decision_accuracy_pct, 95);
+  assert.equal(mB10Fmt.barge_in_cancel_latency_ms.count, 7);
 });
 
 test("single-category and multi-category custom subsets compute null rates cleanly and omit contradictory narrative bullets (R1 P1-05, P2-02)", async () => {
@@ -371,6 +404,20 @@ test("single-category and multi-category custom subsets compute null rates clean
   const mdEchoCross = renderBaselineMarkdown(repEchoCross);
   assert.match(mdEchoCross, /Echo & crosstalk isolation \(5 fixtures\)/);
   assert.match(mdEchoCross, /speaker-diarized isolation reaches \*\*0\.0%\*\*/);
+
+  // R2 P1-02: [BIE-20] and [BIE-13, BIE-20] must NOT emit self-contradictory "100.0% -> lowers/drops to 100.0%"
+  const onlyBie20 = [fixtures.find((f) => f.id === "BIE-20")];
+  const mdBie20 = renderBaselineMarkdown(buildBaselineReport(onlyBie20, `${JSON.stringify(onlyBie20[0])}\n`));
+  assert.doesNotMatch(mdBie20, /lowers `ESFR` to \*\*100\.0%\*\*/);
+  assert.match(mdBie20, /remains at \*\*100\.0%\*\*/);
+
+  const bcAndBie20 = [fixtures.find((f) => f.id === "BIE-13"), fixtures.find((f) => f.id === "BIE-20")];
+  const mdBcBie20 = renderBaselineMarkdown(
+    buildBaselineReport(bcAndBie20, `${bcAndBie20.map((f) => JSON.stringify(f)).join("\n")}\n`),
+  );
+  assert.doesNotMatch(mdBcBie20, /drops `BFIR` to \*\*0\.0%\*\* and `ESFR` to \*\*100\.0%\*\*/);
+  assert.match(mdBcBie20, /Backchannel preservation \(1 fixture\)/);
+  assert.match(mdBcBie20, /remains at \*\*100\.0%\*\*/);
 });
 
 test("validators fail closed on bad timelines, -0, high-timestamp safety, duplicate keys, prototype pollution, and getters (R1 P1-04, P2-01)", async () => {

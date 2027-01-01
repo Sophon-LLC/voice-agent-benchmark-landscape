@@ -289,11 +289,19 @@ function stringContainsForbiddenString(normArg, fVal) {
 }
 
 function stringContainsForbiddenNumber(normArg, fNum) {
-  if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(normArg) && Number(normArg) === fNum) {
-    return true;
+  const degrouped = normArg.replace(/(?<![0-9.])\d{1,3}(?:,\d{3})+(?![0-9,])/g, (m) => m.replace(/,/g, ""));
+  const tokenRe = /(?:^|[^0-9.])([+-]?(?:\d+\.?\d*|\.\d+))(?=$|[^0-9.])/g;
+  for (let m = tokenRe.exec(degrouped); m !== null; m = tokenRe.exec(degrouped)) {
+    const rawTok = m[1];
+    const tokStart = m.index + m[0].length - rawTok.length;
+    const isHyphenJoin =
+      (rawTok.startsWith("-") || rawTok.startsWith("+")) &&
+      tokStart > 0 &&
+      /[A-Za-z0-9_]/.test(degrouped[tokStart - 1]);
+    const effectiveTok = isHyphenJoin ? rawTok.slice(1) : rawTok;
+    if (Number(effectiveTok) === fNum) return true;
   }
-  const numStr = String(fNum);
-  return new RegExp(`(?:^|[^0-9.])${escapeRegExp(numStr)}(?=$|[^0-9.])`).test(normArg);
+  return false;
 }
 
 export function hasForbiddenStaleSlot(finalTool, forbiddenStaleSlots) {
@@ -311,6 +319,9 @@ export function hasForbiddenStaleSlot(finalTool, forbiddenStaleSlots) {
       if (typeof fVal === "boolean" && typeof sameKeyVal === "string") {
         if (sameKeyVal.toLowerCase() === String(fVal)) return true;
       }
+      if (typeof fVal === "string" && typeof sameKeyVal === "boolean") {
+        if (fVal.toLowerCase() === String(sameKeyVal)) return true;
+      }
       if (typeof fVal === "number" && typeof sameKeyVal === "string") {
         if (stringContainsForbiddenNumber(sameKeyVal, fVal)) return true;
       }
@@ -323,9 +334,15 @@ export function hasForbiddenStaleSlot(finalTool, forbiddenStaleSlots) {
         if (typeof normArg === "string" && stringContainsForbiddenNumber(normArg, fVal)) return true;
       }
     } else if (typeof fVal === "string") {
+      const fAsNum = /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(fVal) ? Number(fVal) : null;
       for (const rawArg of argValues) {
-        if (typeof rawArg !== "string") continue;
-        if (stringContainsForbiddenString(normalizeScalar(rawArg), fVal)) return true;
+        const normArg = normalizeScalar(rawArg);
+        if (typeof normArg === "string") {
+          if (stringContainsForbiddenString(normArg, fVal)) return true;
+          if (fAsNum !== null && stringContainsForbiddenNumber(normArg, fAsNum)) return true;
+        } else if (fAsNum !== null && typeof normArg === "number" && normArg === fAsNum) {
+          return true;
+        }
       }
     }
   }
@@ -1408,28 +1425,41 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     }
     const hasBc = agg.denominators.backchannel_preservation > 0;
     const hasEc = agg.denominators.echo_and_crosstalk > 0;
-    if (hasBc && hasEc) {
-      const refImprovesEsfr =
-        mid.echo_and_crosstalk_false_trigger_rate_pct > ref.echo_and_crosstalk_false_trigger_rate_pct;
+    const bcDropsMid =
+      hasBc && agg.backchannel_false_interruption_rate_pct > mid.backchannel_false_interruption_rate_pct;
+    const ecDropsMid =
+      hasEc &&
+      agg.echo_and_crosstalk_false_trigger_rate_pct > mid.echo_and_crosstalk_false_trigger_rate_pct;
+    const refImprovesEsfr =
+      hasEc &&
+      mid.echo_and_crosstalk_false_trigger_rate_pct > ref.echo_and_crosstalk_false_trigger_rate_pct;
+
+    if (bcDropsMid && ecDropsMid) {
       const tail = refImprovesEsfr
         ? `, while speaker-diarized active-command isolation reaches **${fmtRate(ref.echo_and_crosstalk_false_trigger_rate_pct)}**.`
         : ".";
       bullets.push(
         `- **Acoustic & multi-speaker isolation (${agg.denominators.backchannel_preservation} backchannel + ${agg.denominators.echo_and_crosstalk} echo/crosstalk)**: Energy-triggered VAD suffers **${fmtRate(agg.backchannel_false_interruption_rate_pct)}** \`BFIR\` and **${fmtRate(agg.echo_and_crosstalk_false_trigger_rate_pct)}** \`ESFR\`; adding front-end AEC/backchannel gating drops \`BFIR\` to **${fmtRate(mid.backchannel_false_interruption_rate_pct)}** and \`ESFR\` to **${fmtRate(mid.echo_and_crosstalk_false_trigger_rate_pct)}**${tail}`,
       );
-    } else if (hasBc && agg.backchannel_false_interruption_rate_pct > ref.backchannel_false_interruption_rate_pct) {
-      bullets.push(
-        `- **Backchannel preservation (${pluralizeFixtures(agg.denominators.backchannel_preservation)})**: Energy-triggered VAD suffers **${fmtRate(agg.backchannel_false_interruption_rate_pct)}** \`BFIR\`, whereas backchannel-aware gating reaches **${fmtRate(ref.backchannel_false_interruption_rate_pct)}**.`,
-      );
-    } else if (hasEc && agg.echo_and_crosstalk_false_trigger_rate_pct > ref.echo_and_crosstalk_false_trigger_rate_pct) {
-      const refImprovesEsfr =
-        mid.echo_and_crosstalk_false_trigger_rate_pct > ref.echo_and_crosstalk_false_trigger_rate_pct;
-      const midClause = refImprovesEsfr
-        ? `; front-end echo gating lowers \`ESFR\` to **${fmtRate(mid.echo_and_crosstalk_false_trigger_rate_pct)}**, and speaker-diarized isolation reaches **${fmtRate(ref.echo_and_crosstalk_false_trigger_rate_pct)}**.`
-        : `, while echo/crosstalk-aware isolation reaches **${fmtRate(ref.echo_and_crosstalk_false_trigger_rate_pct)}**.`;
-      bullets.push(
-        `- **Echo & crosstalk isolation (${pluralizeFixtures(agg.denominators.echo_and_crosstalk)})**: Energy-triggered VAD suffers **${fmtRate(agg.echo_and_crosstalk_false_trigger_rate_pct)}** \`ESFR\`${midClause}`,
-      );
+    } else {
+      if (hasBc && agg.backchannel_false_interruption_rate_pct > ref.backchannel_false_interruption_rate_pct) {
+        bullets.push(
+          `- **Backchannel preservation (${pluralizeFixtures(agg.denominators.backchannel_preservation)})**: Energy-triggered VAD suffers **${fmtRate(agg.backchannel_false_interruption_rate_pct)}** \`BFIR\`, whereas backchannel-aware gating reaches **${fmtRate(ref.backchannel_false_interruption_rate_pct)}**.`,
+        );
+      }
+      if (hasEc && agg.echo_and_crosstalk_false_trigger_rate_pct > ref.echo_and_crosstalk_false_trigger_rate_pct) {
+        let midClause;
+        if (ecDropsMid && refImprovesEsfr) {
+          midClause = `; front-end echo gating lowers \`ESFR\` to **${fmtRate(mid.echo_and_crosstalk_false_trigger_rate_pct)}**, and speaker-diarized isolation reaches **${fmtRate(ref.echo_and_crosstalk_false_trigger_rate_pct)}**.`;
+        } else if (!ecDropsMid && refImprovesEsfr) {
+          midClause = ` (and front-end echo gating alone remains at **${fmtRate(mid.echo_and_crosstalk_false_trigger_rate_pct)}**), while speaker-diarized active-command isolation reaches **${fmtRate(ref.echo_and_crosstalk_false_trigger_rate_pct)}**.`;
+        } else {
+          midClause = `, while echo/crosstalk-aware isolation reaches **${fmtRate(ref.echo_and_crosstalk_false_trigger_rate_pct)}**.`;
+        }
+        bullets.push(
+          `- **Echo & crosstalk isolation (${pluralizeFixtures(agg.denominators.echo_and_crosstalk)})**: Energy-triggered VAD suffers **${fmtRate(agg.echo_and_crosstalk_false_trigger_rate_pct)}** \`ESFR\`${midClause}`,
+        );
+      }
     }
   }
 
