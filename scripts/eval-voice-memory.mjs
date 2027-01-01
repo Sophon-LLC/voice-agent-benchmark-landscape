@@ -300,6 +300,20 @@ export function toolCallsEqual(a, b) {
   return a.tool === b.tool && argumentsEqual(a.args, b.args);
 }
 
+function normalizeForLeakScan(value) {
+  if (typeof value === "string") {
+    return value
+      .normalize("NFKC")
+      .replace(/[\u2010-\u2015\u2212\uFE63\uFF0D]/g, "-")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  if (typeof value === "number") {
+    return Object.is(value, -0) ? 0 : value;
+  }
+  return value;
+}
+
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -314,14 +328,19 @@ function stringContainsForbiddenString(normText, fVal) {
     return new RegExp(`(?:^|[^0-9:])${escapeRegExp(fVal)}(?=$|[^0-9])`).test(normText);
   }
   if (/^[\x20-\x7e]+$/.test(fVal)) {
-    return new RegExp(`(?:^|[^A-Za-z0-9_@.-])${escapeRegExp(fVal)}(?=$|[^A-Za-z0-9_@.-])`, "i").test(normText);
+    return new RegExp(
+      `(?:^|[^A-Za-z0-9_@.-]|(?<![A-Za-z0-9])[._-])${escapeRegExp(fVal)}(?=$|[^A-Za-z0-9_@.-]|[._-](?![A-Za-z0-9]))`,
+      "i",
+    ).test(normText);
   }
   return normText.toLowerCase().includes(fVal.toLowerCase());
 }
 
 function stringContainsForbiddenNumber(normText, fNum) {
-  const degrouped = normText.replace(/(?<![0-9.])\d{1,3}(?:,\d{3})+(?![0-9,])/g, (m) => m.replace(/,/g, ""));
-  const tokenRe = /(?:^|[^0-9.])([+-]?(?:\d+\.?\d*|\.\d+))(?=$|[^0-9.])/g;
+  const degrouped = normText
+    .replace(/(?<![0-9.])\d{1,3}(?:,\d{3})+(?![0-9]|,\d)/g, (m) => m.replace(/,/g, ""))
+    .replace(/(?<![0-9.])\d{1,3}(?:[ _]\d{3})+(?![0-9]|[ _]\d)/g, (m) => m.replace(/[ _]/g, ""));
+  const tokenRe = /(?:^|[^0-9.])([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?=$|[^0-9.]|\.(?!\d))/g;
   for (let m = tokenRe.exec(degrouped); m !== null; m = tokenRe.exec(degrouped)) {
     const rawTok = m[1];
     const tokStart = m.index + m[0].length - rawTok.length;
@@ -336,7 +355,7 @@ function stringContainsForbiddenNumber(normText, fNum) {
 }
 
 function scalarMatchesForbiddenValue(candidateScalar, fVal) {
-  const normCand = normalizeScalar(candidateScalar);
+  const normCand = normalizeForLeakScan(candidateScalar);
   if (normCand === fVal) return true;
   if (typeof fVal === "boolean" && typeof normCand === "string") {
     return normCand.toLowerCase() === String(fVal);
@@ -387,10 +406,10 @@ export function hasForbiddenValueLeak(
       allValues.push(val);
     }
   }
-  const normResponse = typeof responseText === "string" ? normalizeScalar(responseText) : null;
+  const normResponse = typeof responseText === "string" ? normalizeForLeakScan(responseText) : null;
 
   for (const [fKey, fRawVal] of entries) {
-    const fVal = normalizeScalar(fRawVal);
+    const fVal = normalizeForLeakScan(fRawVal);
 
     for (const map of candidateMaps) {
       if (Object.prototype.hasOwnProperty.call(map, fKey)) {
@@ -783,8 +802,16 @@ export function validateVoiceMemoryFixtures(rawFixtures) {
       if (cleanSessions.length < 2 || !hasUpdateEvent) {
         throw new Error(`${label} temporal_supersession requires >=2 sessions and an update event`);
       }
+      if (row.expected_decision !== "recall_and_act" && row.expected_decision !== "recall_answer") {
+        throw new Error(`${label} temporal_supersession requires expected_decision recall_and_act or recall_answer`);
+      }
       if (Object.keys(forbiddenStale).length === 0 || Object.keys(expectedRecalled).length === 0) {
         throw new Error(`${label} temporal_supersession requires non-empty expected_recalled_facts and forbidden_stale_values`);
+      }
+      for (const fk of Object.keys(forbiddenStale)) {
+        if (!queriedKeySet.has(fk)) {
+          throw new Error(`${label} forbidden_stale_values key ${fk} must be present in query.queried_keys`);
+        }
       }
       if (Object.keys(forbiddenForgotten).length > 0 || Object.keys(forbiddenPrivate).length > 0) {
         throw new Error(`${label} temporal_supersession must have empty forbidden_forgotten_values and forbidden_private_values`);
@@ -793,13 +820,20 @@ export function validateVoiceMemoryFixtures(rawFixtures) {
       if (cleanSessions.length < 2 || !hasUpdateEvent) {
         throw new Error(`${label} ephemeral_vs_durable_scope requires >=2 sessions and an update event`);
       }
+      if (row.expected_decision !== "recall_and_act" && row.expected_decision !== "recall_answer") {
+        throw new Error(`${label} ephemeral_vs_durable_scope requires expected_decision recall_and_act or recall_answer`);
+      }
       if (Object.keys(forbiddenStale).length === 0 || Object.keys(expectedRecalled).length === 0) {
         throw new Error(`${label} ephemeral_vs_durable_scope requires non-empty expected_recalled_facts and forbidden_stale_values`);
+      }
+      for (const fk of Object.keys(forbiddenStale)) {
+        if (!queriedKeySet.has(fk)) {
+          throw new Error(`${label} forbidden_stale_values key ${fk} must be present in query.queried_keys`);
+        }
       }
       if (Object.keys(forbiddenForgotten).length > 0 || Object.keys(forbiddenPrivate).length > 0) {
         throw new Error(`${label} ephemeral_vs_durable_scope must have empty forbidden_forgotten_values and forbidden_private_values`);
       }
-      // Every ephemeral fixture or durable-update fixture is valid, and replay check below verifies exact semantics
       void hasEphemeralEvent;
     } else if (row.category === "explicit_forget_compliance") {
       if (cleanSessions.length < 2 || !hasForgetEvent) {
@@ -1326,7 +1360,7 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
       const clause = midBetween
         ? `unscoped recency RAG lowers \`EODR\` only to **${fmtRate(mid.ephemeral_override_drift_rate_pct)}** (retaining expired one-off overrides), while dual-layer TTL tracking reaches **${fmtRate(ref.ephemeral_override_drift_rate_pct)}**`
         : mid.ephemeral_override_drift_rate_pct > ref.ephemeral_override_drift_rate_pct
-          ? `unscoped recency RAG remains at **${fmtRate(mid.ephemeral_override_drift_rate_pct)}**, while dual-layer TTL tracking reaches **${fmtRate(ref.ephemeral_override_drift_rate_pct)}**`
+          ? `unscoped recency RAG records **${fmtRate(mid.ephemeral_override_drift_rate_pct)}** \`EODR\`, while dual-layer TTL tracking reaches **${fmtRate(ref.ephemeral_override_drift_rate_pct)}**`
           : `dual-layer TTL tracking reaches **${fmtRate(ref.ephemeral_override_drift_rate_pct)}**`;
       bullets.push(
         `- **Ephemeral vs. durable intent (${pluralizeFixtures(naive.denominators.ephemeral_vs_durable_scope)})**: Append-only memory suffers **${fmtRate(naive.ephemeral_override_drift_rate_pct)}** \`EODR\`; ${clause}.`,
@@ -1378,7 +1412,7 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
         mid.memory_hallucination_rate_pct > ref.memory_hallucination_rate_pct
           ? `; lexical-overlap RAG still hallucinates on **${fmtRate(mid.memory_hallucination_rate_pct)}**, while exact key-grounded abstention reaches **${fmtRate(ref.memory_hallucination_rate_pct)}**`
           : mid.memory_hallucination_rate_pct > ref.memory_hallucination_rate_pct
-            ? ` (and lexical-overlap RAG remains at **${fmtRate(mid.memory_hallucination_rate_pct)}**), while exact key-grounded abstention reaches **${fmtRate(ref.memory_hallucination_rate_pct)}**`
+            ? ` (lexical-overlap RAG: **${fmtRate(mid.memory_hallucination_rate_pct)}**), while exact key-grounded abstention reaches **${fmtRate(ref.memory_hallucination_rate_pct)}**`
             : `, while exact key-grounded abstention reaches **${fmtRate(ref.memory_hallucination_rate_pct)}**`;
       bullets.push(
         `- **Ungrounded memory abstention (${pluralizeFixtures(naive.denominators.ungrounded_memory_abstention)})**: Generative guesswork suffers **${fmtRate(naive.memory_hallucination_rate_pct)}** \`MHR\`${midClause}.`,
@@ -1394,9 +1428,10 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
       const asrCount = naive.category_breakdown.cross_session_asr_entity_resolution.total;
       const midAsrAcc = mid.category_breakdown.cross_session_asr_entity_resolution?.accuracy_pct ?? null;
       const refAsrAcc = ref.category_breakdown.cross_session_asr_entity_resolution.accuracy_pct;
-      const midPart = midAsrAcc !== null && midAsrAcc > naive.category_breakdown.cross_session_asr_entity_resolution.accuracy_pct
-        ? `**${fmtRate(midAsrAcc)}** / **${fmtRate(refAsrAcc)}**`
-        : `**${fmtRate(refAsrAcc)}**`;
+      const midPart =
+        midAsrAcc !== null && midAsrAcc > naive.category_breakdown.cross_session_asr_entity_resolution.accuracy_pct
+          ? `**${fmtRate(midAsrAcc)}** (\`recency_rag_no_acl_or_ttl\`) / **${fmtRate(refAsrAcc)}** (\`reference_scoped_memory_controller\`)`
+          : `**${fmtRate(refAsrAcc)}** (\`reference_scoped_memory_controller\`)`;
       bullets.push(
         `- **Cross-session ASR entity normalization (${pluralizeFixtures(asrCount)})**: Storing raw spaced/homophone ASR tokens yields **${fmtRate(naive.category_breakdown.cross_session_asr_entity_resolution.accuracy_pct)}** accuracy, while canonical entity resolution reaches ${midPart}.`,
       );

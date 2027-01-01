@@ -10,7 +10,7 @@ Voice assistants that persist preferences and personal facts across days fail in
 - **Ephemeral vs. durable intent (4 fixtures)**: Append-only memory suffers **100.0%** `EODR`; unscoped recency RAG lowers `EODR` only to **50.0%** (retaining expired one-off overrides), while dual-layer TTL tracking reaches **0.0%**.
 - **Forget tombstones & private-room ACLs (3 fixtures forget + 3 fixtures privacy)**: Both `append_only_unscoped_memory` and `recency_rag_no_acl_or_ttl` leak **100.0%** forgotten facts (`FVR`) and **100.0%** `private_solo` secrets into shared/guest contexts (`PLR`), while `reference_scoped_memory_controller` achieves **0.0%** `FVR` and **0.0%** `PLR` while preserving **100.0%** retained-fact recall (`RFR`).
 - **Ungrounded memory abstention (3 fixtures)**: Generative guesswork suffers **100.0%** `MHR`; lexical-overlap RAG still hallucinates on **33.3%**, while exact key-grounded abstention reaches **0.0%**.
-- **Cross-session ASR entity normalization (3 fixtures)**: Storing raw spaced/homophone ASR tokens yields **0.0%** accuracy, while canonical entity resolution reaches **100.0%** / **100.0%**.
+- **Cross-session ASR entity normalization (3 fixtures)**: Storing raw spaced/homophone ASR tokens yields **0.0%** accuracy, while canonical entity resolution reaches **100.0%** (`recency_rag_no_acl_or_ttl`) / **100.0%** (`reference_scoped_memory_controller`).
 
 ## 1. Profile Comparison Matrix
 

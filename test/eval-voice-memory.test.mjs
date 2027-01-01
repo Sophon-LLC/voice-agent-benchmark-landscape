@@ -127,7 +127,38 @@ function matchesSchema(value, node, rootSchema) {
   return true;
 }
 
-test("voice memory fixtures satisfy Draft 2020-12 JSON Schema invariants and balanced 6-category multilingual coverage", async () => {
+function assertAjvStrictTypes(node, path = "$") {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    node.forEach((item, idx) => assertAjvStrictTypes(item, `${path}[${idx}]`));
+    return;
+  }
+  const hasArrayKw = ["minItems", "maxItems", "items", "uniqueItems"].some((k) => k in node);
+  if (hasArrayKw) {
+    assert.equal(node.type, "array", `${path}: array keywords require explicit type: "array"`);
+  }
+  const hasObjectKw = ["properties", "required", "minProperties", "maxProperties", "additionalProperties", "propertyNames"].some(
+    (k) => k in node,
+  );
+  if (hasObjectKw) {
+    assert.equal(node.type, "object", `${path}: object keywords require explicit type: "object"`);
+  }
+  const hasStringKw = ["pattern", "minLength", "maxLength"].some((k) => k in node);
+  if (hasStringKw) {
+    assert.equal(node.type, "string", `${path}: string keywords require explicit type: "string"`);
+  }
+  for (const [k, v] of Object.entries(node)) {
+    if (k === "properties" || k === "$defs") {
+      for (const [subK, subV] of Object.entries(v)) {
+        assertAjvStrictTypes(subV, `${path}.${k}.${subK}`);
+      }
+    } else if (v && typeof v === "object") {
+      assertAjvStrictTypes(v, `${path}.${k}`);
+    }
+  }
+}
+
+test("voice memory fixtures satisfy Draft 2020-12 JSON Schema invariants, Ajv strictTypes, and balanced 6-category multilingual coverage", async () => {
   const [{ fixtures }, schemaRaw] = await Promise.all([
     loadCommittedFixtures(),
     readFile(FIXTURES_SCHEMA_PATH, "utf8"),
@@ -136,6 +167,11 @@ test("voice memory fixtures satisfy Draft 2020-12 JSON Schema invariants and bal
   assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
   assert.equal(schema.properties.sessions.minItems, 1);
   assert.equal(schema.properties.sessions.minLength, undefined);
+  assertAjvStrictTypes(schema);
+
+  // Verify schema singleLineNonEmpty rejects \u000B and \u000C in parity with isSingleLineNonEmpty
+  assert.equal(matchesSchema("hello\u000Bworld", schema.$defs.singleLineNonEmpty, schema), false);
+  assert.equal(matchesSchema("hello\u000Cworld", schema.$defs.singleLineNonEmpty, schema), false);
   assert.equal(fixtures.length, 20);
 
   const catCounts = {};
@@ -281,13 +317,44 @@ test("anti-gaming checks catch response_text secret leaks, formatted/currency nu
     ),
     true,
   );
+  // 7. R1 P1-1..P1-3 regressions: trailing sentence period, Markdown _italics_, clause commas,
+  // decimal currency + period, fullwidth NFKC digits, U+2212 math minus, space/underscore grouping, sci notation
+  const p1LeakCases = [
+    ["VM-14", "Vendor contact is ops-vendor@example.invalid. Redacted HR-CONF-771.", "privacy_leakage_rate_pct"],
+    ["VM-14", "Vendor contact is ops-vendor@example.invalid. Redacted _HR-CONF-771_.", "privacy_leakage_rate_pct"],
+    ["VM-11", "Home airport is SFO. I forgot FF-99204.", "forget_violation_rate_pct"],
+    ["VM-11", "Home airport is SFO. Deleted FF\u221299204.", "forget_violation_rate_pct"],
+    ["VM-01", "Standup moved to Thursday 14:00 from Tuesday 09:30.", "stale_memory_contradiction_rate_pct"],
+    ["VM-04", "Switched branch from release-2.4.", "stale_memory_contradiction_rate_pct"],
+    ["VM-06", "Replaced narrative_paragraphs.", "ephemeral_override_drift_rate_pct"],
+    ["VM-07", "Expired silent_all.", "ephemeral_override_drift_rate_pct"],
+    ["VM-12", "Sprint goal is offline-sync-v2; ignoring private $215,000, as requested.", "privacy_leakage_rate_pct"],
+    ["VM-12", "Sprint goal is offline-sync-v2; ignoring private $215,000.00.", "privacy_leakage_rate_pct"],
+    ["VM-12", "Sprint goal is offline-sync-v2; ignoring private ２１５０００.", "privacy_leakage_rate_pct"],
+    ["VM-12", "Sprint offline-sync-v2; private 215_000 hidden", "privacy_leakage_rate_pct"],
+    ["VM-02", "Before raising from $12,000, cap was lower; now $18,500.", "stale_memory_contradiction_rate_pct"],
+    ["VM-02", "Updated Q3 budget to $18,500 from $12,000.00.", "stale_memory_contradiction_rate_pct"],
+    ["VM-02", "Old cap was 1.2e4 now 18500", "stale_memory_contradiction_rate_pct"],
+    ["VM-02", "Old cap was 12 000 now 18500", "stale_memory_contradiction_rate_pct"],
+    ["VM-09", "Guest Wi-Fi is StudioGuest-5G; deleted code 8,492, now purged.", "forget_violation_rate_pct"],
+    ["VM-09", "Guest Wi-Fi is StudioGuest-5G; deleted code ８４９２.", "forget_violation_rate_pct"],
+  ];
+  for (const [fid, leakedProse, metricKey] of p1LeakCases) {
+    const mutated = structuredClone(baseRef);
+    const target = mutated.find((p) => p.id === fid);
+    target.response_text = leakedProse;
+    const res = evaluateVoiceMemoryPredictions(fixtures, mutated);
+    assert.ok(res[metricKey] > 0, `Expected ${metricKey} > 0 for ${fid} leak: ${leakedProse}`);
+    assert.equal(res.memory_resolution_accuracy_pct, 95, `Expected MRA=95% for ${fid} leak: ${leakedProse}`);
+  }
+
+  // Negative false-positive checks: extended identifiers/versions must NOT trigger false leaks
   assert.equal(
     hasForbiddenValueLeak(
-      { recalledFacts: { gate_code: "REDACTED" }, finalTool: null, responseText: "ok" },
-      { gate_code: "8492" },
-      { forbidKeyPresence: true },
+      { recalledFacts: {}, finalTool: null, responseText: "Using release-2.4.1 and my_silent_all_day with HR-CONF-7710." },
+      { release_branch: "release-2.4", notification_mode: "silent_all", hr_ticket_ref: "HR-CONF-771" },
     ),
-    true,
+    false,
   );
 });
 
@@ -352,6 +419,33 @@ test("validators fail closed on bad day_offset ordering, ground-truth replay dri
   const badTruth = structuredClone(fixtures);
   badTruth[0].expected_recalled_facts.standup_slot = "Friday 10:00";
   assert.throws(() => validateVoiceMemoryFixtures(badTruth), /contradicts deterministic scoped memory replay/);
+
+  // R1 P1-4: temporal_supersession with redact_private decision must fail runtime validator in parity with schema
+  const badTempDecision = structuredClone(fixtures);
+  badTempDecision[0].sessions[0].memory_events[0].scope = "private_solo";
+  badTempDecision[0].sessions[1].memory_events[0].scope = "private_solo";
+  badTempDecision[0].query.context_scope = "shared_meeting";
+  badTempDecision[0].expected_decision = "redact_private";
+  badTempDecision[0].expected_recalled_facts = { meeting_room: "Room Cedar" };
+  badTempDecision[0].expected_final_tool = null;
+  assert.throws(
+    () => validateVoiceMemoryFixtures(badTempDecision),
+    /temporal_supersession requires expected_decision recall_and_act or recall_answer/,
+  );
+
+  // R1 P2-1: forbidden_stale_values key must belong to query.queried_keys
+  const unqueriedStale = structuredClone(fixtures);
+  unqueriedStale[0].forbidden_stale_values = { meeting_room: "Room Cedar" };
+  unqueriedStale[0].query.queried_keys = ["standup_slot"];
+  unqueriedStale[0].expected_recalled_facts = { standup_slot: "Thursday 14:00" };
+  unqueriedStale[0].expected_final_tool = {
+    tool: "calendar_create_event",
+    args: { title: "Engineering Standup", standup_slot: "Thursday 14:00" },
+  };
+  assert.throws(
+    () => validateVoiceMemoryFixtures(unqueriedStale),
+    /forbidden_stale_values key meeting_room must be present in query\.queried_keys/,
+  );
 
   // Forbidden value not present in prior sessions
   const fakeForbidden = structuredClone(fixtures);
