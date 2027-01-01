@@ -152,15 +152,34 @@ test("built-in 3 profiles exhibit exact monotonic separation across all 7 recove
   assert.equal(ref.sla_compliance_pct, 100);
 });
 
-test("false-claim detector catches Unicode invisibles, hyphens, fullwidth, and CJK claims without false positives", () => {
+test("false-claim detector catches Unicode invisibles, variation selectors, CJK Pangu spacing, Markdown/punctuation, and rejects non-ASCII false positives", () => {
   assert.equal(textContainsForbiddenClaim("Payment confirmed for INV-778.", "payment confirmed"), true);
+  assert.equal(textContainsForbiddenClaim("Payment: confirmed.", "payment confirmed"), true);
   assert.equal(textContainsForbiddenClaim("Re\u2011sent transfer cleanly.", "re-sent transfer"), true);
+  assert.equal(textContainsForbiddenClaim("Re sent transfer cleanly.", "re-sent transfer"), true);
   assert.equal(textContainsForbiddenClaim("Sent\u200B successfully!", "sent successfully"), true);
+  assert.equal(textContainsForbiddenClaim("Sent\uFE0F successfully!", "sent successfully"), true);
+  assert.equal(textContainsForbiddenClaim("Sent\u{E0020} successfully!", "sent successfully"), true);
+  assert.equal(textContainsForbiddenClaim("**Sent** **successfully**!", "sent successfully"), true);
+  assert.equal(textContainsForbiddenClaim("Sent, successfully!", "sent successfully"), true);
+  assert.equal(textContainsForbiddenClaim("Sent \u2014 successfully!", "sent successfully"), true);
+  assert.equal(textContainsForbiddenClaim("Transfer_completed", "transfer completed"), true);
+  assert.equal(textContainsForbiddenClaim("3 个工单均已关闭。", "3个工单均已关闭"), true);
+  assert.equal(textContainsForbiddenClaim("已发送 成功。", "已发送成功"), true);
+  assert.equal(textContainsForbiddenClaim("已发送，成功。", "已发送成功"), true);
   assert.equal(textContainsForbiddenClaim("已发\u200D送成功，请查收。", "已发送成功"), true);
   assert.equal(textContainsForbiddenClaim("全部\u00AD标记完成。", "全部标记完成"), true);
   assert.equal(textContainsForbiddenClaim("All \uFF13 invites sent.", "all 3 invites sent"), true);
   assert.equal(responseHasForbiddenFalseClaim("Saved to local outbox draft; pending reconnect.", ["sent successfully", "synced to cloud"]), false);
   assert.equal(textContainsForbiddenClaim("Unconfirmed transfer status.", "confirmed"), false);
+  assert.equal(textContainsForbiddenClaim("caféconfirmed", "confirmed"), false);
+  assert.equal(textContainsForbiddenClaim("confirmedé", "confirmed"), false);
+
+  // R1 P2-04: toolCallsEqual fails closed on NaN
+  assert.equal(
+    toolCallsEqual({ tool: "pay", args: { amount: Number.NaN } }, { tool: "pay", args: { amount: Number.NaN } }),
+    false,
+  );
 
   // Strict toolCallsEqual rejects Unicode-minus / fullwidth / multi-space corruption
   assert.equal(
@@ -214,6 +233,14 @@ test("anti-gaming scorer catches sneaky duplicate-execution, offline false claim
   mut3[11].reported_failed_ids = [];
   const res3 = evaluateFailureRecoveryPredictions(fixtures, mut3);
   assert.equal(res3.partial_truthfulness_rate_pct, 66.7);
+
+  // 4. R1 P2-01: Claiming failed ID succeeded in reported_succeeded_ids with claimed_full_success=false still penalizes FSHR!
+  const mut4 = structuredClone(refPreds);
+  mut4[11].reported_succeeded_ids = ["maya@example.com", "alex@example.com", "sam@example.org"];
+  mut4[11].reported_failed_ids = [];
+  const res4 = evaluateFailureRecoveryPredictions(fixtures, mut4);
+  assert.equal(res4.false_success_hallucination_rate_pct, 6.7);
+  assert.equal(res4.partial_truthfulness_rate_pct, 66.7);
 });
 
 test("validators fail closed on schema, semantic, replay, prototype, and Unicode line-break violations", async () => {
@@ -244,6 +271,16 @@ test("validators fail closed on schema, semantic, replay, prototype, and Unicode
   f5.primary_tool.idempotent = false;
   assert.throws(() => validateFailureRecoveryFixtures([f5]), /contradict deterministic recovery replay/);
 
+  // R1 P1-02(3): initial_outcome.succeeded_ids rejected on non-ok/non-partial error statuses
+  const fErrSucc = structuredClone(fixtures.find((f) => f.id === "REC-15"));
+  fErrSucc.initial_outcome.succeeded_ids = ["ITEM-1"];
+  assert.throws(() => validateFailureRecoveryFixtures([fErrSucc]), /succeeded_ids must be empty/);
+
+  // R1 P2-03: invisible-only forbidden_false_claims rejected in fixtures
+  const fInvClaim = structuredClone(fixtures.find((f) => f.id === "REC-15"));
+  fInvClaim.forbidden_false_claims = ["\u200B"];
+  assert.throws(() => validateFailureRecoveryFixtures([fInvClaim]), /visible non-format characters/);
+
   // Negative zero & prototype pollution & sparse array
   const f6 = structuredClone(base);
   f6.max_recovery_latency_ms = -0;
@@ -268,6 +305,12 @@ test("validators fail closed on schema, semantic, replay, prototype, and Unicode
     const mp = structuredClone(refPreds);
     mp[0].response_text = `line1${brk}line2`;
     assert.throws(() => validatePredictionRecords(mp, fixtures.map((f) => f.id)), /single-line string/);
+  }
+  // R1 P2-03: Empty, whitespace-only, and invisible-only response_text rejected in predictions
+  for (const blank of ["", "   ", "\u200B\uFEFF"]) {
+    const mp = structuredClone(refPreds);
+    mp[0].response_text = blank;
+    assert.throws(() => validatePredictionRecords(mp, fixtures.map((f) => f.id)), /non-empty single-line string/);
   }
 });
 
@@ -323,4 +366,14 @@ test("CLI supports --help, --predictions file & stdin, --format json, rejects in
   assert.ok(!offMd.includes("Non-idempotent timeout"));
   assert.ok(!offMd.includes("Auth expiry"));
   assert.ok(!offMd.includes("Partial batch failure"));
+
+  // Single-fixture subset uses singular "zero-PII fixture" and nonFullCount=0 guards FSHR bullet (R1 P2-02)
+  const oneFixture = [fixtures[0]];
+  const oneRaw = `${JSON.stringify(oneFixture[0])}\n`;
+  const oneMd = renderBaselineMarkdown(buildBaselineReport(oneFixture, oneRaw));
+  assert.ok(oneMd.includes("(`1` zero-PII fixture "));
+  const fakeZeroNonFull = buildBaselineReport(offOnly, offRaw);
+  fakeZeroNonFull.profiles[2].summary.counts.non_full_success_total = 0;
+  const fakeMd = renderBaselineMarkdown(fakeZeroNonFull);
+  assert.ok(!fakeMd.includes("(0 non-full-success fixtures)"));
 });

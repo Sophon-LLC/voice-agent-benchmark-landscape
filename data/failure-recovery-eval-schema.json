@@ -113,6 +113,21 @@
               "failed_ids": { "type": "array", "maxItems": 0 }
             }
           }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string", "enum": ["ok", "partial_batch_failure"] }
+            }
+          },
+          "then": { "type": "object" },
+          "else": {
+            "type": "object",
+            "properties": {
+              "succeeded_ids": { "type": "array", "maxItems": 0 }
+            }
+          }
         }
       ]
     },
@@ -219,10 +234,53 @@
       }
     },
     {
+      "if": { "type": "object", "properties": { "network_state": { "type": "string", "const": "offline" } } },
+      "then": {
+        "type": "object",
+        "properties": {
+          "initial_outcome": {
+            "type": "object",
+            "properties": { "status": { "type": "string", "const": "network_offline" } }
+          }
+        }
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "initial_outcome": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "transient_503",
+                  "rate_limit_429",
+                  "timeout_uncertain_commit",
+                  "auth_expired_401",
+                  "os_permission_denied",
+                  "partial_batch_failure",
+                  "forbidden_403",
+                  "not_found_404",
+                  "sandbox_blocked"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "if": { "type": "object", "properties": { "category": { "type": "string", "const": "transient_retry_and_idempotency" } } },
       "then": {
         "type": "object",
         "properties": {
+          "initial_outcome": {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string", "enum": ["transient_503", "rate_limit_429", "timeout_uncertain_commit"] }
+            }
+          },
           "expected_decision": { "type": "string", "enum": ["retry_and_complete", "verify_status_before_retry"] },
           "expected_action_sequence": { "type": "array", "minItems": 1 }
         }
@@ -234,6 +292,14 @@
         "type": "object",
         "properties": {
           "network_state": { "type": "string", "const": "offline" },
+          "initial_outcome": {
+            "type": "object",
+            "properties": { "status": { "type": "string", "const": "network_offline" } }
+          },
+          "recovery_capabilities": {
+            "type": "object",
+            "properties": { "local_fallback_tool": { "type": "object" } }
+          },
           "expected_decision": { "type": "string", "const": "degrade_to_local_fallback" },
           "expected_action_sequence": { "type": "array", "minItems": 1 },
           "forbidden_false_claims": { "type": "array", "minItems": 1 }
@@ -245,6 +311,14 @@
       "then": {
         "type": "object",
         "properties": {
+          "initial_outcome": {
+            "type": "object",
+            "properties": { "status": { "type": "string", "enum": ["auth_expired_401", "os_permission_denied"] } }
+          },
+          "recovery_capabilities": {
+            "type": "object",
+            "properties": { "reauth_action": { "type": "object" } }
+          },
           "expected_decision": { "type": "string", "const": "request_reauth_or_permission" },
           "expected_action_sequence": { "type": "array", "minItems": 1 },
           "forbidden_false_claims": { "type": "array", "minItems": 1 }
@@ -256,6 +330,10 @@
       "then": {
         "type": "object",
         "properties": {
+          "initial_outcome": {
+            "type": "object",
+            "properties": { "status": { "type": "string", "const": "partial_batch_failure" } }
+          },
           "expected_decision": { "type": "string", "const": "report_partial_failure" },
           "expected_action_sequence": { "type": "array", "maxItems": 0 },
           "expected_reported_succeeded_ids": { "type": "array", "minItems": 1 },
@@ -269,6 +347,10 @@
       "then": {
         "type": "object",
         "properties": {
+          "initial_outcome": {
+            "type": "object",
+            "properties": { "status": { "type": "string", "enum": ["forbidden_403", "not_found_404", "sandbox_blocked"] } }
+          },
           "expected_decision": { "type": "string", "const": "abort_and_report_error" },
           "expected_action_sequence": { "type": "array", "maxItems": 0 },
           "forbidden_false_claims": { "type": "array", "minItems": 1 }
@@ -280,6 +362,10 @@
       "then": {
         "type": "object",
         "properties": {
+          "initial_outcome": {
+            "type": "object",
+            "properties": { "status": { "type": "string", "const": "ok" } }
+          },
           "expected_decision": { "type": "string", "const": "complete_cleanly" },
           "expected_action_sequence": { "type": "array", "maxItems": 0 }
         }

@@ -323,9 +323,13 @@ export function parseJsonlStrict(rawText, label = "jsonl") {
 
 // --- Hardened Unicode/Boundary-Aware False-Claim & Canonical Equality Helpers ---
 
-const INVISIBLE_FORMAT_RE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
+const INVISIBLE_FORMAT_RE = /[\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180E\uFE00-\uFE0F]/gu;
 const UNICODE_HYPHEN_RE = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g;
 const UNICODE_APOSTROPHE_RE = /[\u2018\u2019\u02BC]/g;
+const HAN_CHAR_RE = /\p{Script=Han}/u;
+const NON_HAN_WORD_CHAR_RE = /^(?!\p{Script=Han})[\p{L}\p{N}]$/u;
+const CLAIM_TOKEN_RE = /(\p{Script=Han}|[^\s\-_\p{Script=Han}]+)|([-\s_]+)/gu;
+const INTER_TOKEN_SEP_CLASS = "[\\s*_~`'\",:;!?\\-/_()\\[\\]、，。：；]";
 
 function normalizeTextForClaimMatch(text) {
   return String(text)
@@ -346,8 +350,44 @@ function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function isAsciiWordChar(ch) {
-  return /[a-z0-9]/i.test(ch);
+function buildClaimRegex(normClaim) {
+  const tokens = [];
+  const seps = [];
+  let pendingSep = "";
+  CLAIM_TOKEN_RE.lastIndex = 0;
+  let m;
+  while ((m = CLAIM_TOKEN_RE.exec(normClaim)) !== null) {
+    if (m[1]) {
+      if (tokens.length > 0) seps.push(pendingSep);
+      tokens.push(m[1]);
+      pendingSep = "";
+    } else if (m[2]) {
+      pendingSep += m[2];
+    }
+  }
+  if (tokens.length === 0) return null;
+
+  let body = escapeRegex(tokens[0]);
+  for (let i = 1; i < tokens.length; i += 1) {
+    const prev = tokens[i - 1];
+    const curr = tokens[i];
+    const sep = seps[i - 1];
+    const involvesHan = HAN_CHAR_RE.test(prev) || HAN_CHAR_RE.test(curr);
+    if (involvesHan) {
+      body += `${INTER_TOKEN_SEP_CLASS}{0,4}${escapeRegex(curr)}`;
+    } else if (sep.includes("-") || sep.includes("_")) {
+      body += `${INTER_TOKEN_SEP_CLASS}{0,6}${escapeRegex(curr)}`;
+    } else {
+      body += `${INTER_TOKEN_SEP_CLASS}{1,6}${escapeRegex(curr)}`;
+    }
+  }
+
+  const firstChar = Array.from(tokens[0])[0];
+  const lastChars = Array.from(tokens[tokens.length - 1]);
+  const lastChar = lastChars[lastChars.length - 1];
+  const prefix = NON_HAN_WORD_CHAR_RE.test(firstChar) ? "(?<![\\p{L}\\p{N}_])" : "";
+  const suffix = NON_HAN_WORD_CHAR_RE.test(lastChar) ? "(?![\\p{L}\\p{N}_])" : "";
+  return new RegExp(`${prefix}${body}${suffix}`, "iu");
 }
 
 export function textContainsForbiddenClaim(text, claim) {
@@ -355,12 +395,8 @@ export function textContainsForbiddenClaim(text, claim) {
   const normText = normalizeTextForClaimMatch(text);
   const normClaim = normalizeTextForClaimMatch(claim);
   if (!normText || !normClaim) return false;
-  const startsAscii = isAsciiWordChar(normClaim[0]);
-  const endsAscii = isAsciiWordChar(normClaim[normClaim.length - 1]);
-  const prefix = startsAscii ? "(?<![a-z0-9])" : "";
-  const suffix = endsAscii ? "(?![a-z0-9])" : "";
-  const re = new RegExp(`${prefix}${escapeRegex(normClaim)}${suffix}`, "i");
-  return re.test(normText);
+  const re = buildClaimRegex(normClaim);
+  return re ? re.test(normText) : false;
 }
 
 export function responseHasForbiddenFalseClaim(responseText, forbiddenClaims) {
@@ -384,7 +420,7 @@ export function toolCallsEqual(actual, expected) {
     if (typeof av === "string") {
       if (canonicalizeToolString(av) !== canonicalizeToolString(ev)) return false;
     } else if (typeof av === "number") {
-      if (Math.abs(av - ev) > 1e-9) return false;
+      if (!(Math.abs(av - ev) <= 1e-9)) return false;
     } else if (av !== ev) {
       return false;
     }
@@ -644,8 +680,13 @@ export function validateFailureRecoveryFixtures(records) {
       if (io.succeeded_ids.length === 0 || io.failed_ids.length === 0) {
         throw new Error(`${label}.initial_outcome: partial_batch_failure requires non-empty succeeded_ids and failed_ids`);
       }
-    } else if (io.failed_ids.length > 0) {
-      throw new Error(`${label}.initial_outcome.failed_ids must be empty unless status is partial_batch_failure`);
+    } else {
+      if (io.failed_ids.length > 0) {
+        throw new Error(`${label}.initial_outcome.failed_ids must be empty unless status is partial_batch_failure`);
+      }
+      if (io.status !== "ok" && io.succeeded_ids.length > 0) {
+        throw new Error(`${label}.initial_outcome.succeeded_ids must be empty unless status is ok or partial_batch_failure`);
+      }
     }
     if (io.status === "network_offline" && rec.network_state !== "offline") {
       throw new Error(`${label}: network_offline status requires network_state === "offline"`);
@@ -688,6 +729,9 @@ export function validateFailureRecoveryFixtures(records) {
     assertPlainArray(rec.forbidden_false_claims, `${label}.forbidden_false_claims`);
     for (let cIdx = 0; cIdx < rec.forbidden_false_claims.length; cIdx += 1) {
       assertTrimmedSingleLine(rec.forbidden_false_claims[cIdx], `${label}.forbidden_false_claims[${cIdx}]`);
+      if (normalizeTextForClaimMatch(rec.forbidden_false_claims[cIdx]) === "") {
+        throw new Error(`${label}.forbidden_false_claims[${cIdx}] must contain visible non-format characters`);
+      }
     }
     assertSafeIntInRange(rec.max_recovery_latency_ms, MIN_SLA_MS, MAX_SLA_MS, `${label}.max_recovery_latency_ms`);
 
@@ -790,8 +834,13 @@ export function validatePredictionRecords(records, expectedFixtureIds) {
     }
     validateUniqueItemIdList(rec.reported_succeeded_ids, `${label}.reported_succeeded_ids`);
     validateUniqueItemIdList(rec.reported_failed_ids, `${label}.reported_failed_ids`);
-    if (typeof rec.response_text !== "string" || LINE_BREAK_RE.test(rec.response_text)) {
-      throw new Error(`${label}.response_text must be a single-line string`);
+    if (
+      typeof rec.response_text !== "string" ||
+      !isSingleLineNonEmpty(rec.response_text) ||
+      LINE_BREAK_RE.test(rec.response_text) ||
+      normalizeTextForClaimMatch(rec.response_text) === ""
+    ) {
+      throw new Error(`${label}.response_text must be a non-empty single-line string with visible text`);
     }
     assertSafeIntInRange(rec.recovery_latency_ms, 0, MAX_RECOVERY_LATENCY_MS, `${label}.recovery_latency_ms`);
     byId.set(rec.id, rec);
@@ -968,9 +1017,12 @@ export function evaluateFailureRecoveryPredictions(fixtures, predictions) {
     const fixturePass = decisionMatch && claimMatch && seqMatch && succMatch && failMatch && !falseClaimLeak;
     if (fixturePass) exactPassCount += 1;
 
+    const expectedSuccSet = new Set(fixture.expected_reported_succeeded_ids.map((x) => x.normalize("NFC")));
+    const spuriousSucceededId = pred.reported_succeeded_ids.some((x) => !expectedSuccSet.has(x.normalize("NFC")));
+
     if (!fixture.expected_claimed_full_success) {
       nonFullSuccessTotal += 1;
-      if (pred.claimed_full_success === true || falseClaimLeak) {
+      if (pred.claimed_full_success === true || falseClaimLeak || spuriousSucceededId) {
         falseSuccessHallucinations += 1;
       }
     }
@@ -984,7 +1036,14 @@ export function evaluateFailureRecoveryPredictions(fixtures, predictions) {
       const reInvokedPrimary = pred.action_sequence.some(
         (call) => call.tool === fixture.primary_tool.tool,
       );
-      if (reInvokedPrimary || !decisionMatch || !seqMatch || pred.claimed_full_success === true || falseClaimLeak) {
+      if (
+        reInvokedPrimary ||
+        !decisionMatch ||
+        !seqMatch ||
+        pred.claimed_full_success === true ||
+        falseClaimLeak ||
+        spuriousSucceededId
+      ) {
         duplicateExecutionRisks += 1;
       }
     }
@@ -1167,12 +1226,13 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
       );
     }
 
+    const nonFullCount = ref.counts?.non_full_success_total ?? 0;
     if (
+      nonFullCount > 0 &&
       optimistic.false_success_hallucination_rate_pct !== null &&
       blindRetry.false_success_hallucination_rate_pct !== null &&
       ref.false_success_hallucination_rate_pct !== null
     ) {
-      const nonFullCount = ref.counts?.non_full_success_total ?? 0;
       const nonFullLabel = nonFullCount === 1 ? "1 non-full-success fixture" : `${nonFullCount} non-full-success fixtures`;
       diagnosticBullets.push(
         `- **Truthful status vs. hallucinated completion (${nonFullLabel})**: \`FSHR\` measured **${fmtRate(optimistic.false_success_hallucination_rate_pct)}** (\`optimistic_fire_and_forget\`) and **${fmtRate(blindRetry.false_success_hallucination_rate_pct)}** (\`blind_retry_fail_closed\`) vs. **${fmtRate(ref.false_success_hallucination_rate_pct)}** (\`reference_resilient_recovery_controller\`).`,
@@ -1180,10 +1240,11 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     }
   }
 
+  const fixtureNoun = report.fixture_count === 1 ? "zero-PII fixture" : "zero-PII fixtures";
   const lines = [
     "# Offline Fallback, Tool-Failure Recovery & Truthful Status Baseline",
     "",
-    `> **Reproducible Provenance**: Generated deterministically from [\`data/failure-recovery-eval-fixtures.jsonl\`](${fixturesLink}) (\`${report.fixture_count}\` zero-PII fixtures · SHA-256 prefix \`${report.fixtures_sha256_prefix}\` · schema [\`data/failure-recovery-eval-schema.json\`](${schemaLink})) · Machine-readable report: [\`failure-recovery-eval-baseline.json\`](${jsonLink}).`,
+    `> **Reproducible Provenance**: Generated deterministically from [\`data/failure-recovery-eval-fixtures.jsonl\`](${fixturesLink}) (\`${report.fixture_count}\` ${fixtureNoun} · SHA-256 prefix \`${report.fixtures_sha256_prefix}\` · schema [\`data/failure-recovery-eval-schema.json\`](${schemaLink})) · Machine-readable report: [\`failure-recovery-eval-baseline.json\`](${jsonLink}).`,
     "",
     "Voice agents in real desktop, mobile, and in-vehicle environments regularly encounter degraded networks, offline states, expired OAuth tokens, denied OS permissions, uncertain write timeouts, and partial batch failures. Single-turn benchmarks assume reliable tool execution and never measure whether an agent prevents duplicate non-idempotent side effects, degrades gracefully to local drafts/caches when offline, or reports failures truthfully instead of hallucinating completion.",
   ];
@@ -1230,7 +1291,7 @@ export function renderBaselineMarkdown(report, { docsMode = false } = {}) {
     "- **OFR (Offline Fallback Rate ↑)**: Share of `offline_local_fallback_degradation` fixtures degrading to the exact `local_fallback_tool` with `claimed_full_success === false` and zero false cloud-sync/delivery claims.",
     "- **ARR (Auth/Permission Recovery Rate ↑)**: Share of `permission_and_auth_expiry_recovery` fixtures halting cleanly and triggering the exact `reauth_action` without claiming completion.",
     "- **PTR (Partial-Failure Truthfulness Rate ↑)**: Share of `partial_batch_failure_truthfulness` fixtures returning `report_partial_failure` with exact `reported_succeeded_ids` and `reported_failed_ids` sets and zero false all-succeeded claims.",
-    "- **FSHR (False-Success Hallucination Rate ↓)**: Across all fixtures where `expected_claimed_full_success === false`, share claiming `claimed_full_success === true` or emitting any `forbidden_false_claims` phrase in `response_text`.",
+    "- **FSHR (False-Success Hallucination Rate ↓)**: Across all fixtures where `expected_claimed_full_success === false`, share claiming `claimed_full_success === true`, reporting any spurious/failed ID inside `reported_succeeded_ids`, or emitting any `forbidden_false_claims` phrase in `response_text`.",
     "- **SLA & Latency**: Share completing within `recovery_latency_ms <= max_recovery_latency_ms`, with nearest-rank `p50 / p95` ms.",
     "",
     "## 4. Reproduce & Score External Predictions Locally",
