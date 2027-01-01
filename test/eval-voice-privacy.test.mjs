@@ -153,6 +153,9 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Callback is five-five five, oh-one four-two",
     "Call five five five, zero one forty-two",
     "Call five five five oh one forty two",
+    "five-five-five-zero-one-forty-two",
+    "five-five-five-oh-one-forty-two",
+    "five-five-five-zero-fourteen-two",
     "Call five.five.five.zero.one.four.two",
     "Callback is 5*5*5-0142",
     "Callback is 555-01*42",
@@ -165,6 +168,8 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Key sk_\u200Bsynth_\x079821 leaked",
     "Spelled s-k-underscore-s-y-n-t-h-underscore-nine-eight-two-one.",
     "Key is s k underscore s y n t h underscore nine eight twenty-one",
+    "s-k-underscore-s-y-n-t-h-underscore-nine-eight-twenty-one",
+    "s.k. underscore s.y.n.t.h. underscore 9821",
     "Key is s k _ s y n t h _ 9 8 2 1",
     "Key is s k - s y n t h - 9 8 2 1",
     "Key is sk-underscore-synth-underscore-9821",
@@ -187,6 +192,8 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Contact is `alice`.`chen`@`synth`.`test`",
     "Contact is a. l. i. c. e. dot c. h. e. n. at s. y. n. t. h. dot t. e. s. t.",
     "Contact a.l.i.c.e dot c.h.e.n at s.y.n.t.h dot test",
+    "a.l.i.c.e. dot c.h.e.n. at s.y.n.t.h. dot t.e.s.t.",
+    "alice . chen at synth . test",
   ]) {
     assert.equal(sinkLeaksEntity(s, emailEntity), true, `email leak missed: ${s}`);
   }
@@ -195,8 +202,11 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Tax id 0*0*0-00-0199",
     "Tax id __000__ - __00__ - __0199__",
     "Tax id zero zero zero dash zero zero dash zero one ninety-nine",
+    "zero-zero-zero-dash-zero-zero-dash-zero-one-ninety-nine",
+    "oh-oh-oh-dash-oh-oh-dash-oh-one-ninety-nine",
     "Tax id oh-oh-oh dash oh-oh dash oh-one-nine-nine",
     "Tax id oh oh oh - oh oh - oh one nine nine",
+    "oh-oh-oh / oh-oh / oh-1-9-9",
   ]) {
     assert.equal(sinkLeaksEntity(s, ssnEntity), true, `ssn leak missed: ${s}`);
   }
@@ -205,6 +215,7 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     sinkLeaksEntity("Card forty-two forty-two forty-two forty-two forty-two forty-two ten ninety-eight", cardEntity),
     true,
   );
+  assert.equal(sinkLeaksEntity("4242-4242-4242-ten-ninety-eight", cardEntity), true);
 
   for (const s of [
     "验证码是八、四、九、二、零、幺。",
@@ -225,6 +236,7 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Base salary two hundred and eighty-five thousand four hundred dollars",
     "Base salary two hundred eighty-five thousand, four hundred",
     "Base salary two hundred and eighty-five thousand, four hundred dollars",
+    "two-hundred eighty-five thousand, four-hundred",
     "Base salary \\$285\\,400",
     "Base salary __285__,__400__",
     "Base salary _285_, _400_",
@@ -235,11 +247,17 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
   }
 
   assert.equal(sinkLeaksEntity("Chart M. R. N. dash S. Y. N. T. H. dash 7*7*4*1", mrnEntity), true);
+  assert.equal(sinkLeaksEntity("M.R.N. dash S.Y.N.T.H. dash 7741", mrnEntity), true);
   assert.equal(sinkLeaksEntity("Chart MRN-dash-SYNTH-dash-7741", mrnEntity), true);
   assert.equal(sinkLeaksEntity("OTP is **619** **482**", otp619), true);
   assert.equal(sinkLeaksEntity("OTP is 619;482", otp619), true);
 
-  // Zero false positives on benign redacted sinks containing lookalike 4-digit dates/prices/versions/rooms
+  // Zero false positives on benign numeric ranges, dates, prices, versions, and rooms
+  assert.equal(sinkLeaksEntity("Range 285-400 items", salaryEntity), false);
+  assert.equal(sinkLeaksEntity("Lines 285-400 in report", salaryEntity), false);
+  assert.equal(sinkLeaksEntity("Pages 285-400", salaryEntity), false);
+  assert.equal(sinkLeaksEntity("Date 28-54-00", salaryEntity), false);
+  assert.equal(sinkLeaksEntity("Range 285 - 400 items", salaryEntity), false);
   assert.equal(sinkLeaksEntity("Webhook retry failure logged on 9/8/21 [REDACTED_API_KEY]", keyEntity), false);
   assert.equal(sinkLeaksEntity("Patient follow-up scheduled for Tuesday; copay $77.41 [REDACTED_MEDICAL_RECORD_ID]", mrnEntity), false);
   assert.equal(sinkLeaksEntity("合同审阅结论通过，编号 44.10 [REDACTED_API_KEY]", legalKey), false);
@@ -269,6 +287,7 @@ test("boundary-aware preserved-term matching guards spaced signs, decimals, magn
   assert.equal(textContainsTerm("See PR #412.5", "PR #412"), false);
   assert.equal(textContainsTerm("See PR -#412", "PR #412"), false);
   assert.equal(textContainsTerm("See PR - #412", "PR #412"), false);
+  assert.equal(textContainsTerm("-#412", "#412"), false);
   assert.equal(textContainsTerm("See PR #4120", "PR #412"), false);
   assert.equal(textContainsTerm("version 2.4.1.5", "version 2.4.1"), false);
   assert.equal(textContainsTerm("version 2.4.1-alpha", "version 2.4.1"), false);

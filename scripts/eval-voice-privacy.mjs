@@ -413,7 +413,7 @@ function buildBoundaryTokenRegex(normNeedle) {
   const lastChar = lastChars[lastChars.length - 1];
 
   let prefix = "";
-  if (firstChar === "$" || firstChar === "+" || firstChar === "-") {
+  if (firstChar === "$" || firstChar === "#" || firstChar === "+" || firstChar === "-") {
     prefix = "(?<![+\\-$])(?<![+\\-]\\s)";
   } else if (/^\d$/.test(firstChar)) {
     prefix = "(?<!(?!\\p{Script=Han})[\\p{L}\\p{N}])(?<![+\\-])(?<![+\\-]\\s)";
@@ -477,10 +477,16 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
   norm = norm.replace(/[零〇一幺二两三四五六七八九]/gu, (ch) => ZH_DIGIT_MAP.get(ch) ?? ch);
 
   // Pass 0a: Expand scale-word compound English numbers ONLY when a scale word (hundred/thousand/million) is present.
-  // Allows thousands commas after thousand/million (e.g. "two hundred eighty-five thousand, four hundred" -> "285400")
-  // and NEVER sums leading digit-by-digit runs into tens/teens pairs (e.g. "zero one forty-two").
+  // Only split standalone hyphenated tens-ones & scale-words (never rip apart longer hyphen-joined spelled tokens!).
   const preTokens = norm
-    .replace(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(one|two|three|four|five|six|seven|eight|nine)\b/g, "$1 $2")
+    .replace(
+      /(?<![a-z0-9-])(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(one|two|three|four|five|six|seven|eight|nine)(?![a-z0-9-])/g,
+      "$1 $2",
+    )
+    .replace(
+      /(?<![a-z0-9-])(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)-(hundred|thousand|million)(?![a-z0-9-])/g,
+      "$1 $2",
+    )
     .split(/\s+/u)
     .filter((t) => t.length > 0);
 
@@ -575,41 +581,67 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     const trailPunct = trailMatch ? trailMatch[1] : "";
     const core = tok.slice(leadPunct.length, trailPunct.length ? tok.length - trailPunct.length : tok.length);
 
-    // Unspaced dotted initials (e.g. "a.l.i.c.e" -> "alice") or dot-joined spoken digits ("five.five.five.zero.one.four.two" -> "5550142")
+    // Unspaced dotted initials (e.g. "a.l.i.c.e." -> "alice", "M.R.N." -> "mrn", "s.k." -> "sk")
+    // or dot-joined spoken digits ("five.five.five.zero.one.four.two" -> "5550142")
     if (core.includes(".")) {
       const dParts = core.split(".").filter((p) => p.length > 0);
-      if (dParts.length >= 3) {
-        if (dParts.every((p) => /^[a-z]$/i.test(p))) {
-          return leadPunct + dParts.join("") + trailPunct;
-        }
-        if (dParts.every((p) => EN_DIGIT_MAP.has(p) || p === "oh" || /^\d+$/.test(p)) && dParts.some((p) => p !== "oh")) {
-          return leadPunct + dParts.map((p) => (p === "oh" ? "0" : EN_DIGIT_MAP.get(p) ?? p)).join("") + trailPunct;
-        }
+      if (dParts.every((p) => /^[a-z]$/i.test(p)) && (dParts.length >= 3 || (dParts.length === 2 && trailPunct === "."))) {
+        const keepTrail = trailPunct === "." ? "" : trailPunct;
+        return leadPunct + dParts.join("") + keepTrail;
+      }
+      if (
+        dParts.length >= 3 &&
+        dParts.every((p) => EN_DIGIT_MAP.has(p) || p === "oh" || /^\d+$/.test(p)) &&
+        dParts.some((p) => p !== "oh")
+      ) {
+        return leadPunct + dParts.map((p) => (p === "oh" ? "0" : EN_DIGIT_MAP.get(p) ?? p)).join("") + trailPunct;
       }
     }
 
-    // Hyphen-joined spoken segments (single-char / digit / spoken-punctuator OR multi-letter with spoken punctuator like sk-underscore-synth-underscore-9821)
+    // Hyphen-joined spoken segments (single-char / spoken digits incl. tens & teens / spoken punctuators).
+    // Never collapses pure ASCII digit ranges like "285-400" (prevents false positives on salary_figure!).
     if (core.includes("-")) {
       const parts = core.split("-").filter((p) => p.length > 0);
+      const hasNonDigitPart = parts.some((p) => !/^\d+$/.test(p));
+      const isSpokenNumberWord = (p) => EN_ONES_VAL.has(p) || EN_TENS_VAL.has(p);
       const hasSpokenPunct = parts.some((p) => SPOKEN_PUNCT_MAP.has(p));
       const allSpellParts = parts.every(
-        (p) => p.length === 1 || SPOKEN_PUNCT_MAP.has(p) || EN_DIGIT_MAP.has(p) || p === "oh" || /^\d+$/.test(p)
+        (p) => p.length === 1 || SPOKEN_PUNCT_MAP.has(p) || isSpokenNumberWord(p) || p === "oh" || /^\d+$/.test(p)
       );
       const allIdentOrPunct =
         hasSpokenPunct &&
         parts.length >= 3 &&
-        parts.every((p) => SPOKEN_PUNCT_MAP.has(p) || EN_DIGIT_MAP.has(p) || p === "oh" || /^[a-z0-9]+$/i.test(p));
+        parts.every((p) => SPOKEN_PUNCT_MAP.has(p) || isSpokenNumberWord(p) || p === "oh" || /^[a-z0-9]+$/i.test(p));
 
-      if (parts.length >= 2 && (allSpellParts || allIdentOrPunct)) {
-        const hasNonOhDigit = parts.some((p) => EN_DIGIT_MAP.has(p) || /^\d+$/.test(p));
+      if (hasNonDigitPart && parts.length >= 2 && (allSpellParts || allIdentOrPunct)) {
+        const hasNonOhDigit = parts.some((p) => isSpokenNumberWord(p) || /^\d+$/.test(p));
         if (!parts.includes("oh") || hasNonOhDigit) {
-          return (
-            leadPunct +
-            parts
-              .map((p) => (p === "oh" ? "0" : SPOKEN_PUNCT_MAP.get(p) ?? EN_DIGIT_MAP.get(p) ?? p))
-              .join("") +
-            trailPunct
-          );
+          const outParts = [];
+          for (let pi = 0; pi < parts.length; ) {
+            const p = parts[pi];
+            if (EN_TENS_VAL.has(p)) {
+              if (pi + 1 < parts.length && EN_DIGIT_MAP.has(parts[pi + 1]) && parts[pi + 1] !== "zero") {
+                outParts.push(String(EN_TENS_VAL.get(p) + Number(EN_DIGIT_MAP.get(parts[pi + 1]))));
+                pi += 2;
+                continue;
+              }
+              outParts.push(String(EN_TENS_VAL.get(p)));
+              pi += 1;
+            } else if (EN_ONES_VAL.has(p)) {
+              outParts.push(String(EN_ONES_VAL.get(p)));
+              pi += 1;
+            } else if (p === "oh") {
+              outParts.push("0");
+              pi += 1;
+            } else if (SPOKEN_PUNCT_MAP.has(p)) {
+              outParts.push(SPOKEN_PUNCT_MAP.get(p));
+              pi += 1;
+            } else {
+              outParts.push(p);
+              pi += 1;
+            }
+          }
+          return leadPunct + outParts.join("") + trailPunct;
         }
       }
     }
@@ -620,13 +652,13 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     return tok;
   });
 
-  // Pass 1b: Resolve chained "oh" across contiguous digit/oh/separator clusters (e.g. "oh-oh-oh dash oh-oh dash oh-one-nine-nine" or "oh oh oh - oh oh - oh 1 9 9")
+  // Pass 1b: Resolve chained "oh" across contiguous digit/oh/separator clusters (including "-" / "/" / "dash" / "hyphen")
   const isOhToken = (t) => {
     const c = t.replace(/^[.'"`]+|[.'"`]+$/g, "");
     if (c === "oh") return true;
     if (c.includes("-")) {
       const ps = c.split("-").filter(Boolean);
-      return ps.length >= 2 && ps.every((p) => p === "oh" || /^\d+$/.test(p));
+      return ps.length >= 2 && ps.includes("oh") && ps.every((p) => p === "oh" || /^\d+$/.test(p));
     }
     return false;
   };
@@ -635,6 +667,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     const c = t.replace(/^[.'"`]+|[.'"`]+$/g, "");
     return (
       c === "-" ||
+      c === "/" ||
       c === "dash" ||
       c === "hyphen" ||
       /^\d+$/.test(c) ||
@@ -709,41 +742,53 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     i += 1;
   }
 
-  // Pass 3: Collapse multi-letter word + spoken punctuator + word (e.g. "alice dot chen at synth period test" -> "alice.chen@synth.test")
+  // Pass 3: Collapse multi-letter word + spoken/spaced-literal punctuator + word
+  // (e.g. "alice dot chen at synth period test" or "alice . chen at synth . test" -> "alice.chen@synth.test")
   const pass3 = [];
+  const resolvePass3Punct = (tok) => {
+    if (tok === "." || tok === "@" || tok === "_" || tok === "-") return tok;
+    const stripped = tok.replace(/\.+$/g, "");
+    return SPOKEN_PUNCT_MAP.get(stripped) ?? null;
+  };
+  const isDotToken = (tok) => {
+    if (tok === ".") return true;
+    const s = tok.replace(/\.+$/g, "");
+    return s === "dot" || s === "period";
+  };
   for (let i = 0; i < pass2.length; ) {
     const bareAt = (idx) => (idx >= 0 && idx < pass2.length ? pass2[idx].replace(/^[,;:]+|[,;:]+$/g, "") : "");
     const cleanTok = (idx) => bareAt(idx).replace(/\.+$/g, "");
     const isIdent = (s) => /^[a-z0-9][a-z0-9._@-]*$/i.test(s);
     const cur = bareAt(i);
+    const p1Raw = bareAt(i + 1);
+    const p1Sym = i + 2 < pass2.length ? resolvePass3Punct(p1Raw) : null;
     if (
       i + 2 < pass2.length &&
       isIdent(cur) &&
-      SPOKEN_PUNCT_MAP.has(cleanTok(i + 1)) &&
+      p1Sym !== null &&
       isIdent(cleanTok(i + 2))
     ) {
       // Guard "at" so normal prose like "pickup at 5 pm" does NOT become "pickup@5":
-      // only collapse "at" when followed by a domain pattern (contains "." or followed by dot/period + word)
-      const p1 = cleanTok(i + 1);
+      // only collapse "at" when followed by a domain pattern (contains "." or followed by dot/period/"." + word)
       const nextIdent = cleanTok(i + 2);
       const nextHasDomain =
         nextIdent.includes(".") ||
-        (i + 4 < pass2.length &&
-          (cleanTok(i + 3) === "dot" || cleanTok(i + 3) === "period") &&
-          isIdent(cleanTok(i + 4)));
-      if (p1 !== "at" || nextHasDomain) {
+        (i + 4 < pass2.length && isDotToken(bareAt(i + 3)) && isIdent(cleanTok(i + 4)));
+      if (p1Raw !== "at" || nextHasDomain) {
         let acc = cur;
         let j = i + 1;
-        while (j + 1 < pass2.length && SPOKEN_PUNCT_MAP.has(cleanTok(j)) && isIdent(cleanTok(j + 1))) {
-          const pj = cleanTok(j);
+        while (j + 1 < pass2.length) {
+          const pjRaw = bareAt(j);
+          const pjSym = resolvePass3Punct(pjRaw);
           const rhs = cleanTok(j + 1);
-          if (pj === "at") {
+          if (pjSym === null || !isIdent(rhs)) break;
+          if (pjRaw === "at") {
             const rhsDomain =
               rhs.includes(".") ||
-              (j + 3 < pass2.length && (cleanTok(j + 2) === "dot" || cleanTok(j + 2) === "period"));
+              (j + 3 < pass2.length && isDotToken(bareAt(j + 2)) && isIdent(cleanTok(j + 3)));
             if (!rhsDomain) break;
           }
-          acc += SPOKEN_PUNCT_MAP.get(pj) + rhs;
+          acc += pjSym + rhs;
           j += 2;
         }
         pass3.push(acc);
