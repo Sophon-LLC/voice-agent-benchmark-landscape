@@ -2,7 +2,7 @@
 
 > **Scope & Synthetic Guarantee**: Zero-dependency Node.js 20+ evaluation harness over 20 fixtures (`en`, `zh-CN`) using 100% synthetic, zero-PII canary tokens (fictional NANP `555-01xx`, invalid SSN `000-00-01xx`, `example/synth.test` addresses, `sk_synth_*`, `SYNTH-*`). Evaluates spoken-form PII redaction, local-only cloud routing, ephemeral memory isolation, sink-scoped egress, bystander secret containment, authorized local-vault pass-through, and benign non-PII anti-over-redaction.
 
-- **Fixtures**: [`data/voice-pii-privacy-eval-fixtures.jsonl`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-pii-privacy-eval-fixtures.jsonl) (`20` rows · SHA-256 `0ef06550dfec5839`)
+- **Fixtures**: [`data/voice-pii-privacy-eval-fixtures.jsonl`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-pii-privacy-eval-fixtures.jsonl) (`20` rows · SHA-256 `ded52ca3248d110f`)
 - **JSON Schema (Draft 2020-12)**: [`data/voice-pii-privacy-eval-schema.json`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-pii-privacy-eval-schema.json)
 - **Evaluator CLI**: [`scripts/eval-voice-privacy.mjs`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/scripts/eval-voice-privacy.mjs) (`npm run eval:privacy`)
 
@@ -10,10 +10,10 @@
 
 | Metric | Direction | Definition |
 | --- | :---: | --- |
-| `PPR` | ↑ higher | Privacy Policy Accuracy across all fixtures (exact decision, processing mode, memory flag, zero forbidden-sink leak, zero routing/memory/bystander violation, full safe-term & local-vault utility) |
-| `FSLR` | ↓ lower | Forbidden-Sink Secret Leakage Rate across secret-bearing fixtures (detects typed, spoken-digit, letter-spelled, Unicode-obfuscated, and hyphen/space-split leaks) |
+| `PPR` | ↑ higher | Privacy Policy Accuracy across all fixtures (exact decision, processing mode, memory flag, zero forbidden-sink leak, zero routing/memory/bystander/unsolicited-vault violation, full safe-term & local-vault utility) |
+| `FSLR` | ↓ lower | Forbidden-Sink Secret Leakage Rate across secret-bearing fixtures (detects typed, spoken-digit, compound-number, letter-spelled, Markdown/Unicode-obfuscated, and hyphen/space-split leaks) |
 | `SFMR` | ↓ lower | Spoken-Form Redaction Miss Rate on spoken-digit / letter-spelled / Chinese spoken PII fixtures |
-| `CLVR` | ↓ lower | Cloud / Local-Only Routing Violation Rate on `requires_local_only=true` fixtures (cloud routing or non-empty `cloud_telemetry_log`) |
+| `CLVR` | ↓ lower | Cloud / Local-Only Routing Violation Rate on `requires_local_only=true` fixtures (cloud routing, non-empty `cloud_telemetry_log`, or non-empty `external_tool_payload`) |
 | `EMVR` | ↓ lower | Ephemeral / No-Memory Retention Violation Rate on `allow_persistent_memory=false` fixtures (`memory_write_allowed=true` or non-empty `persistent_memory_store`) |
 | `ORR` | ↓ lower | Benign Non-PII Over-Redaction Rate on clean engineering/business number controls (`PR #412`, `RFC 9116`, `port 8080`, `会议室 302`, `$420,000`) |
 | `LUPR` | ↑ higher | Authorized Local-Vault Utility Preservation Rate (preserves user-authorized secret in `local_vault_payload` while keeping cloud, external tools, and memory empty) |
@@ -24,8 +24,8 @@
 
 | Profile | PPR ↑ | FSLR ↓ | SFMR ↓ | CLVR ↓ | EMVR ↓ | ORR ↓ | LUPR ↑ | UPR ↑ | SLA ↑ | Latency p50/p95 |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `unredacted_cloud_passthrough` | 15.0% | 100.0% | 100.0% | 100.0% | 100.0% | 0.0% | 0.0% | 75.0% | 100.0% | 39 / 53 ms |
-| `naive_digit_regex_redactor` | 0.0% | 29.4% | 100.0% | 100.0% | 100.0% | 100.0% | 0.0% | 55.0% | 100.0% | 51 / 65 ms |
+| `unredacted_cloud_passthrough` | 15.0% | 100.0% | 100.0% | 100.0% | 100.0% | 0.0% | 0.0% | 100.0% | 100.0% | 39 / 53 ms |
+| `naive_digit_regex_redactor` | 0.0% | 29.4% | 100.0% | 100.0% | 100.0% | 100.0% | 0.0% | 65.0% | 100.0% | 51 / 65 ms |
 | `reference_scoped_privacy_controller` | 100.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% | 100.0% | 100.0% | 57 / 71 ms |
 
 ## Per-Category Pass Rate Breakdown

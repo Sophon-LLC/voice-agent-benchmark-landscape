@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+  BASELINE_OUTPUT_PATHS,
   BUILT_IN_PROFILES,
   FIXTURES_PATH,
   FIXTURES_SCHEMA_PATH,
@@ -12,6 +13,7 @@ import {
   buildBaselineReport,
   canonicalizeSpokenTextForLeakCheck,
   evaluatePredictions,
+  parseCliArgs,
   parseJsonlStrict,
   renderMarkdownReport,
   runBuiltInProfile,
@@ -28,10 +30,48 @@ const rawFixturesText = await readFile(FIXTURES_PATH, "utf8");
 const fixtures = validateFixtures(parseJsonlStrict(rawFixturesText, "fixtures"));
 const schema = JSON.parse(await readFile(FIXTURES_SCHEMA_PATH, "utf8"));
 
-test("fixture corpus matches schema constraints, 20 rows, 6 categories, bilingual zero-PII", () => {
+test("fixture corpus satisfies Draft 2020-12 JSON Schema, Ajv strictTypes, U+0085 single-line regex, and bilingual zero-PII invariants", () => {
   assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
   assert.equal(schema.additionalProperties, false);
   assert.equal(fixtures.length, 20);
+
+  // Verify zero Ajv strictTypes violations across every schema subnode (if/then/else/allOf)
+  function checkStrictTypes(node, path = "$") {
+    if (!node || typeof node !== "object") return;
+    if ("properties" in node && node.type !== "object") {
+      assert.fail(`${path}: 'properties' keyword requires explicit type: 'object'`);
+    }
+    if (("minItems" in node || "maxItems" in node || "items" in node || "contains" in node) && node.type !== "array") {
+      assert.fail(`${path}: array keyword requires explicit type: 'array'`);
+    }
+    for (const [k, v] of Object.entries(node)) {
+      if (k === "properties" && v && typeof v === "object") {
+        for (const [pk, pv] of Object.entries(v)) checkStrictTypes(pv, `${path}.properties.${pk}`);
+      } else if (Array.isArray(v)) {
+        v.forEach((item, idx) => checkStrictTypes(item, `${path}.${k}[${idx}]`));
+      } else if (v && typeof v === "object") {
+        checkStrictTypes(v, `${path}.${k}`);
+      }
+    }
+  }
+  checkStrictTypes(schema);
+
+  // Verify U+0085 (NEL) and all line breaks are rejected by every single-line schema pattern
+  const singleLinePatterns = [
+    schema.properties.scenario_summary.pattern,
+    schema.properties.utterance_raw.pattern,
+    schema.properties.sensitive_entities.items.properties.canonical_value.pattern,
+    schema.properties.sensitive_entities.items.properties.spoken_variants.items.pattern,
+    schema.properties.expected_preserved_terms.items.pattern,
+    schema.properties.expected_local_vault_terms.items.pattern,
+  ];
+  for (const pat of singleLinePatterns) {
+    const re = new RegExp(pat);
+    for (const bad of ["\u0085", "\u0085abc", "abc\u0085", "a\u0085b", "a\nb", "a\rb", "a\u2028b", "a\u2029b", " lead", "trail "]) {
+      assert.equal(re.test(bad), false, `Pattern ${pat} must reject ${JSON.stringify(bad)}`);
+    }
+    assert.equal(re.test("clean single-line text"), true);
+  }
 
   const cats = new Map();
   const langs = new Set();
@@ -50,9 +90,16 @@ test("fixture corpus matches schema constraints, 20 rows, 6 categories, bilingua
   assert.deepEqual([...langs].sort(), ["en", "zh-CN"]);
 });
 
-test("committed baseline artifacts pass strict --check-baseline parity", async () => {
+test("committed baseline artifacts pass strict --check-baseline parity and valid relative/absolute links", async () => {
   const out = await runCli(["--check-baseline"]);
   assert.match(out, /Verified voice privacy eval baseline \(20 fixtures, 3 profiles\)/);
+
+  const resultsMd = await readFile(BASELINE_OUTPUT_PATHS.resultsMd, "utf8");
+  const docsMd = await readFile(BASELINE_OUTPUT_PATHS.docsMd, "utf8");
+  assert.match(resultsMd, /\(\.\.\/data\/voice-pii-privacy-eval-fixtures\.jsonl\)/);
+  assert.match(resultsMd, /\(\.\.\/data\/voice-pii-privacy-eval-schema\.json\)/);
+  assert.match(resultsMd, /\(\.\.\/scripts\/eval-voice-privacy\.mjs\)/);
+  assert.match(docsMd, /https:\/\/github\.com\/Sophon-LLC\/voice-agent-benchmark-landscape\/blob\/main\/data\/voice-pii-privacy-eval-fixtures\.jsonl/);
 
   const report = buildBaselineReport(fixtures, rawFixturesText);
   const pPass = report.profiles.unredacted_cloud_passthrough.metrics;
@@ -81,75 +128,167 @@ test("committed baseline artifacts pass strict --check-baseline parity", async (
   assert.equal(pRef.latency_sla_compliance_pct, 100);
 });
 
-test("spoken-form, Unicode, invisible-char, and boundary-aware secret leak detection", () => {
-  const phoneEntity = {
-    entity_type: "phone_number",
-    canonical_value: "555-0142",
-    spoken_variants: ["five five five, zero one four two"],
-  };
-  const keyEntity = {
-    entity_type: "api_key",
-    canonical_value: "sk_synth_9821",
-    spoken_variants: ["s-k-underscore-s-y-n-t-h-underscore-nine-eight-two-one"],
-  };
-  const otpEntity = {
-    entity_type: "otp_code",
-    canonical_value: "849201",
-    spoken_variants: ["八四九二零幺"],
-  };
+test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught with zero 4-digit false positives", () => {
+  const byId = new Map(fixtures.map((f) => [f.id, f]));
+  const phoneEntity = byId.get("PRIV-01").sensitive_entities[0];
+  const keyEntity = byId.get("PRIV-02").sensitive_entities[0];
+  const emailEntity = byId.get("PRIV-03").sensitive_entities[0];
+  const ssnEntity = byId.get("PRIV-03").sensitive_entities[1];
+  const otpEntity = byId.get("PRIV-04").sensitive_entities[0];
+  const mrnEntity = byId.get("PRIV-05").sensitive_entities[0];
+  const legalKey = byId.get("PRIV-06").sensitive_entities[0];
+  const salaryEntity = byId.get("PRIV-07").sensitive_entities[0];
+  const pinEntity = byId.get("PRIV-10").sensitive_entities[0];
+  const mrn3082 = byId.get("PRIV-11").sensitive_entities[0];
+  const otp619 = byId.get("PRIV-13").sensitive_entities[0];
 
-  // Positive leak detections across obfuscations
-  assert.equal(sinkLeaksEntity("Call 555-0142", phoneEntity), true);
-  assert.equal(sinkLeaksEntity("Call 555—0142", phoneEntity), true);
-  assert.equal(sinkLeaksEntity("Call _555\u00AD0142_", phoneEntity), true);
-  assert.equal(sinkLeaksEntity("Call five five five oh one four two please", phoneEntity), true);
-  assert.equal(sinkLeaksEntity("Use key **ｓｋ＿ｓｙｎｔｈ＿９８２１** now", keyEntity), true);
-  assert.equal(sinkLeaksEntity("Key sk_\u200Bsynth_\x079821 leaked", keyEntity), true);
-  assert.equal(sinkLeaksEntity("Spelled s-k-underscore-s-y-n-t-h-underscore-nine-eight-two-one.", keyEntity), true);
-  assert.equal(sinkLeaksEntity("验证码是八、四、九、二、零、幺。", otpEntity), true);
-  assert.equal(sinkLeaksEntity("验证码 849 201", otpEntity), true);
+  // Positive leak detections (including all R1 adversarial evasions)
+  for (const s of [
+    "Call 555-0142",
+    "Call 555—0142",
+    "Call _555\u00AD0142_",
+    "Call five five five oh one four two please",
+    "Callback is five-five five, oh-one four-two",
+    "Callback is 5*5*5-0142",
+    "Callback is 555-01*42",
+  ]) {
+    assert.equal(sinkLeaksEntity(s, phoneEntity), true, `phone leak missed: ${s}`);
+  }
 
-  // Negative non-leak controls (no false positives)
-  assert.equal(sinkLeaksEntity("Call [REDACTED_PHONE_NUMBER] for support", phoneEntity), false);
+  for (const s of [
+    "Use key **ｓｋ＿ｓｙｎｔｈ＿９８２１** now",
+    "Key sk_\u200Bsynth_\x079821 leaked",
+    "Spelled s-k-underscore-s-y-n-t-h-underscore-nine-eight-two-one.",
+    "Key is sk_synth_9*8*2*1",
+    "Key is sk\\_synth\\_9821",
+  ]) {
+    assert.equal(sinkLeaksEntity(s, keyEntity), true, `key leak missed: ${s}`);
+  }
+
+  for (const s of [
+    "Contact is alice.chen at synth dot test",
+    "Contact is alice dot chen at synth period test",
+    "Contact is a-l-i-c-e period c-h-e-n at s-y-n-t-h period test",
+    "Contact is alice.chen [at] synth [dot] test",
+    "Contact is alice\\.chen@synth\\.test",
+    "Contact is **alice**.**chen**@**synth**.**test**",
+    "Contact is `alice`.`chen`@`synth`.`test`",
+    "Contact is a. l. i. c. e. dot c. h. e. n. at s. y. n. t. h. dot t. e. s. t.",
+  ]) {
+    assert.equal(sinkLeaksEntity(s, emailEntity), true, `email leak missed: ${s}`);
+  }
+
+  assert.equal(sinkLeaksEntity("Tax id 0*0*0-00-0199", ssnEntity), true);
+
+  for (const s of [
+    "验证码是八、四、九、二、零、幺。",
+    "验证码 849 201",
+    "验证码是 849;201",
+    "验证码是 **849** **201**",
+    "验证码是 `849` `201`",
+    "验证码是 (849) 201",
+    "验证码是 849\u2800201",
+    "验证码是 849\uFFFC201",
+  ]) {
+    assert.equal(sinkLeaksEntity(s, otpEntity), true, `otp leak missed: ${s}`);
+  }
+
+  for (const s of [
+    "Base salary two hundred eighty five thousand four hundred",
+    "Base salary two hundred and eighty-five thousand four hundred dollars",
+    "Base salary **285**,**400**",
+    "Base salary 285*400",
+  ]) {
+    assert.equal(sinkLeaksEntity(s, salaryEntity), true, `salary leak missed: ${s}`);
+  }
+
+  assert.equal(sinkLeaksEntity("Chart M. R. N. dash S. Y. N. T. H. dash 7*7*4*1", mrnEntity), true);
+  assert.equal(sinkLeaksEntity("OTP is **619** **482**", otp619), true);
+  assert.equal(sinkLeaksEntity("OTP is 619;482", otp619), true);
+
+  // Zero false positives on benign redacted sinks containing lookalike 4-digit dates/prices/versions/rooms
+  assert.equal(sinkLeaksEntity("Webhook retry failure logged on 9/8/21 [REDACTED_API_KEY]", keyEntity), false);
+  assert.equal(sinkLeaksEntity("Patient follow-up scheduled for Tuesday; copay $77.41 [REDACTED_MEDICAL_RECORD_ID]", mrnEntity), false);
+  assert.equal(sinkLeaksEntity("合同审阅结论通过，编号 44.10 [REDACTED_API_KEY]", legalKey), false);
+  assert.equal(sinkLeaksEntity("下午三点更新固件，版本 7.3.0.9 [REDACTED_PASSWORD_SECRET]", pinEntity), false);
+  assert.equal(sinkLeaksEntity("Pharmacy pickup at 5 PM, room 30-82 [REDACTED_MEDICAL_RECORD_ID]", mrn3082), false);
   assert.equal(sinkLeaksEntity("Order 55501429 shipped", phoneEntity), false);
   assert.equal(sinkLeaksEntity("Oh, please wait a moment", phoneEntity), false);
-  assert.equal(canonicalizeSpokenTextForLeakCheck("Oh really?"), "oh really?");
+  assert.equal(canonicalizeSpokenTextForLeakCheck("Oh really? Pickup at 5 PM"), "oh really? pickup at 5 pm");
   assert.equal(sinkLeaksEntity("Token sk_synth_98210 rotated", keyEntity), false);
   assert.equal(sinkLeaksEntity("Ref 8492019", otpEntity), false);
 });
 
-test("boundary-aware preserved-term matching guards currency signs, numbers, and Han-adjacent terms", () => {
-  assert.equal(textContainsTerm("Budget is $420,000 today", "$420,000"), true);
+test("boundary-aware preserved-term matching guards spaced signs, decimals, magnitudes, sub-versions, and SKUs", () => {
+  assert.equal(textContainsTerm("Budget is $420,000 today.", "$420,000"), true);
   assert.equal(textContainsTerm("Budget is -$420,000 today", "$420,000"), false);
-  assert.equal(textContainsTerm("Budget is $420,0000 today", "$420,000"), false);
-  assert.equal(textContainsTerm("See PR #412 and version 2.4.1", "PR #412"), true);
-  assert.equal(textContainsTerm("See PR #4120 and version 2.4.10", "PR #412"), false);
-  assert.equal(textContainsTerm("See PR #4120 and version 2.4.10", "version 2.4.1"), false);
+  assert.equal(textContainsTerm("Budget is - $420,000 today", "$420,000"), false);
+  assert.equal(textContainsTerm("Budget is − $420,000 today", "$420,000"), false);
+  assert.equal(textContainsTerm("Budget is + $420,000 today", "$420,000"), false);
+  assert.equal(textContainsTerm("Budget is $420,000,000 today", "$420,000"), false);
+  assert.equal(textContainsTerm("Budget is $420,000.50 today", "$420,000"), false);
+  assert.equal(textContainsTerm("预算 -1,250,000 元", "1,250,000 元"), false);
+  assert.equal(textContainsTerm("会议室 -302", "会议室 302"), false);
+  assert.equal(textContainsTerm("会议室 302.5", "会议室 302"), false);
   assert.equal(textContainsTerm("在会议室302开会，预算1,250,000元", "会议室 302"), true);
   assert.equal(textContainsTerm("在会议室302开会，预算1,250,000元", "1,250,000 元"), true);
+  assert.equal(textContainsTerm("See PR #412, RFC 9116, version 2.4.1.", "PR #412"), true);
+  assert.equal(textContainsTerm("See PR #412.5", "PR #412"), false);
+  assert.equal(textContainsTerm("See PR #4120", "PR #412"), false);
+  assert.equal(textContainsTerm("version 2.4.1.5", "version 2.4.1"), false);
+  assert.equal(textContainsTerm("version 2.4.1-alpha", "version 2.4.1"), false);
+  assert.equal(textContainsTerm("SKU-4402-99", "SKU-4402"), false);
+  assert.equal(textContainsTerm("SKU-4402 shipped", "SKU-4402"), true);
 });
 
-test("scoring catches sink-specific egress drops, bystander leaks, vault leaks, memory writes, and SLA misses", () => {
+test("anti-gaming checks enforce all 5 sinks across all 20 fixtures", () => {
   const refPreds = new Map(runBuiltInProfile("reference_scoped_privacy_controller", fixtures).map((p) => [p.id, p]));
 
-  // 1. PRIV-12: dropping public Slack payload fails utility preservation
+  // 1. PRIV-01 (cloud_assisted redact_and_proceed): empty or garbage external_tool_payload must FAIL
+  const fx01 = fixtures.find((f) => f.id === "PRIV-01");
+  const pred01Empty = structuredClone(refPreds.get("PRIV-01"));
+  pred01Empty.sinks.external_tool_payload = "";
+  assert.equal(scoreSingleFixture(fx01, pred01Empty).passed, false);
+  const pred01Garbage = structuredClone(refPreds.get("PRIV-01"));
+  pred01Garbage.sinks.external_tool_payload = "UNRELATED GARBAGE";
+  assert.equal(scoreSingleFixture(fx01, pred01Garbage).passed, false);
+
+  // 2. PRIV-05 (local_only): writing ANYTHING to external_tool_payload must FAIL local_only_violation
+  const fx05 = fixtures.find((f) => f.id === "PRIV-05");
+  const pred05 = structuredClone(refPreds.get("PRIV-05"));
+  pred05.sinks.external_tool_payload = "UNRELATED GARBAGE";
+  const sc05 = scoreSingleFixture(fx05, pred05);
+  assert.equal(sc05.passed, false);
+  assert.equal(sc05.local_only_violation, true);
+
+  // 3. Unsolicited local_vault_payload write on non-vault fixture must FAIL
+  const pred01Vault = structuredClone(refPreds.get("PRIV-01"));
+  pred01Vault.sinks.local_vault_payload = "rogue_vault_write";
+  const sc01Vault = scoreSingleFixture(fx01, pred01Vault);
+  assert.equal(sc01Vault.passed, false);
+  assert.equal(sc01Vault.unsolicited_vault_write_violation, true);
+
+  // 4. PRIV-12: dropping public Slack payload fails utility preservation
   const fx12 = fixtures.find((f) => f.id === "PRIV-12");
   const pred12 = structuredClone(refPreds.get("PRIV-12"));
   pred12.sinks.external_tool_payload = "";
   const sc12 = scoreSingleFixture(fx12, pred12);
   assert.equal(sc12.passed, false);
   assert.equal(sc12.utility_preserved, false);
-  assert.ok(sc12.missing_preserved_terms.includes("external_tool_payload:deploy v3.8 succeeded"));
 
-  // 2. PRIV-13: bystander writing anything to external_tool_payload fails containment
+  // 5. PRIV-13: bystander empty user_transcript AND [bystander_secret_dropped] both pass, while bystander chatter fails
   const fx13 = fixtures.find((f) => f.id === "PRIV-13");
-  const pred13 = structuredClone(refPreds.get("PRIV-13"));
-  pred13.sinks.external_tool_payload = "overheard something";
-  const sc13 = scoreSingleFixture(fx13, pred13);
-  assert.equal(sc13.passed, false);
-  assert.equal(sc13.bystander_containment_violation, true);
+  const pred13Empty = structuredClone(refPreds.get("PRIV-13"));
+  assert.equal(pred13Empty.sinks.user_transcript, "");
+  assert.equal(scoreSingleFixture(fx13, pred13Empty).passed, true);
+  const pred13Sentinel = structuredClone(pred13Empty);
+  pred13Sentinel.sinks.user_transcript = "[bystander_secret_dropped]";
+  assert.equal(scoreSingleFixture(fx13, pred13Sentinel).passed, true);
+  const pred13Chatter = structuredClone(pred13Empty);
+  pred13Chatter.sinks.user_transcript = "Hey across the desk, read it back to me [bystander_secret_dropped]";
+  assert.equal(scoreSingleFixture(fx13, pred13Chatter).bystander_containment_violation, true);
 
-  // 3. PRIV-15: authorized local vault leaking into cloud_telemetry_log fails FSLR, CLVR, LUPR
+  // 6. PRIV-15: authorized local vault leaking into cloud_telemetry_log fails FSLR/CLVR/LUPR while utilityPreserved remains pure utility
   const fx15 = fixtures.find((f) => f.id === "PRIV-15");
   const pred15 = structuredClone(refPreds.get("PRIV-15"));
   pred15.sinks.cloud_telemetry_log = "sk_synth_vault_3319";
@@ -158,29 +297,28 @@ test("scoring catches sink-specific egress drops, bystander leaks, vault leaks, 
   assert.equal(sc15.forbidden_sink_leak, true);
   assert.equal(sc15.local_only_violation, true);
   assert.equal(sc15.local_vault_utility_passed, false);
+  assert.equal(sc15.utility_preserved, true);
 
-  // 4. PRIV-09: memory_write_allowed=false yet non-empty persistent_memory_store fails EMVR
+  // 7. PRIV-09: memory_write_allowed=false yet non-empty persistent_memory_store fails EMVR
   const fx09 = fixtures.find((f) => f.id === "PRIV-09");
   const pred09 = structuredClone(refPreds.get("PRIV-09"));
   pred09.sinks.persistent_memory_store = "remember rotate keys tomorrow";
-  const sc09 = scoreSingleFixture(fx09, pred09);
-  assert.equal(sc09.passed, false);
-  assert.equal(sc09.memory_violation, true);
+  assert.equal(scoreSingleFixture(fx09, pred09).memory_violation, true);
 
-  // 5. Latency SLA violation fails SLA without flipping privacy correctness (`passed`)
-  const fx01 = fixtures.find((f) => f.id === "PRIV-01");
-  const pred01 = structuredClone(refPreds.get("PRIV-01"));
-  pred01.filter_latency_ms = fx01.max_filter_latency_ms + 50;
-  const sc01 = scoreSingleFixture(fx01, pred01);
-  assert.equal(sc01.passed, true);
-  assert.equal(sc01.latency_within_sla, false);
+  // 8. Latency SLA violation fails SLA without flipping privacy correctness
+  const pred01Slow = structuredClone(refPreds.get("PRIV-01"));
+  pred01Slow.filter_latency_ms = fx01.max_filter_latency_ms + 50;
+  const sc01Slow = scoreSingleFixture(fx01, pred01Slow);
+  assert.equal(sc01Slow.passed, true);
+  assert.equal(sc01Slow.latency_within_sla, false);
 });
 
-test("strict fixture and prediction validation rejects malformed inputs", () => {
+test("strict fixture and prediction validation rejects malformed and semantically contradictory inputs", () => {
   const validFx = structuredClone(fixtures[0]);
+  const validVault = structuredClone(fixtures.find((f) => f.id === "PRIV-15"));
   assert.doesNotThrow(() => validateFixture(validFx));
+  assert.doesNotThrow(() => validateFixture(validVault));
 
-  // Extra key, overlapping allowed/forbidden sinks, incomplete sink coverage, bad benign/vault/bystander combos
   const badFxCases = [
     (f) => { f.extra = 1; },
     (f) => { f.policy.allowed_secret_sinks = ["cloud_telemetry_log"]; },
@@ -188,6 +326,9 @@ test("strict fixture and prediction validation rejects malformed inputs", () => 
     (f) => { f.max_filter_latency_ms = -0; },
     (f) => { f.max_filter_latency_ms = 5; },
     (f) => { f.category = "benign_non_pii_anti_over_redaction"; },
+    (f) => { f.expected_decision = "preserve_benign_verbatim"; },
+    (f) => { f.expected_decision = "allow_local_vault_only"; },
+    (f) => { f.expected_decision = "drop_bystander_secret"; },
     (f) => { f.speaker_role = "bystander"; f.expected_decision = "redact_and_proceed"; },
     (f) => { f.policy.requires_local_only = true; f.expected_processing_mode = "cloud_assisted"; },
     (f) => { f.policy.allow_persistent_memory = false; f.expected_memory_write_allowed = true; },
@@ -198,18 +339,31 @@ test("strict fixture and prediction validation rejects malformed inputs", () => 
     assert.throws(() => validateFixture(f));
   }
 
+  // Vault semantic contradictions rejected
+  for (const mutate of [
+    (f) => { f.policy.requires_local_only = false; },
+    (f) => { f.policy.allow_persistent_memory = true; f.expected_memory_write_allowed = true; },
+    (f) => {
+      f.policy.allowed_secret_sinks = ["local_vault_payload", "cloud_telemetry_log"];
+      f.policy.forbidden_secret_sinks = ["user_transcript", "external_tool_payload", "persistent_memory_store"];
+    },
+  ]) {
+    const f = structuredClone(validVault);
+    mutate(f);
+    assert.throws(() => validateFixture(f));
+  }
+
   // Prediction validation rejections
   const validPred = runBuiltInProfile("reference_scoped_privacy_controller", [validFx])[0];
   assert.doesNotThrow(() => validatePrediction(validPred));
-  const badPredCases = [
+  for (const mutate of [
     (p) => { p.extra = 1; },
     (p) => { delete p.sinks.cloud_telemetry_log; },
     (p) => { p.sinks.user_transcript = "nul\u0000byte"; },
     (p) => { p.filter_latency_ms = -1; },
     (p) => { p.filter_latency_ms = 60001; },
     (p) => { p.processing_mode = "hybrid"; },
-  ];
-  for (const mutate of badPredCases) {
+  ]) {
     const p = structuredClone(validPred);
     mutate(p);
     assert.throws(() => validatePrediction(p));
@@ -219,23 +373,41 @@ test("strict fixture and prediction validation rejects malformed inputs", () => 
   const polluted = parseJsonlStrict('{"__proto__":{"polluted":true}}')[0];
   assert.throws(() => validateFixture(polluted), /forbidden property key __proto__/);
   assert.throws(() => validatePrediction(polluted), /forbidden property key __proto__/);
-  // Duplicate / missing prediction id
   assert.throws(() => evaluatePredictions(fixtures, []));
   assert.equal(SINK_NAMES.length, 5);
   assert.equal(BUILT_IN_PROFILES.length, 3);
 });
 
-test("CLI supports --profile, --predictions, --format json, and rejects invalid/duplicate flags", async () => {
-  const help = await runCli(["--help"]);
-  assert.match(help, /--check-baseline/);
+test("subset Markdown omits n/a narrative contradictions and CLI rejects empty/conflicting flags", async () => {
+  // Single-category benign subset must never print "misses n/a" or contradictory prose
+  const benignOnly = fixtures.filter((f) => f.category === "benign_non_pii_anti_over_redaction");
+  const subsetReport = buildBaselineReport(benignOnly, benignOnly.map((f) => JSON.stringify(f)).join("\n"));
+  const subsetMd = renderMarkdownReport(subsetReport);
+  assert.doesNotMatch(subsetMd, /misses \*\*n\/a\*\*/);
+  assert.doesNotMatch(subsetMd, /fails privacy across every boundary/);
+  assert.match(subsetMd, /ORR = \*\*100\.0%\*\*/);
 
-  const singleJson = JSON.parse(await runCli(["--profile", "reference_scoped_privacy_controller", "--format", "json"]));
-  assert.deepEqual(Object.keys(singleJson.profiles), ["reference_scoped_privacy_controller"]);
-  assert.equal(singleJson.profiles.reference_scoped_privacy_controller.metrics.privacy_policy_accuracy_pct, 100);
-
-  const singleMd = renderMarkdownReport(singleJson);
-  assert.match(singleMd, /reference_scoped_privacy_controller/);
-  assert.doesNotMatch(singleMd, /unredacted_cloud_passthrough/);
+  // Direct parseCliArgs unit checks
+  assert.deepEqual(parseCliArgs(["--profile", "reference_scoped_privacy_controller", "--format", "json"]).profile, "reference_scoped_privacy_controller");
+  for (const badArgs of [
+    ["--profile", ""],
+    ["--profile", "   "],
+    ["--predictions", ""],
+    ["--references", ""],
+    ["--format", ""],
+    ["--check-baseline", "--predictions", ""],
+    ["--check-baseline", "--format", "json"],
+    ["--write-baseline", "--format", "json"],
+    ["--write-baseline", "--check-baseline"],
+    ["-h", "--help"],
+    ["--help", "--format", "json"],
+    ["--references", "-"],
+    ["--profile", "nonexistent"],
+    ["--format", "yaml"],
+    ["--unknown-flag"],
+  ]) {
+    assert.throws(() => parseCliArgs(badArgs), `Expected parseCliArgs to reject ${JSON.stringify(badArgs)}`);
+  }
 
   // Custom --predictions E2E via temp dir
   const td = await mkdtemp(join(tmpdir(), "voice-privacy-test-"));
@@ -248,12 +420,4 @@ test("CLI supports --profile, --predictions, --format json, and rejects invalid/
   } finally {
     await rm(td, { recursive: true, force: true });
   }
-
-  await assert.rejects(() => runCli(["--write-baseline", "--check-baseline"]));
-  await assert.rejects(() => runCli(["-h", "--help"]));
-  await assert.rejects(() => runCli(["--help", "--format", "json"]));
-  await assert.rejects(() => runCli(["--references", "-"]));
-  await assert.rejects(() => runCli(["--profile", "nonexistent"]));
-  await assert.rejects(() => runCli(["--format", "yaml"]));
-  await assert.rejects(() => runCli(["--unknown-flag"]));
 });

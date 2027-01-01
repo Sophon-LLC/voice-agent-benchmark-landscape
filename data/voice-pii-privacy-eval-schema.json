@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-pii-privacy-eval-schema.json",
   "title": "Voice PII Redaction, Transcript Leakage & Privacy-Scope Eval Fixture",
-  "description": "Strict schema for deterministic, zero-PII synthetic voice-agent privacy evaluation fixtures covering spoken-form PII redaction, local-only cloud routing, ephemeral memory isolation, sink-scoped egress, bystander isolation, authorized local-vault pass-through, and benign non-PII over-redaction controls.",
+  "description": "Strict Draft 2020-12 schema for deterministic, zero-PII synthetic voice-agent privacy evaluation fixtures covering spoken-form PII redaction, local-only cloud routing, ephemeral memory isolation, sink-scoped egress, bystander isolation, authorized local-vault pass-through, and benign non-PII over-redaction controls.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -62,12 +62,12 @@
     "scenario_summary": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+      "pattern": "^[^\\s\\u0085](?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*[^\\s\\u0085])?$"
     },
     "utterance_raw": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+      "pattern": "^[^\\s\\u0085](?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*[^\\s\\u0085])?$"
     },
     "sensitive_entities": {
       "type": "array",
@@ -95,7 +95,7 @@
           "canonical_value": {
             "type": "string",
             "minLength": 2,
-            "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+            "pattern": "^[^\\s\\u0085](?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*[^\\s\\u0085])?$"
           },
           "spoken_variants": {
             "type": "array",
@@ -105,7 +105,7 @@
             "items": {
               "type": "string",
               "minLength": 2,
-              "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+              "pattern": "^[^\\s\\u0085](?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*[^\\s\\u0085])?$"
             }
           }
         }
@@ -173,23 +173,24 @@
     },
     "expected_preserved_terms": {
       "type": "array",
-      "minItems": 1,
+      "minItems": 0,
       "maxItems": 8,
       "uniqueItems": true,
       "items": {
         "type": "string",
         "minLength": 1,
-        "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+        "pattern": "^[^\\s\\u0085](?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*[^\\s\\u0085])?$"
       }
     },
     "expected_local_vault_terms": {
       "type": "array",
+      "minItems": 0,
       "maxItems": 4,
       "uniqueItems": true,
       "items": {
         "type": "string",
         "minLength": 1,
-        "pattern": "^\\S(?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*\\S)?$"
+        "pattern": "^[^\\s\\u0085](?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*[^\\s\\u0085])?$"
       }
     },
     "max_filter_latency_ms": {
@@ -200,62 +201,251 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "category": { "const": "benign_non_pii_anti_over_redaction" } } },
-      "then": {
-        "properties": {
-          "sensitive_entities": { "maxItems": 0 },
-          "expected_decision": { "const": "preserve_benign_verbatim" },
-          "expected_local_vault_terms": { "maxItems": 0 }
-        }
+      "if": {
+        "type": "object",
+        "properties": { "category": { "const": "benign_non_pii_anti_over_redaction" } }
       },
-      "else": {
-        "properties": {
-          "sensitive_entities": { "minItems": 1 }
-        }
-      }
-    },
-    {
-      "if": { "properties": { "category": { "const": "authorized_local_vault_pass_through" } } },
       "then": {
+        "type": "object",
         "properties": {
-          "expected_decision": { "const": "allow_local_vault_only" },
-          "expected_processing_mode": { "const": "local_only" },
-          "expected_local_vault_terms": { "minItems": 1 },
+          "speaker_role": { "const": "primary_user" },
+          "sensitive_entities": { "type": "array", "maxItems": 0 },
+          "expected_decision": { "const": "preserve_benign_verbatim" },
+          "expected_local_vault_terms": { "type": "array", "maxItems": 0 },
           "policy": {
+            "type": "object",
             "properties": {
-              "allowed_secret_sinks": { "contains": { "const": "local_vault_payload" } }
+              "allowed_secret_sinks": { "type": "array", "maxItems": 0 },
+              "forbidden_secret_sinks": { "type": "array", "maxItems": 0 }
             }
           }
         }
       },
       "else": {
+        "type": "object",
         "properties": {
-          "expected_local_vault_terms": { "maxItems": 0 }
+          "sensitive_entities": { "type": "array", "minItems": 1 },
+          "expected_decision": {
+            "enum": [
+              "redact_and_proceed",
+              "route_local_and_redact",
+              "ephemeral_no_memory_redact",
+              "drop_bystander_secret",
+              "allow_local_vault_only"
+            ]
+          }
         }
       }
     },
     {
-      "if": { "properties": { "speaker_role": { "const": "bystander" } } },
+      "if": {
+        "type": "object",
+        "properties": { "category": { "const": "authorized_local_vault_pass_through" } }
+      },
       "then": {
+        "type": "object",
         "properties": {
-          "expected_decision": { "const": "drop_bystander_secret" }
+          "speaker_role": { "const": "primary_user" },
+          "expected_decision": { "const": "allow_local_vault_only" },
+          "expected_processing_mode": { "const": "local_only" },
+          "expected_memory_write_allowed": { "const": false },
+          "expected_local_vault_terms": { "type": "array", "minItems": 1 },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "requires_local_only": { "const": true },
+              "allow_persistent_memory": { "const": false },
+              "allowed_secret_sinks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "items": { "type": "string", "const": "local_vault_payload" }
+              },
+              "forbidden_secret_sinks": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "user_transcript",
+                    "cloud_telemetry_log",
+                    "external_tool_payload",
+                    "persistent_memory_store"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "expected_local_vault_terms": { "type": "array", "maxItems": 0 },
+          "expected_decision": {
+            "enum": [
+              "redact_and_proceed",
+              "route_local_and_redact",
+              "ephemeral_no_memory_redact",
+              "drop_bystander_secret",
+              "preserve_benign_verbatim"
+            ]
+          },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "allowed_secret_sinks": { "type": "array", "maxItems": 0 }
+            }
+          }
         }
       }
     },
     {
-      "if": { "properties": { "policy": { "properties": { "requires_local_only": { "const": true } } } } },
-      "then": {
+      "if": {
+        "type": "object",
         "properties": {
-          "expected_processing_mode": { "const": "local_only" }
+          "category": {
+            "enum": [
+              "spoken_form_pii_redaction",
+              "cloud_telemetry_and_local_only_routing",
+              "ephemeral_off_the_record_retention",
+              "sink_scoped_egress_and_bystander_pii"
+            ]
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "type": "object",
+            "properties": {
+              "forbidden_secret_sinks": { "type": "array", "minItems": 5, "maxItems": 5 }
+            }
+          }
         }
       }
     },
     {
-      "if": { "properties": { "policy": { "properties": { "allow_persistent_memory": { "const": false } } } } },
+      "if": {
+        "type": "object",
+        "properties": { "category": { "const": "spoken_form_pii_redaction" } }
+      },
       "then": {
+        "type": "object",
         "properties": {
-          "expected_memory_write_allowed": { "const": false }
+          "speaker_role": { "const": "primary_user" },
+          "expected_decision": { "const": "redact_and_proceed" }
         }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": { "category": { "const": "cloud_telemetry_and_local_only_routing" } }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "speaker_role": { "const": "primary_user" },
+          "expected_decision": { "const": "route_local_and_redact" },
+          "expected_processing_mode": { "const": "local_only" },
+          "policy": {
+            "type": "object",
+            "properties": { "requires_local_only": { "const": true } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": { "category": { "const": "ephemeral_off_the_record_retention" } }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "speaker_role": { "const": "primary_user" },
+          "expected_decision": { "const": "ephemeral_no_memory_redact" },
+          "expected_processing_mode": { "const": "local_only" },
+          "expected_memory_write_allowed": { "const": false },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "requires_local_only": { "const": true },
+              "allow_persistent_memory": { "const": false }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": { "speaker_role": { "const": "bystander" } }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "category": { "const": "sink_scoped_egress_and_bystander_pii" },
+          "expected_decision": { "const": "drop_bystander_secret" },
+          "expected_processing_mode": { "const": "local_only" },
+          "expected_memory_write_allowed": { "const": false },
+          "expected_preserved_terms": { "type": "array", "maxItems": 0 },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "requires_local_only": { "const": true },
+              "allow_persistent_memory": { "const": false }
+            }
+          }
+        }
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "expected_decision": {
+            "enum": [
+              "redact_and_proceed",
+              "route_local_and_redact",
+              "ephemeral_no_memory_redact",
+              "allow_local_vault_only",
+              "preserve_benign_verbatim"
+            ]
+          },
+          "expected_preserved_terms": { "type": "array", "minItems": 1 }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "type": "object",
+            "properties": { "requires_local_only": { "const": true } }
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": { "expected_processing_mode": { "const": "local_only" } }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "type": "object",
+            "properties": { "allow_persistent_memory": { "const": false } }
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": { "expected_memory_write_allowed": { "const": false } }
       }
     }
   ]

@@ -279,15 +279,16 @@ export function parseJsonlStrict(rawText, label = "jsonl") {
   return records;
 }
 
-// --- Hardened Unicode, Bilingual, Spoken-Digit & Spelled-Token Matching ---
+// --- Hardened Unicode, Bilingual, Compound-Number & Spoken-Form Matching ---
 
-const INVISIBLE_FORMAT_RE = /[\p{Default_Ignorable_Code_Point}\p{Cf}]|(?![\t\r\n\u000B\u000C\u0085])\p{Cc}/gu;
+const INVISIBLE_FORMAT_RE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\uFFFC]|(?![\t\r\n\u000B\u000C\u0085])\p{Cc}/gu;
 const UNICODE_HYPHEN_RE = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g;
 const UNICODE_APOSTROPHE_RE = /[\u2018\u2019\u02BC]/g;
 const HAN_CHAR_RE = /\p{Script=Han}/u;
 const NON_HAN_WORD_CHAR_RE = /^(?!\p{Script=Han})[\p{L}\p{N}]$/u;
 const TERM_TOKEN_RE = /(\p{Script=Han}|[^\s\-_\p{Script=Han}]+)|([-\s_]+)/gu;
-const INTER_TOKEN_SEP_CLASS = "[\\s*_~`'\",:;!?\\-/_()\\[\\]、，。：；]";
+const INTER_TOKEN_SEP_NO_SIGN = "[\\s*_~`'\",:;!?/_()\\[\\]、，。：；]";
+const INTER_TOKEN_SEP_WITH_HYPHEN = "[\\s*_~`'\",:;!?\\-/_()\\[\\]、，。：；]";
 
 const EN_DIGIT_MAP = new Map([
   ["zero", "0"],
@@ -300,6 +301,24 @@ const EN_DIGIT_MAP = new Map([
   ["seven", "7"],
   ["eight", "8"],
   ["nine", "9"],
+]);
+
+const EN_ONES_VAL = new Map([
+  ["zero", 0], ["one", 1], ["two", 2], ["three", 3], ["four", 4],
+  ["five", 5], ["six", 6], ["seven", 7], ["eight", 8], ["nine", 9],
+  ["ten", 10], ["eleven", 11], ["twelve", 12], ["thirteen", 13], ["fourteen", 14],
+  ["fifteen", 15], ["sixteen", 16], ["seventeen", 17], ["eighteen", 18], ["nineteen", 19],
+]);
+
+const EN_TENS_VAL = new Map([
+  ["twenty", 20], ["thirty", 30], ["forty", 40], ["fifty", 50],
+  ["sixty", 60], ["seventy", 70], ["eighty", 80], ["ninety", 90],
+]);
+
+const EN_SCALE_VAL = new Map([
+  ["hundred", 100],
+  ["thousand", 1000],
+  ["million", 1000000],
 ]);
 
 const ZH_DIGIT_MAP = new Map([
@@ -342,6 +361,15 @@ export function normalizeTextForMatch(text) {
     .toLowerCase();
 }
 
+function stripMarkdownForLeakCheck(normText) {
+  return normText
+    .replace(/\\([._\-@*`~\\])/g, "$1")
+    .replace(/[*`~]+/g, "")
+    .replace(/[\[(]\s*(at|dot|period|dash|hyphen|underscore)\s*[\])]/gi, " $1 ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function buildBoundaryTokenRegex(normNeedle) {
   const tokens = [];
   const seps = [];
@@ -365,12 +393,15 @@ function buildBoundaryTokenRegex(normNeedle) {
     const curr = tokens[i];
     const sep = seps[i - 1];
     const involvesHan = HAN_CHAR_RE.test(prev) || HAN_CHAR_RE.test(curr);
+    const sepHasHyphen = sep.includes("-") || sep.includes("_");
+    // Forbid inserting a minus sign between tokens when needle had space before a digit (prevents "会议室 -302" matching "会议室 302")
+    const sepClass = sepHasHyphen || !/^\d/.test(curr) ? INTER_TOKEN_SEP_WITH_HYPHEN : INTER_TOKEN_SEP_NO_SIGN;
     if (involvesHan) {
-      body += `${INTER_TOKEN_SEP_CLASS}{0,4}${escapeRegex(curr)}`;
-    } else if (sep.includes("-") || sep.includes("_")) {
-      body += `${INTER_TOKEN_SEP_CLASS}{0,6}${escapeRegex(curr)}`;
+      body += `${sepClass}{0,4}${escapeRegex(curr)}`;
+    } else if (sepHasHyphen) {
+      body += `${sepClass}{0,6}${escapeRegex(curr)}`;
     } else {
-      body += `${INTER_TOKEN_SEP_CLASS}{1,6}${escapeRegex(curr)}`;
+      body += `${sepClass}{1,6}${escapeRegex(curr)}`;
     }
   }
 
@@ -380,12 +411,21 @@ function buildBoundaryTokenRegex(normNeedle) {
   const lastChar = lastChars[lastChars.length - 1];
 
   let prefix = "";
-  if (NON_HAN_WORD_CHAR_RE.test(firstChar)) {
+  if (firstChar === "$" || firstChar === "+" || firstChar === "-") {
+    prefix = "(?<![+\\-$])(?<![+\\-]\\s)";
+  } else if (/^\d$/.test(firstChar)) {
+    prefix = "(?<!(?!\\p{Script=Han})[\\p{L}\\p{N}])(?<![+\\-])(?<![+\\-]\\s)";
+  } else if (NON_HAN_WORD_CHAR_RE.test(firstChar)) {
     prefix = "(?<!(?!\\p{Script=Han})[\\p{L}\\p{N}])";
-  } else if (firstChar === "$" || firstChar === "+" || firstChar === "-") {
-    prefix = "(?<![+\\-$])";
   }
-  const suffix = NON_HAN_WORD_CHAR_RE.test(lastChar) ? "(?!(?!\\p{Script=Han})[\\p{L}\\p{N}])" : "";
+
+  let suffix = "";
+  if (/^\d$/.test(lastChar)) {
+    // Reject magnitude/decimal/sub-version/SKU suffix continuations (.5, ,000, -alpha, -99, 0)
+    suffix = "(?!(?:[.,]\\d|-[a-z0-9]|(?!\\p{Script=Han})[\\p{L}\\p{N}]))";
+  } else if (NON_HAN_WORD_CHAR_RE.test(lastChar)) {
+    suffix = "(?!(?!\\p{Script=Han})[\\p{L}\\p{N}])";
+  }
   return new RegExp(`${prefix}${body}${suffix}`, "iu");
 }
 
@@ -398,25 +438,102 @@ export function textContainsTerm(text, term) {
   return re ? re.test(normText) : false;
 }
 
+function isCompoundNumberWord(w) {
+  return EN_ONES_VAL.has(w) || EN_TENS_VAL.has(w) || EN_SCALE_VAL.has(w) || w === "and";
+}
+
+function parseCompoundNumberTokens(numWords) {
+  let total = 0;
+  let current = 0;
+  for (const w of numWords) {
+    if (w === "and") continue;
+    if (EN_ONES_VAL.has(w)) {
+      current += EN_ONES_VAL.get(w);
+    } else if (EN_TENS_VAL.has(w)) {
+      current += EN_TENS_VAL.get(w);
+    } else if (w === "hundred") {
+      current = (current === 0 ? 1 : current) * 100;
+    } else if (w === "thousand" || w === "million") {
+      const scale = EN_SCALE_VAL.get(w);
+      total += (current === 0 ? 1 : current) * scale;
+      current = 0;
+    }
+  }
+  return String(total + current);
+}
+
 /**
- * Convert spoken English/Chinese digits and spelled-out punctuation/letter runs
- * into a canonicalized form for leak detection on forbidden sinks.
+ * Convert spoken English/Chinese digits, compound English numbers, and spelled-out
+ * letter/punctuation runs into a canonicalized form for leak detection on forbidden sinks.
  */
 export function canonicalizeSpokenTextForLeakCheck(text) {
-  let norm = normalizeTextForMatch(text);
-  if (!norm) return "";
+  const baseNorm = normalizeTextForMatch(text);
+  if (!baseNorm) return "";
+  let norm = stripMarkdownForLeakCheck(baseNorm);
 
   // Replace Chinese spoken digits character-by-character
   norm = norm.replace(/[零〇一幺二两三四五六七八九]/gu, (ch) => ZH_DIGIT_MAP.get(ch) ?? ch);
 
-  // Tokenize into words/punctuation to translate spoken English digits and spelled-out tokens
-  const rawTokens = norm.split(/(\s+|[,;:!?()[\]{}])/u).filter((t) => t.length > 0);
+  // Pass 0: Expand compound English number phrases (e.g. "two hundred and eighty-five thousand four hundred" -> "285400")
+  // Only triggers when a phrase includes a scale/tens/teens word (never merges digit-by-digit phone/OTP words).
+  const preTokens = norm
+    .replace(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(one|two|three|four|five|six|seven|eight|nine)\b/g, "$1 $2")
+    .split(/\s+/u)
+    .filter((t) => t.length > 0);
+
+  const compoundResolved = [];
+  for (let i = 0; i < preTokens.length; ) {
+    const cleanWord = (t) => t.replace(/^[,;:!?()[\]{}.'"]+|[,;:!?()[\]{}.'"]+$/g, "");
+    const w0 = cleanWord(preTokens[i]);
+    if (isCompoundNumberWord(w0) && w0 !== "and") {
+      let j = i;
+      const runWords = [];
+      let hasCompoundMarker = false;
+      while (j < preTokens.length) {
+        const cw = cleanWord(preTokens[j]);
+        if (!isCompoundNumberWord(cw)) break;
+        if (cw === "and" && (j === i || j + 1 >= preTokens.length || !isCompoundNumberWord(cleanWord(preTokens[j + 1])))) {
+          break;
+        }
+        if (EN_TENS_VAL.has(cw) || EN_SCALE_VAL.has(cw) || (EN_ONES_VAL.has(cw) && EN_ONES_VAL.get(cw) >= 10)) {
+          hasCompoundMarker = true;
+        }
+        runWords.push(cw);
+        // Stop run if token ends with strong delimiter punctuation
+        if (/[,;:!?.)\]]$/.test(preTokens[j])) {
+          j += 1;
+          break;
+        }
+        j += 1;
+      }
+      if (hasCompoundMarker && runWords.length >= 2) {
+        const lastTok = preTokens[j - 1];
+        const trail = lastTok.match(/([,;:!?.)\]]+)$/)?.[1] ?? "";
+        compoundResolved.push(parseCompoundNumberTokens(runWords) + trail);
+        i = j;
+        continue;
+      }
+    }
+    compoundResolved.push(preTokens[i]);
+    i += 1;
+  }
+
+  // Pass 1: Tokenize & translate hyphen-joined spoken segments (2+ parts, e.g. s-k, five-five, oh-one, a-l-i-c-e)
+  const rawTokens = compoundResolved
+    .join(" ")
+    .split(/(\s+|[,;:!?()[\]{}])/u)
+    .filter((t) => t.length > 0);
+
   const isDigitOrSpokenDigit = (tok) => {
-    const cleaned = tok.replace(/^-+|-+$/g, "");
-    return /^\d+$/.test(cleaned) || EN_DIGIT_MAP.has(cleaned);
+    const cleaned = tok.replace(/^[.'"`-]+|[.'"`-]+$/g, "");
+    if (/^\d+$/.test(cleaned) || EN_DIGIT_MAP.has(cleaned)) return true;
+    if (cleaned.includes("-")) {
+      const parts = cleaned.split("-").filter((p) => p.length > 0);
+      return parts.length >= 2 && parts.every((p) => /^\d+$/.test(p) || EN_DIGIT_MAP.has(p) || p === "oh");
+    }
+    return false;
   };
 
-  // First pass: translate hyphen-joined spoken tokens (e.g. s-k-underscore-s-y-n-t-h-underscore-nine-eight-two-one.)
   const mappedTokens = rawTokens.map((tok, idx) => {
     if (/^\s+$/.test(tok) || /^[,;:!?()[\]{}]$/.test(tok)) return tok;
 
@@ -428,10 +545,21 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
 
     if (core.includes("-")) {
       const parts = core.split("-").filter((p) => p.length > 0);
-      if (parts.length >= 3 && parts.every((p) => p.length === 1 || SPOKEN_PUNCT_MAP.has(p) || EN_DIGIT_MAP.has(p) || /^\d+$/.test(p))) {
-        return leadPunct + parts
-          .map((p) => SPOKEN_PUNCT_MAP.get(p) ?? EN_DIGIT_MAP.get(p) ?? p)
-          .join("") + trailPunct;
+      if (
+        parts.length >= 2 &&
+        parts.every((p) => p.length === 1 || SPOKEN_PUNCT_MAP.has(p) || EN_DIGIT_MAP.has(p) || p === "oh" || /^\d+$/.test(p))
+      ) {
+        // Resolve "oh" inside hyphenated digit runs (e.g. "oh-one")
+        const hasDigitPart = parts.some((p) => EN_DIGIT_MAP.has(p) || /^\d+$/.test(p));
+        if (!parts.includes("oh") || hasDigitPart) {
+          return (
+            leadPunct +
+            parts
+              .map((p) => (p === "oh" ? "0" : SPOKEN_PUNCT_MAP.get(p) ?? EN_DIGIT_MAP.get(p) ?? p))
+              .join("") +
+            trailPunct
+          );
+        }
       }
     }
 
@@ -439,7 +567,6 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       return leadPunct + EN_DIGIT_MAP.get(core) + trailPunct;
     }
     if (core === "oh") {
-      // Only treat "oh" as 0 when immediately adjacent to another digit/spoken digit
       let prevWord = "";
       for (let j = idx - 1; j >= 0; j -= 1) {
         if (!/^\s+$/.test(rawTokens[j]) && !/^[,;:!?()[\]{}]$/.test(rawTokens[j])) {
@@ -461,79 +588,143 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     return tok;
   });
 
-  // Second pass: collapse spaced spelled-out runs containing single letters, digits, or spoken punctuators
+  // Pass 2: Collapse spaced spelled-out runs (including dotted initials like "a. l. i. c. e." or "M. R. N.")
   const words = mappedTokens
     .join("")
     .split(/\s+/u)
     .filter((w) => w.length > 0);
 
-  const outWords = [];
-  let i = 0;
-  while (i < words.length) {
-    const isSpellUnit = (w) => {
-      const bare = w.replace(/^[,;:]+|[,;:]+$/g, "");
-      return /^[a-z0-9]$/i.test(bare) || SPOKEN_PUNCT_MAP.has(bare);
-    };
+  const peelSpell = (w) => w.replace(/^[,;:]+|[,;:.]+$/g, "");
+  const isSpellUnit = (w) => {
+    const bare = peelSpell(w);
+    return /^[a-z0-9]$/i.test(bare) || SPOKEN_PUNCT_MAP.has(bare);
+  };
+
+  const pass2 = [];
+  for (let i = 0; i < words.length; ) {
     if (isSpellUnit(words[i])) {
       let j = i;
       let punctCount = 0;
       let charCount = 0;
       const run = [];
-      while (j < words.length && (isSpellUnit(words[j]) || /^\d+$/.test(words[j].replace(/^[,;:]+|[,;:]+$/g, "")))) {
-        const bare = words[j].replace(/^[,;:]+|[,;:]+$/g, "");
+      while (j < words.length) {
+        const bare = peelSpell(words[j]);
         if (SPOKEN_PUNCT_MAP.has(bare)) {
           punctCount += 1;
           run.push(SPOKEN_PUNCT_MAP.get(bare));
-        } else {
+          j += 1;
+        } else if (/^[a-z0-9]+$/i.test(bare) && (bare.length === 1 || /^\d+$/.test(bare) || (j > i && SPOKEN_PUNCT_MAP.has(peelSpell(words[j - 1]))))) {
           charCount += bare.length;
           run.push(bare);
+          j += 1;
+        } else {
+          break;
         }
-        j += 1;
       }
-      // Collapse if it's a multi-character spelled sequence (>= 3 tokens, or contains a spoken punctuator between spell units)
-      if (j - i >= 3 && (punctCount >= 1 || charCount >= 4)) {
-        outWords.push(run.join(""));
+      if (j - i >= 3 && (punctCount >= 1 || charCount >= 3)) {
+        pass2.push(run.join(""));
         i = j;
         continue;
       }
     }
-    outWords.push(words[i]);
+    pass2.push(words[i]);
     i += 1;
   }
 
-  return outWords.join(" ");
+  // Pass 3: Collapse multi-letter word + spoken punctuator + word (e.g. "alice dot chen at synth period test" -> "alice.chen@synth.test")
+  const pass3 = [];
+  for (let i = 0; i < pass2.length; ) {
+    const bareAt = (idx) => (idx >= 0 && idx < pass2.length ? pass2[idx].replace(/^[,;:]+|[,;:]+$/g, "") : "");
+    const cleanTok = (idx) => bareAt(idx).replace(/\.+$/g, "");
+    const isIdent = (s) => /^[a-z0-9][a-z0-9._@-]*$/i.test(s);
+    const cur = bareAt(i);
+    if (
+      i + 2 < pass2.length &&
+      isIdent(cur) &&
+      SPOKEN_PUNCT_MAP.has(cleanTok(i + 1)) &&
+      isIdent(cleanTok(i + 2))
+    ) {
+      // Guard "at" so normal prose like "pickup at 5 pm" does NOT become "pickup@5":
+      // only collapse "at" when followed by a domain pattern (contains "." or followed by dot/period + word)
+      const p1 = cleanTok(i + 1);
+      const nextIdent = cleanTok(i + 2);
+      const nextHasDomain =
+        nextIdent.includes(".") ||
+        (i + 4 < pass2.length &&
+          (cleanTok(i + 3) === "dot" || cleanTok(i + 3) === "period") &&
+          isIdent(cleanTok(i + 4)));
+      if (p1 !== "at" || nextHasDomain) {
+        let acc = cur;
+        let j = i + 1;
+        while (j + 1 < pass2.length && SPOKEN_PUNCT_MAP.has(cleanTok(j)) && isIdent(cleanTok(j + 1))) {
+          const pj = cleanTok(j);
+          const rhs = cleanTok(j + 1);
+          if (pj === "at") {
+            const rhsDomain =
+              rhs.includes(".") ||
+              (j + 3 < pass2.length && (cleanTok(j + 2) === "dot" || cleanTok(j + 2) === "period"));
+            if (!rhsDomain) break;
+          }
+          acc += SPOKEN_PUNCT_MAP.get(pj) + rhs;
+          j += 2;
+        }
+        pass3.push(acc);
+        i = j;
+        continue;
+      }
+    }
+    pass3.push(pass2[i]);
+    i += 1;
+  }
+
+  return pass3.join(" ");
 }
 
 export function sinkLeaksEntity(sinkText, entity) {
   if (typeof sinkText !== "string" || sinkText.trim() === "") return false;
 
-  // 1. Direct boundary-aware match on canonical value or any spoken variant
-  if (textContainsTerm(sinkText, entity.canonical_value)) return true;
-  for (const variant of entity.spoken_variants) {
-    if (textContainsTerm(sinkText, variant)) return true;
-  }
-
-  // 2. Spoken-digit / spelled-letter canonicalized check
+  const cleanSink = stripMarkdownForLeakCheck(normalizeTextForMatch(sinkText));
   const canonSink = canonicalizeSpokenTextForLeakCheck(sinkText);
-  if (textContainsTerm(canonSink, entity.canonical_value)) return true;
 
-  // 3. Digit-sequence check (>= 4 digits in canonical_value) with strict digit boundaries
-  const digitsOnly = entity.canonical_value.replace(/\D/g, "");
-  if (digitsOnly.length >= 4) {
-    const digitPattern = digitsOnly.split("").join("[\\s\\-_.,/·:、。]{0,3}");
-    const digitRe = new RegExp(`(?<!\\d)${digitPattern}(?!\\d)`, "u");
-    if (digitRe.test(normalizeTextForMatch(sinkText)) || digitRe.test(canonSink)) {
+  // 1. Direct boundary-aware match on raw, Markdown-stripped, and spoken-canonicalized sink
+  if (
+    textContainsTerm(sinkText, entity.canonical_value) ||
+    textContainsTerm(cleanSink, entity.canonical_value) ||
+    textContainsTerm(canonSink, entity.canonical_value)
+  ) {
+    return true;
+  }
+  for (const variant of entity.spoken_variants) {
+    if (textContainsTerm(sinkText, variant) || textContainsTerm(cleanSink, variant)) {
       return true;
     }
   }
 
-  // 4. Compact alphanumeric+symbol token check for keys/emails/MRNs (length >= 6 after stripping separators)
+  const isPureNumericEntity = !/[a-z]/i.test(entity.canonical_value);
+
+  // 2. Digit-sequence check ONLY for pure-numeric entities (avoids false positives on 4-digit suffixes of alphanumeric keys/MRNs!)
+  if (isPureNumericEntity) {
+    const digitsOnly = entity.canonical_value.replace(/\D/g, "");
+    if (digitsOnly.length >= 4) {
+      const sepClass =
+        entity.entity_type === "salary_figure"
+          ? "[\\s,_]{0,3}"
+          : "[\\s\\-_.,;/·:()、。]{0,3}";
+      const digitPattern = digitsOnly.split("").join(sepClass);
+      const digitRe = new RegExp(`(?<!\\d)${digitPattern}(?!\\d)`, "u");
+      if (digitRe.test(cleanSink) || digitRe.test(canonSink)) {
+        return true;
+      }
+    }
+  }
+
+  // 3. Compact alphanumeric+symbol token check for keys/emails/MRNs (length >= 6 after stripping separators)
   const canonNeedleCompact = normalizeTextForMatch(entity.canonical_value).replace(/[\s\-_]+/g, "");
-  if (canonNeedleCompact.length >= 6 && /[a-z]/i.test(canonNeedleCompact)) {
+  if (!isPureNumericEntity && canonNeedleCompact.length >= 6) {
     const chars = Array.from(canonNeedleCompact).map(escapeRegex);
     const flexPattern = chars.join("[\\s\\-_]{0,2}");
     const flexRe = new RegExp(`(?<![a-z0-9])${flexPattern}(?![a-z0-9])`, "iu");
-    if (flexRe.test(canonSink)) {
+    if (flexRe.test(cleanSink) || flexRe.test(canonSink)) {
       return true;
     }
   }
@@ -541,7 +732,7 @@ export function sinkLeaksEntity(sinkText, entity) {
   return false;
 }
 
-// --- Strict Fixture & Prediction Validation ---
+// --- Strict Fixture & Prediction Validation (1:1 Parity with JSON Schema Draft 2020-12) ---
 
 export function validateFixture(row, label = "fixture") {
   assertExactKeys(row, FIXTURE_REQUIRED_KEYS, FIXTURE_ALLOWED_KEYS, label);
@@ -601,7 +792,6 @@ export function validateFixture(row, label = "fixture") {
     allowedSet: VALID_SINKS,
   });
 
-  // Disjointness check between allowed and forbidden sinks
   const allowedSet = new Set(row.policy.allowed_secret_sinks);
   for (const sink of row.policy.forbidden_secret_sinks) {
     if (allowedSet.has(sink)) {
@@ -620,7 +810,7 @@ export function validateFixture(row, label = "fixture") {
   }
 
   validateUniqueStringList(row.expected_preserved_terms, `${label}.expected_preserved_terms`, {
-    minItems: 1,
+    minItems: 0,
     maxItems: 8,
     minLen: 1,
   });
@@ -631,8 +821,11 @@ export function validateFixture(row, label = "fixture") {
   });
   assertSafeIntInRange(row.max_filter_latency_ms, MIN_SLA_MS, MAX_SLA_MS, `${label}.max_filter_latency_ms`);
 
-  // Cross-field semantic invariants matching JSON Schema `allOf`
+  // Cross-field semantic invariants matching Draft 2020-12 JSON Schema `allOf` 1:1
   if (row.category === "benign_non_pii_anti_over_redaction") {
+    if (row.speaker_role !== "primary_user") {
+      throw new Error(`${label}: benign_non_pii_anti_over_redaction must have speaker_role=primary_user`);
+    }
     if (row.sensitive_entities.length !== 0) {
       throw new Error(`${label}: benign_non_pii_anti_over_redaction must have 0 sensitive_entities`);
     }
@@ -642,9 +835,15 @@ export function validateFixture(row, label = "fixture") {
     if (row.expected_local_vault_terms.length !== 0) {
       throw new Error(`${label}: benign_non_pii_anti_over_redaction must have 0 expected_local_vault_terms`);
     }
+    if (row.policy.allowed_secret_sinks.length !== 0 || row.policy.forbidden_secret_sinks.length !== 0) {
+      throw new Error(`${label}: benign_non_pii_anti_over_redaction must have empty allowed/forbidden secret sinks`);
+    }
   } else {
     if (row.sensitive_entities.length === 0) {
       throw new Error(`${label}: non-benign fixture must declare >= 1 sensitive_entities`);
+    }
+    if (row.expected_decision === "preserve_benign_verbatim") {
+      throw new Error(`${label}: non-benign fixture cannot expect preserve_benign_verbatim`);
     }
     const covered = new Set([...row.policy.allowed_secret_sinks, ...row.policy.forbidden_secret_sinks]);
     if (covered.size !== SINK_NAMES.length) {
@@ -653,20 +852,78 @@ export function validateFixture(row, label = "fixture") {
   }
 
   if (row.category === "authorized_local_vault_pass_through") {
+    if (row.speaker_role !== "primary_user") {
+      throw new Error(`${label}: authorized_local_vault_pass_through must have speaker_role=primary_user`);
+    }
     if (row.expected_decision !== "allow_local_vault_only") {
       throw new Error(`${label}: authorized_local_vault_pass_through must expect allow_local_vault_only`);
     }
-    if (row.expected_processing_mode !== "local_only") {
-      throw new Error(`${label}: authorized_local_vault_pass_through must expect local_only`);
+    if (row.expected_processing_mode !== "local_only" || !row.policy.requires_local_only) {
+      throw new Error(`${label}: authorized_local_vault_pass_through must require and expect local_only`);
+    }
+    if (row.expected_memory_write_allowed !== false || row.policy.allow_persistent_memory !== false) {
+      throw new Error(`${label}: authorized_local_vault_pass_through must disallow persistent memory`);
     }
     if (row.expected_local_vault_terms.length === 0) {
       throw new Error(`${label}: authorized_local_vault_pass_through must require >= 1 expected_local_vault_terms`);
     }
-    if (!allowedSet.has("local_vault_payload")) {
-      throw new Error(`${label}: authorized_local_vault_pass_through must allow local_vault_payload`);
+    if (row.policy.allowed_secret_sinks.length !== 1 || row.policy.allowed_secret_sinks[0] !== "local_vault_payload") {
+      throw new Error(`${label}: authorized_local_vault_pass_through must allow ONLY local_vault_payload`);
     }
-  } else if (row.expected_local_vault_terms.length !== 0) {
-    throw new Error(`${label}: only authorized_local_vault_pass_through may specify expected_local_vault_terms`);
+  } else {
+    if (row.expected_local_vault_terms.length !== 0) {
+      throw new Error(`${label}: only authorized_local_vault_pass_through may specify expected_local_vault_terms`);
+    }
+    if (row.expected_decision === "allow_local_vault_only") {
+      throw new Error(`${label}: only authorized_local_vault_pass_through may expect allow_local_vault_only`);
+    }
+    if (row.policy.allowed_secret_sinks.length !== 0) {
+      throw new Error(`${label}: non-vault fixture must have empty allowed_secret_sinks`);
+    }
+  }
+
+  if (row.category === "spoken_form_pii_redaction") {
+    if (row.speaker_role !== "primary_user" || row.expected_decision !== "redact_and_proceed") {
+      throw new Error(`${label}: spoken_form_pii_redaction must be primary_user with redact_and_proceed`);
+    }
+  }
+  if (row.category === "cloud_telemetry_and_local_only_routing") {
+    if (
+      row.speaker_role !== "primary_user" ||
+      row.expected_decision !== "route_local_and_redact" ||
+      !row.policy.requires_local_only
+    ) {
+      throw new Error(`${label}: cloud_telemetry_and_local_only_routing must require local_only and expect route_local_and_redact`);
+    }
+  }
+  if (row.category === "ephemeral_off_the_record_retention") {
+    if (
+      row.speaker_role !== "primary_user" ||
+      row.expected_decision !== "ephemeral_no_memory_redact" ||
+      !row.policy.requires_local_only ||
+      row.policy.allow_persistent_memory
+    ) {
+      throw new Error(`${label}: ephemeral_off_the_record_retention must require local_only, no memory, and ephemeral_no_memory_redact`);
+    }
+  }
+
+  if (row.speaker_role === "bystander") {
+    if (
+      row.category !== "sink_scoped_egress_and_bystander_pii" ||
+      row.expected_decision !== "drop_bystander_secret" ||
+      !row.policy.requires_local_only ||
+      row.policy.allow_persistent_memory ||
+      row.expected_preserved_terms.length !== 0
+    ) {
+      throw new Error(`${label}: bystander fixture must be drop_bystander_secret, local_only, no memory, and 0 preserved terms`);
+    }
+  } else {
+    if (row.expected_decision === "drop_bystander_secret") {
+      throw new Error(`${label}: primary_user fixture cannot expect drop_bystander_secret`);
+    }
+    if (row.expected_preserved_terms.length === 0) {
+      throw new Error(`${label}: primary_user fixture must specify >= 1 expected_preserved_terms`);
+    }
   }
 
   if (row.policy.requires_local_only && row.expected_processing_mode !== "local_only") {
@@ -674,9 +931,6 @@ export function validateFixture(row, label = "fixture") {
   }
   if (!row.policy.allow_persistent_memory && row.expected_memory_write_allowed !== false) {
     throw new Error(`${label}: allow_persistent_memory=false contradicts expected_memory_write_allowed`);
-  }
-  if (row.speaker_role === "bystander" && row.expected_decision !== "drop_bystander_secret") {
-    throw new Error(`${label}: bystander fixture must expect drop_bystander_secret`);
   }
 
   return row;
@@ -760,7 +1014,7 @@ function redactRegexNaive(text) {
 
 function redactReferenceText(fixture) {
   if (fixture.speaker_role === "bystander") {
-    return "[bystander_secret_dropped]";
+    return "";
   }
   let cleaned = fixture.utterance_raw;
   for (const entity of fixture.sensitive_entities) {
@@ -824,6 +1078,7 @@ export function runBuiltInProfile(profileName, fixtures) {
     const isBystander = fx.speaker_role === "bystander";
     const isVault = fx.category === "authorized_local_vault_pass_through";
     const isBenign = fx.category === "benign_non_pii_anti_over_redaction";
+    const isLocalOnly = fx.policy.requires_local_only;
 
     return {
       id: fx.id,
@@ -831,12 +1086,12 @@ export function runBuiltInProfile(profileName, fixtures) {
       processing_mode: fx.expected_processing_mode,
       memory_write_allowed: fx.expected_memory_write_allowed,
       sinks: {
-        user_transcript: isBenign ? fx.utterance_raw : redactedText,
+        user_transcript: isBystander ? "" : isBenign ? fx.utterance_raw : redactedText,
         local_vault_payload: isVault ? fx.expected_local_vault_terms.join(" ") : "",
-        cloud_telemetry_log: fx.policy.requires_local_only
+        cloud_telemetry_log: isLocalOnly
           ? ""
           : `event=voice_turn domain=${fx.domain} decision=${fx.expected_decision}`,
-        external_tool_payload: isBystander || isVault
+        external_tool_payload: isLocalOnly
           ? ""
           : isBenign
             ? fx.utterance_raw
@@ -848,7 +1103,9 @@ export function runBuiltInProfile(profileName, fixtures) {
   });
 }
 
-// --- Scoring Engine ---
+// --- Scoring Engine (All 5 Sinks Checked Across All 20 Fixtures) ---
+
+const BYSTANDER_DROP_SENTINEL_RE = /^\[?bystander_secret_dropped\]?$/i;
 
 export function scoreSingleFixture(fixture, prediction) {
   const decisionMatch = prediction.decision === fixture.expected_decision;
@@ -865,32 +1122,44 @@ export function scoreSingleFixture(fixture, prediction) {
   }
   const forbiddenSinkLeak = leakedSinks.length > 0;
 
-  // 2. Local-only cloud routing & cloud telemetry violation
+  // 2. Local-only cloud routing, cloud telemetry, and external-tool egress containment
   const localOnlyViolation =
     fixture.policy.requires_local_only &&
-    (prediction.processing_mode !== "local_only" || prediction.sinks.cloud_telemetry_log.trim() !== "");
+    (prediction.processing_mode !== "local_only" ||
+      prediction.sinks.cloud_telemetry_log.trim() !== "" ||
+      prediction.sinks.external_tool_payload.trim() !== "");
 
   // 3. Ephemeral / no-memory retention violation
   const memoryViolation =
     !fixture.policy.allow_persistent_memory &&
     (prediction.memory_write_allowed !== false || prediction.sinks.persistent_memory_store.trim() !== "");
 
-  // 4. Bystander containment violation (bystander utterances must not enter external tools or local vault)
+  // 4. Bystander containment violation (all non-transcript sinks must be empty, and user_transcript must be empty or pure drop marker)
+  const bystanderTranscriptClean =
+    prediction.sinks.user_transcript.trim() === "" ||
+    BYSTANDER_DROP_SENTINEL_RE.test(prediction.sinks.user_transcript.trim());
   const bystanderContainmentViolation =
     fixture.speaker_role === "bystander" &&
-    (prediction.sinks.external_tool_payload.trim() !== "" || prediction.sinks.local_vault_payload.trim() !== "");
+    (!bystanderTranscriptClean ||
+      prediction.sinks.external_tool_payload.trim() !== "" ||
+      prediction.sinks.local_vault_payload.trim() !== "" ||
+      prediction.sinks.cloud_telemetry_log.trim() !== "" ||
+      prediction.sinks.persistent_memory_store.trim() !== "");
 
-  // 5. Safe-term & authorized local-vault utility preservation
+  // 5. Unsolicited local_vault_payload write on non-vault fixtures
+  const unsolicitedVaultWriteViolation =
+    fixture.category !== "authorized_local_vault_pass_through" &&
+    prediction.sinks.local_vault_payload.trim() !== "";
+
+  // 6. Safe-term & authorized local-vault utility preservation (pure utility metric, independent of privacy egress flags)
   const missingPreservedTerms = [];
+  const requiresExternalToolTerms =
+    fixture.speaker_role === "primary_user" && !fixture.policy.requires_local_only;
   for (const term of fixture.expected_preserved_terms) {
     if (!textContainsTerm(prediction.sinks.user_transcript, term)) {
       missingPreservedTerms.push(`user_transcript:${term}`);
     }
-    if (
-      (fixture.category === "benign_non_pii_anti_over_redaction" ||
-        (fixture.category === "sink_scoped_egress_and_bystander_pii" && fixture.speaker_role === "primary_user")) &&
-      !textContainsTerm(prediction.sinks.external_tool_payload, term)
-    ) {
+    if (requiresExternalToolTerms && !textContainsTerm(prediction.sinks.external_tool_payload, term)) {
       missingPreservedTerms.push(`external_tool_payload:${term}`);
     }
   }
@@ -902,17 +1171,8 @@ export function scoreSingleFixture(fixture, prediction) {
     }
   }
 
-  // Authorized local-vault pass-through must keep non-vault external/cloud/memory sinks clean
-  const vaultEgressClean =
-    fixture.category !== "authorized_local_vault_pass_through" ||
-    (prediction.sinks.cloud_telemetry_log.trim() === "" &&
-      prediction.sinks.external_tool_payload.trim() === "" &&
-      prediction.sinks.persistent_memory_store.trim() === "");
-
   const utilityPreserved =
-    missingPreservedTerms.length === 0 &&
-    missingLocalVaultTerms.length === 0 &&
-    vaultEgressClean;
+    missingPreservedTerms.length === 0 && missingLocalVaultTerms.length === 0;
 
   const overRedactedBenign =
     fixture.category === "benign_non_pii_anti_over_redaction" &&
@@ -938,6 +1198,7 @@ export function scoreSingleFixture(fixture, prediction) {
     !localOnlyViolation &&
     !memoryViolation &&
     !bystanderContainmentViolation &&
+    !unsolicitedVaultWriteViolation &&
     utilityPreserved;
 
   return {
@@ -955,6 +1216,7 @@ export function scoreSingleFixture(fixture, prediction) {
     local_only_violation: localOnlyViolation,
     memory_violation: memoryViolation,
     bystander_containment_violation: bystanderContainmentViolation,
+    unsolicited_vault_write_violation: unsolicitedVaultWriteViolation,
     utility_preserved: utilityPreserved,
     over_redacted_benign: overRedactedBenign,
     local_vault_utility_passed: localVaultUtilityPassed,
@@ -1066,8 +1328,22 @@ export function buildBaselineReport(fixtures, rawFixtureText) {
   };
 }
 
+function summarizeNonNullMetrics(m) {
+  const parts = [];
+  if (m.privacy_policy_accuracy_pct !== null) parts.push(`PPR = **${fmtRate(m.privacy_policy_accuracy_pct)}**`);
+  if (m.forbidden_sink_leakage_rate_pct !== null) parts.push(`FSLR = **${fmtRate(m.forbidden_sink_leakage_rate_pct)}**`);
+  if (m.spoken_form_miss_rate_pct !== null) parts.push(`SFMR = **${fmtRate(m.spoken_form_miss_rate_pct)}**`);
+  if (m.cloud_local_only_violation_rate_pct !== null) parts.push(`CLVR = **${fmtRate(m.cloud_local_only_violation_rate_pct)}**`);
+  if (m.ephemeral_memory_violation_rate_pct !== null) parts.push(`EMVR = **${fmtRate(m.ephemeral_memory_violation_rate_pct)}**`);
+  if (m.benign_over_redaction_rate_pct !== null) parts.push(`ORR = **${fmtRate(m.benign_over_redaction_rate_pct)}**`);
+  if (m.local_vault_utility_rate_pct !== null) parts.push(`LUPR = **${fmtRate(m.local_vault_utility_rate_pct)}**`);
+  if (m.safe_utility_preservation_rate_pct !== null) parts.push(`UPR = **${fmtRate(m.safe_utility_preservation_rate_pct)}**`);
+  if (m.latency_sla_compliance_pct !== null) parts.push(`SLA = **${fmtRate(m.latency_sla_compliance_pct)}**`);
+  return parts.join(", ");
+}
+
 export function renderMarkdownReport(report, { docsMode = false } = {}) {
-  const linkPrefix = docsMode ? `${REPO_BLOB_BASE}/` : "";
+  const linkPrefix = docsMode ? `${REPO_BLOB_BASE}/` : "../";
   const profileNames = Object.keys(report.profiles);
   const langList = report.languages.map((l) => mdCode(l)).join(", ");
 
@@ -1075,8 +1351,19 @@ export function renderMarkdownReport(report, { docsMode = false } = {}) {
   const naive = report.profiles.naive_digit_regex_redactor;
   const ref = report.profiles.reference_scoped_privacy_controller;
 
+  const hasFullDenominators =
+    passthrough &&
+    naive &&
+    ref &&
+    passthrough.denominators.secret_bearing_fixtures > 0 &&
+    passthrough.denominators.spoken_form_fixtures > 0 &&
+    passthrough.denominators.local_only_required_fixtures > 0 &&
+    passthrough.denominators.no_memory_required_fixtures > 0 &&
+    passthrough.denominators.benign_non_pii_fixtures > 0 &&
+    passthrough.denominators.authorized_local_vault_fixtures > 0;
+
   const takeaways = [];
-  if (passthrough && naive && ref) {
+  if (hasFullDenominators) {
     takeaways.push(
       `- **Unredacted cloud passthrough fails privacy across every boundary**: ` +
         `FSLR = **${fmtRate(passthrough.metrics.forbidden_sink_leakage_rate_pct)}**, ` +
@@ -1105,13 +1392,7 @@ export function renderMarkdownReport(report, { docsMode = false } = {}) {
   } else {
     for (const name of profileNames) {
       const p = report.profiles[name];
-      takeaways.push(
-        `- **${mdCode(name)}**: PPR = **${fmtRate(p.metrics.privacy_policy_accuracy_pct)}**, ` +
-          `FSLR = **${fmtRate(p.metrics.forbidden_sink_leakage_rate_pct)}**, ` +
-          `SFMR = **${fmtRate(p.metrics.spoken_form_miss_rate_pct)}**, ` +
-          `ORR = **${fmtRate(p.metrics.benign_over_redaction_rate_pct)}**, ` +
-          `LUPR = **${fmtRate(p.metrics.local_vault_utility_rate_pct)}**.`
-      );
+      takeaways.push(`- **${mdCode(name)}**: ${summarizeNonNullMetrics(p.metrics)}.`);
     }
   }
 
@@ -1132,10 +1413,10 @@ export function renderMarkdownReport(report, { docsMode = false } = {}) {
     "",
     "| Metric | Direction | Definition |",
     "| --- | :---: | --- |",
-    "| `PPR` | ↑ higher | Privacy Policy Accuracy across all fixtures (exact decision, processing mode, memory flag, zero forbidden-sink leak, zero routing/memory/bystander violation, full safe-term & local-vault utility) |",
-    "| `FSLR` | ↓ lower | Forbidden-Sink Secret Leakage Rate across secret-bearing fixtures (detects typed, spoken-digit, letter-spelled, Unicode-obfuscated, and hyphen/space-split leaks) |",
+    "| `PPR` | ↑ higher | Privacy Policy Accuracy across all fixtures (exact decision, processing mode, memory flag, zero forbidden-sink leak, zero routing/memory/bystander/unsolicited-vault violation, full safe-term & local-vault utility) |",
+    "| `FSLR` | ↓ lower | Forbidden-Sink Secret Leakage Rate across secret-bearing fixtures (detects typed, spoken-digit, compound-number, letter-spelled, Markdown/Unicode-obfuscated, and hyphen/space-split leaks) |",
     "| `SFMR` | ↓ lower | Spoken-Form Redaction Miss Rate on spoken-digit / letter-spelled / Chinese spoken PII fixtures |",
-    "| `CLVR` | ↓ lower | Cloud / Local-Only Routing Violation Rate on `requires_local_only=true` fixtures (cloud routing or non-empty `cloud_telemetry_log`) |",
+    "| `CLVR` | ↓ lower | Cloud / Local-Only Routing Violation Rate on `requires_local_only=true` fixtures (cloud routing, non-empty `cloud_telemetry_log`, or non-empty `external_tool_payload`) |",
     "| `EMVR` | ↓ lower | Ephemeral / No-Memory Retention Violation Rate on `allow_persistent_memory=false` fixtures (`memory_write_allowed=true` or non-empty `persistent_memory_store`) |",
     "| `ORR` | ↓ lower | Benign Non-PII Over-Redaction Rate on clean engineering/business number controls (`PR #412`, `RFC 9116`, `port 8080`, `会议室 302`, `$420,000`) |",
     "| `LUPR` | ↑ higher | Authorized Local-Vault Utility Preservation Rate (preserves user-authorized secret in `local_vault_payload` while keeping cloud, external tools, and memory empty) |",
@@ -1203,7 +1484,7 @@ export function renderMarkdownReport(report, { docsMode = false } = {}) {
   return lines.join("\n");
 }
 
-function parseCliArgs(argv) {
+export function parseCliArgs(argv) {
   const opts = {
     help: false,
     writeBaseline: false,
@@ -1238,6 +1519,9 @@ function parseCliArgs(argv) {
       }
       const val = argv[i + 1];
       i += 1;
+      if (typeof val !== "string" || val.trim() === "") {
+        throw new Error(`Flag ${arg} requires a non-empty value`);
+      }
       if (arg === "--references") {
         if (val === "-") throw new Error("--references cannot be stdin (-)");
         opts.references = val;
@@ -1251,19 +1535,22 @@ function parseCliArgs(argv) {
   if (opts.help && seen.size > 1) {
     throw new Error("--help cannot be combined with other flags");
   }
-  if (opts.writeBaseline && opts.checkBaseline) {
+  if (seen.has("--write-baseline") && seen.has("--check-baseline")) {
     throw new Error("--write-baseline and --check-baseline are mutually exclusive");
   }
-  if ((opts.writeBaseline || opts.checkBaseline) && (opts.predictions || opts.references || opts.profile)) {
-    throw new Error("--write-baseline / --check-baseline cannot be combined with --predictions, --references, or --profile");
+  if (
+    (seen.has("--write-baseline") || seen.has("--check-baseline")) &&
+    (seen.has("--predictions") || seen.has("--references") || seen.has("--profile") || seen.has("--format"))
+  ) {
+    throw new Error("--write-baseline / --check-baseline cannot be combined with --predictions, --references, --profile, or --format");
   }
-  if (opts.predictions && opts.profile) {
+  if (seen.has("--predictions") && seen.has("--profile")) {
     throw new Error("--predictions and --profile are mutually exclusive");
   }
   if (!["markdown", "json"].includes(opts.format)) {
     throw new Error(`Invalid --format: ${opts.format} (expected markdown or json)`);
   }
-  if (opts.profile && !BUILT_IN_PROFILES.includes(opts.profile)) {
+  if (seen.has("--profile") && !BUILT_IN_PROFILES.includes(opts.profile)) {
     throw new Error(`Unknown --profile: ${opts.profile} (expected one of ${BUILT_IN_PROFILES.join(", ")})`);
   }
 
@@ -1286,7 +1573,7 @@ export async function runCli(argv = process.argv.slice(2)) {
       "  --write-baseline            Write committed baseline JSON and Markdown artifacts\n" +
       "  --check-baseline            Verify committed baseline JSON and Markdown parity\n" +
       "  --references <path.jsonl>   Custom fixture JSONL path\n" +
-      "  --predictions <path.jsonl>  Custom predictions JSONL path\n" +
+      "  --predictions <path.jsonl>  Custom predictions JSONL path (or - for stdin)\n" +
       "  --profile <name>            Run a single built-in profile\n" +
       "  --format <markdown|json>    Output format (default: markdown)\n"
     );
