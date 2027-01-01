@@ -47,6 +47,9 @@
     "eval:edit": "node scripts/eval-voice-edit.mjs",
     "eval:edit:baseline": "node scripts/eval-voice-edit.mjs --write-baseline",
     "eval:edit:check": "node scripts/eval-voice-edit.mjs --check-baseline",
+    "eval:codeswitch": "node scripts/eval-voice-codeswitch.mjs",
+    "eval:codeswitch:baseline": "node scripts/eval-voice-codeswitch.mjs --write-baseline",
+    "eval:codeswitch:check": "node scripts/eval-voice-codeswitch.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"
