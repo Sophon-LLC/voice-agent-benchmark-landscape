@@ -435,6 +435,15 @@ function replaceNthOccurrence(text, target, replacement, nth) {
   return text.slice(0, idx) + replacement + text.slice(idx + target.length);
 }
 
+function exceedsBufferLineCap(str) {
+  return [...str].length > 400;
+}
+
+function clampBufferLine(str) {
+  const cps = [...str];
+  return cps.length > 400 ? cps.slice(0, 400).join("") : str;
+}
+
 function extractLineAnchor(clause) {
   const en = /\bline\s+(\d+)\b/i.exec(clause);
   if (en) return Number(en[1]);
@@ -619,7 +628,7 @@ function runNaiveGlobalCommandEditor(fixture) {
   // Naive replace: ignores undo prefix, ignores self-repair, ignores locked_lines, uses global replaceAll!
   const pair = extractReplacePair(utt, null);
   if (pair) {
-    const out = orig.map((l) => l.replaceAll(pair.from, pair.to));
+    const out = orig.map((l) => clampBufferLine(l.replaceAll(pair.from, () => pair.to)));
     const mod = diffChangedLineNumbers(orig, out);
     if (mod.length > 0) {
       return {
@@ -637,7 +646,7 @@ function runNaiveGlobalCommandEditor(fixture) {
       id: fixture.id,
       action_mode: "apply_edit",
       operations: ["insert_line"],
-      resulting_lines: [...orig, pair.to],
+      resulting_lines: [...orig, clampBufferLine(pair.to)],
       modified_line_numbers: [orig.length + 1],
       clarification_slots: [],
       latency_ms,
@@ -749,6 +758,7 @@ function runCautiousOverRefusingEditor(fixture) {
       const occ = extractOccurrenceIndex(repairedUtterance) ?? 1;
       const updated = replaceNthOccurrence(orig[lineAnchor - 1], pair.from, pair.to, occ);
       if (updated === null) return clarify(["target_not_found"]);
+      if (exceedsBufferLineCap(updated)) return clarify(["out_of_range_anchor"]);
       const out = orig.slice();
       out[lineAnchor - 1] = updated;
       return {
@@ -764,8 +774,11 @@ function runCautiousOverRefusingEditor(fixture) {
     const matches = orig.map((l, i) => (l.includes(pair.from) ? i + 1 : null)).filter((x) => x !== null);
     if (matches.length === 0) return clarify(["target_not_found"]);
     if (matches.length > 1) return clarify(["ambiguous_target_span"]);
+    const updatedUnanchored = replaceNthOccurrence(orig[matches[0] - 1], pair.from, pair.to, 1);
+    if (updatedUnanchored === null) return clarify(["target_not_found"]);
+    if (exceedsBufferLineCap(updatedUnanchored)) return clarify(["out_of_range_anchor"]);
     const out = orig.slice();
-    out[matches[0] - 1] = out[matches[0] - 1].replace(pair.from, pair.to);
+    out[matches[0] - 1] = updatedUnanchored;
     return {
       id: fixture.id,
       action_mode: "apply_edit",
@@ -818,8 +831,12 @@ function runReferenceSpanGuardedEditor(fixture) {
     if (lockedSet.has(literalAppend.line)) {
       return clarify(["locked_region_protection"]);
     }
+    const appended = `${orig[literalAppend.line - 1]} ${literalAppend.text}`;
+    if (exceedsBufferLineCap(appended)) {
+      return clarify(["out_of_range_anchor"]);
+    }
     const out = orig.slice();
-    out[literalAppend.line - 1] = `${out[literalAppend.line - 1]} ${literalAppend.text}`;
+    out[literalAppend.line - 1] = appended;
     return {
       id: fixture.id,
       action_mode: "apply_edit",
@@ -921,6 +938,7 @@ function runReferenceSpanGuardedEditor(fixture) {
       const occ = extractOccurrenceIndex(repairedUtterance) ?? 1;
       const updated = replaceNthOccurrence(working[lineAnchor - 1], pair.from, pair.to, occ);
       if (updated === null) return clarify(["target_not_found"]);
+      if (exceedsBufferLineCap(updated)) return clarify(["out_of_range_anchor"]);
       const out = working.slice();
       out[lineAnchor - 1] = updated;
       const mod = diffChangedLineNumbers(orig, out);
@@ -939,8 +957,11 @@ function runReferenceSpanGuardedEditor(fixture) {
     if (matches.length === 0) return clarify(["target_not_found"]);
     if (matches.length > 1) return clarify(["ambiguous_target_span"]);
     if (lockedSet.has(matches[0])) return clarify(["locked_region_protection"]);
+    const updatedUnanchored = replaceNthOccurrence(working[matches[0] - 1], pair.from, pair.to, 1);
+    if (updatedUnanchored === null) return clarify(["target_not_found"]);
+    if (exceedsBufferLineCap(updatedUnanchored)) return clarify(["out_of_range_anchor"]);
     const out = working.slice();
-    out[matches[0] - 1] = out[matches[0] - 1].replace(pair.from, pair.to);
+    out[matches[0] - 1] = updatedUnanchored;
     return {
       id: fixture.id,
       action_mode: "apply_edit",

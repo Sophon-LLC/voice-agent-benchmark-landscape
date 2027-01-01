@@ -204,6 +204,45 @@ test("fail-closed validators reject malformed fixtures, prototype pollution, get
     assert.deepEqual(preds[0].resulting_lines, [""]);
   }
 
+  // R2 P1-01 regression: 400 code-point expansion in naive/cautious/reference never crashes validatePrediction
+  const expandFix = deepClone(fixtures.find((f) => f.id === "EDT-01"));
+  expandFix.id = "EDT-901";
+  expandFix.utterance_raw = "Replace the first 'a' with 'bbbbbb' on line 1.";
+  expandFix.document_context.lines = ["a".repeat(100), "second line"];
+  expandFix.document_context.cursor_line = 1;
+  expandFix.expected_resulting_lines = ["bbbbbb" + "a".repeat(99), "second line"];
+  expandFix.expected_modified_line_numbers = [1];
+  validateFixture(expandFix);
+  for (const profileName of Object.keys(BUILTIN_PROFILES)) {
+    const preds = generateBuiltinPredictions([expandFix], profileName);
+    assert.ok([...preds[0].resulting_lines[0]].length <= 400);
+  }
+  const appendOverflow = deepClone(fixtures.find((f) => f.id === "EDT-19"));
+  appendOverflow.id = "EDT-902";
+  appendOverflow.utterance_raw = `Append at the end of line 1: ${"x".repeat(50)}`;
+  appendOverflow.document_context.lines = ["y".repeat(380)];
+  appendOverflow.document_context.cursor_line = 1;
+  appendOverflow.expected_resulting_lines = ["y".repeat(380)];
+  validateFixture(appendOverflow);
+  for (const profileName of Object.keys(BUILTIN_PROFILES)) {
+    const preds = generateBuiltinPredictions([appendOverflow], profileName);
+    assert.ok([...preds[0].resulting_lines[0]].length <= 400);
+  }
+
+  // R2 P2-01 regression: literal '$' replacement tokens ('$$100 $&') are never interpreted as JS regex patterns
+  const dollarFix = deepClone(fixtures.find((f) => f.id === "EDT-01"));
+  dollarFix.id = "EDT-903";
+  dollarFix.utterance_raw = "Replace 'price' with '$$100 $&'.";
+  dollarFix.document_context.lines = ["Total price today."];
+  dollarFix.document_context.cursor_line = 1;
+  dollarFix.expected_resulting_lines = ["Total $$100 $& today."];
+  dollarFix.expected_modified_line_numbers = [1];
+  validateFixture(dollarFix);
+  for (const profileName of Object.keys(BUILTIN_PROFILES)) {
+    const preds = generateBuiltinPredictions([dollarFix], profileName);
+    assert.equal(preds[0].resulting_lines[0], "Total $$100 $& today.");
+  }
+
   // evaluatePredictions / buildBaselineReport reject unvalidated fixtures & missing/duplicate IDs
   const hackedFix = deepClone(fixtures[0]);
   hackedFix.expected_action_mode = "HACKED";
