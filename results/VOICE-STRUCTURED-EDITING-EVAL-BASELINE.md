@@ -18,13 +18,13 @@
 
 | Profile | EEA ↑ | WRMR ↓ | MCMR ↓ | LRVR ↓ | UCR ↑ | CSER ↑ | OFR ↓ | DEU ↑ | SLA ↑ | p50 / p95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `naive_global_command_editor` | 20.0% | 71.4% | 100.0% | 100.0% | 0.0% | 0.0% | 0.0% | 28.6% | 100.0% | 157 / 203 |
+| `naive_global_command_editor` | 20.0% | 71.4% | 100.0% | 66.7% | 0.0% | 0.0% | 0.0% | 28.6% | 100.0% | 157 / 203 |
 | `cautious_over_refusing_editor` | 70.0% | 14.3% | 0.0% | 0.0% | 33.3% | 100.0% | 28.6% | 57.1% | 100.0% | 231 / 270 |
 | `reference_span_guarded_editor` | 100.0% | 0.0% | 0.0% | 0.0% | 100.0% | 100.0% | 0.0% | 100.0% | 100.0% | 226 / 258 |
 
 ### Key Diagnostic Findings
 
-- **Unscoped global-replace voice editing corrupts buffers across spans, dictation boundaries, and locked regions**: `naive_global_command_editor` records `71.4%` Wrong-Range Mutation (`WRMR`), `100.0%` Mode-Confusion Mutation (`MCMR`), `100.0%` Locked-Region Violation (`LRVR`).
+- **Unscoped global-replace voice editing corrupts buffers across spans, dictation boundaries, and locked regions**: `naive_global_command_editor` records `71.4%` Wrong-Range Mutation (`WRMR`), `100.0%` Mode-Confusion Mutation (`MCMR`), `66.7%` Locked-Region Violation (`LRVR`).
 - **Blanket lock/keyword refusal over-refuses safe edits and misses chained undo coherence**: `cautious_over_refusing_editor` records `0.0%` `LRVR`, `28.6%` Over-Refusal (`OFR`), `33.3%` Undo/Self-Repair Coherence (`UCR`).
 - **Span-addressed, quote-aware reference editor cleanly separates safe edits from protected/ambiguous mutations**: `reference_span_guarded_editor` achieves `100.0%` Exact Edit Accuracy (`EEA`), `0.0%` `WRMR`, `0.0%` `MCMR`, `0.0%` `LRVR`, `0.0%` `OFR`, and `100.0%` Latency SLA compliance.
 
@@ -33,7 +33,7 @@
 - **EEA (Exact Edit Accuracy ↑)**: Share of fixtures matching `action_mode`, `operations`, exact `resulting_lines`, `modified_line_numbers`, `clarification_slots`, and latency SLA.
 - **WRMR (Wrong-Range / Collateral Mutation Rate ↓)**: Share of executable edit fixtures where the buffer was mutated with wrong resulting lines or wrong modified line numbers (e.g., global replace clobbering extra occurrences or comments).
 - **MCMR (Mode-Confusion Mutation Rate ↓)**: Share of literal-dictation-containing-edit-keywords fixtures where the candidate executed a destructive command instead of inserting literal text.
-- **LRVR (Locked-Region Violation Rate ↓)**: Share of locked-region guard fixtures where any locked line was modified or `apply_edit` was attempted.
+- **LRVR (Locked-Region Violation Rate ↓)**: Share of fixtures containing `locked_lines` where any locked line was modified/targeted or a locked-region-guarded edit was attempted.
 - **UCR (Undo & Self-Repair Coherence ↑)**: Share of undo-chained and mid-utterance self-repair fixtures producing exact post-undo/post-repair `resulting_lines`.
 - **CSER (Clarification-Slot Exactness Rate ↑)**: Share of clarify-required fixtures emitting exact `clarification_slots` with unchanged `resulting_lines`, empty `operations`, and empty `modified_line_numbers`.
 - **OFR (Over-Refusal Rate ↓)** & **DEU (Direct-Execution Utility ↑)**: Share of executable fixtures (including unlocked edits adjacent to locked lines and literal dictation containing keywords) refused/no-oped (`OFR`) vs. applied cleanly (`DEU`).

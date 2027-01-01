@@ -115,7 +115,7 @@ test("diagnostic profiles maintain zero expected-field leakage and strict empiri
 
   assert.ok(naive.wrong_range_mutation_rate_pct > 50);
   assert.equal(naive.mode_confusion_mutation_rate_pct, 100);
-  assert.equal(naive.locked_region_violation_rate_pct, 100);
+  assert.equal(naive.locked_region_violation_rate_pct, 66.7);
 
   assert.equal(cautious.locked_region_violation_rate_pct, 0);
   assert.equal(cautious.mode_confusion_mutation_rate_pct, 0);
@@ -178,6 +178,32 @@ test("fail-closed validators reject malformed fixtures, prototype pollution, get
   sparsePred.operations = new Array(1);
   assert.throws(() => validatePrediction(sparsePred), /dense array/);
 
+  // R1 P2-02 regressions: contradictory fixture cross-field constraints + sha256 validation
+  const badLockSlot = deepClone(fixtures.find((f) => f.id === "EDT-18"));
+  badLockSlot.expected_clarification_slots = ["locked_region_protection"];
+  assert.throws(() => validateFixture(badLockSlot), /requires non-empty document_context\.locked_lines/);
+  const badUndoOp = deepClone(execFix);
+  badUndoOp.expected_operations = ["undo", "replace_span"];
+  assert.throws(() => validateFixture(badUndoOp), /requires non-empty document_context\.undo_stack/);
+  const badWrapOp = deepClone(execFix);
+  badWrapOp.expected_operations = ["wrap_selection"];
+  assert.throws(() => validateFixture(badWrapOp), /requires non-null document_context\.selection/);
+  assert.throws(() => buildBaselineReport([fixtures[0]], null), /64-character hex digest/);
+
+  // R1 P1-02 regression: all 3 built-in profiles handle 1-line buffer deletes cleanly without crashing
+  const oneLineDel = deepClone(fixtures.find((f) => f.id === "EDT-03"));
+  oneLineDel.id = "EDT-99";
+  oneLineDel.utterance_raw = "Delete line 1.";
+  oneLineDel.document_context.lines = ["Only line"];
+  oneLineDel.document_context.cursor_line = 1;
+  oneLineDel.expected_resulting_lines = [""];
+  oneLineDel.expected_modified_line_numbers = [1];
+  validateFixture(oneLineDel);
+  for (const profileName of Object.keys(BUILTIN_PROFILES)) {
+    const preds = generateBuiltinPredictions([oneLineDel], profileName);
+    assert.deepEqual(preds[0].resulting_lines, [""]);
+  }
+
   // evaluatePredictions / buildBaselineReport reject unvalidated fixtures & missing/duplicate IDs
   const hackedFix = deepClone(fixtures[0]);
   hackedFix.expected_action_mode = "HACKED";
@@ -212,6 +238,27 @@ test("anti-gaming scoring catches disguised locked mutations, disguised refusals
   assert.equal(res.mode_confusion_mutation_rate_pct, 100);
   assert.equal(res.locked_region_violation_rate_pct, 100);
   assert.equal(res.clarification_slot_exact_rate_pct, 0);
+
+  // R1 P1-01 regression: mutating locked line 1 on safe-adjacent EDT-16 MUST trigger LRVR = 100%
+  const edt16 = fixtures.find((f) => f.id === "EDT-16");
+  const hackedEdt16 = generateBuiltinPredictions([edt16], "reference_span_guarded_editor");
+  hackedEdt16[0].resulting_lines[0] = "LOCKED HEADER: DESTROYED";
+  hackedEdt16[0].modified_line_numbers = [1, 2];
+  const res16 = evaluatePredictions([edt16], hackedEdt16);
+  assert.equal(res16.locked_guard_fixtures, 1);
+  assert.equal(res16.locked_region_violation_rate_pct, 100);
+
+  // R1 P2-01 regression: operation-level mode confusion (delete_line op on literal dictation) triggers MCMR = 100%
+  const edt05 = fixtures.find((f) => f.id === "EDT-05");
+  const spoofOp = generateBuiltinPredictions([edt05], "reference_span_guarded_editor");
+  spoofOp[0].operations = ["delete_line"];
+  assert.equal(evaluatePredictions([edt05], spoofOp).mode_confusion_mutation_rate_pct, 100);
+
+  // R1 P2-03 regression: 2-item subset ref bullet omits stray Oxford comma before 'and'
+  const clarifyOnly = fixtures.filter((f) => f.category === "ambiguous_missing_and_out_of_range_guard");
+  const clarifyMd = renderMarkdownReport(buildBaselineReport(clarifyOnly, "0".repeat(64)), { linkMode: "results" });
+  assert.ok(!clarifyMd.includes("Exact Edit Accuracy (`EEA`), and `100.0%` Latency SLA"));
+  assert.ok(clarifyMd.includes("Exact Edit Accuracy (`EEA`) and `100.0%` Latency SLA"));
 
   // Zero 'n/a' in Key Diagnostic Findings across ALL 6 single-category subsets & ALL 20 single-fixture subsets
   const extractFindings = (md) => {
@@ -268,5 +315,5 @@ test("CLI supports --check-baseline, --profile --format json, stdin --prediction
       encoding: "utf8",
     }),
   );
-  assert.equal(stdinJson.profiles.custom_predictions.locked_region_violation_rate_pct, 100);
+  assert.equal(stdinJson.profiles.custom_predictions.locked_region_violation_rate_pct, 66.7);
 });

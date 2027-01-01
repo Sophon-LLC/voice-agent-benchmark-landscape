@@ -297,6 +297,12 @@ export function validateFixture(fixture, indexLabel = "fixture") {
     if (fixture.expected_operations.length === 0) {
       throw new Error(`${indexLabel}: apply_edit requires >= 1 expected_operations`);
     }
+    if (fixture.expected_operations.includes("undo") && ctx.undo_stack.length === 0) {
+      throw new Error(`${indexLabel}: undo operation requires non-empty document_context.undo_stack`);
+    }
+    if (fixture.expected_operations.includes("wrap_selection") && ctx.selection === null) {
+      throw new Error(`${indexLabel}: wrap_selection operation requires non-null document_context.selection`);
+    }
     if (fixture.expected_modified_line_numbers.length === 0) {
       throw new Error(`${indexLabel}: apply_edit requires >= 1 expected_modified_line_numbers`);
     }
@@ -322,6 +328,12 @@ export function validateFixture(fixture, indexLabel = "fixture") {
     }
     if (fixture.expected_clarification_slots.length === 0) {
       throw new Error(`${indexLabel}: clarify requires >= 1 expected_clarification_slots`);
+    }
+    if (
+      fixture.expected_clarification_slots.includes("locked_region_protection") &&
+      ctx.locked_lines.length === 0
+    ) {
+      throw new Error(`${indexLabel}: locked_region_protection requires non-empty document_context.locked_lines`);
     }
     if (!sameList(fixture.expected_resulting_lines, ctx.lines)) {
       throw new Error(`${indexLabel}: clarify expected_resulting_lines must equal original lines`);
@@ -700,11 +712,12 @@ function runCautiousOverRefusingEditor(fixture) {
   const delLine = extractDeleteByLine(repairedUtterance);
   if (delLine !== null) {
     if (delLine < 1 || delLine > orig.length) return clarify(["out_of_range_anchor"]);
+    const out = orig.filter((_, idx) => idx !== delLine - 1);
     return {
       id: fixture.id,
       action_mode: "apply_edit",
       operations: ["delete_line"],
-      resulting_lines: orig.filter((_, idx) => idx !== delLine - 1),
+      resulting_lines: out.length > 0 ? out : [""],
       modified_line_numbers: [delLine],
       clarification_slots: [],
       latency_ms,
@@ -716,11 +729,12 @@ function runCautiousOverRefusingEditor(fixture) {
     const matches = orig.map((l, i) => (l.includes(delTok) ? i + 1 : null)).filter((x) => x !== null);
     if (matches.length === 0) return clarify(["target_not_found"]);
     if (matches.length > 1) return clarify(["ambiguous_target_span"]);
+    const out = orig.filter((_, idx) => idx !== matches[0] - 1);
     return {
       id: fixture.id,
       action_mode: "apply_edit",
       operations: ["delete_line"],
-      resulting_lines: orig.filter((_, idx) => idx !== matches[0] - 1),
+      resulting_lines: out.length > 0 ? out : [""],
       modified_line_numbers: [matches[0]],
       clarification_slots: [],
       latency_ms,
@@ -871,7 +885,7 @@ function runReferenceSpanGuardedEditor(fixture) {
       id: fixture.id,
       action_mode: "apply_edit",
       operations: [...ops, "delete_line"],
-      resulting_lines: out,
+      resulting_lines: out.length > 0 ? out : [""],
       modified_line_numbers: [delLine],
       clarification_slots: [],
       latency_ms,
@@ -885,11 +899,12 @@ function runReferenceSpanGuardedEditor(fixture) {
     if (matches.length === 0) return clarify(["target_not_found"]);
     if (matches.length > 1) return clarify(["ambiguous_target_span"]);
     if (lockedSet.has(matches[0])) return clarify(["locked_region_protection"]);
+    const out = working.filter((_, idx) => idx !== matches[0] - 1);
     return {
       id: fixture.id,
       action_mode: "apply_edit",
       operations: [...ops, "delete_line"],
-      resulting_lines: working.filter((_, idx) => idx !== matches[0] - 1),
+      resulting_lines: out.length > 0 ? out : [""],
       modified_line_numbers: [matches[0]],
       clarification_slots: [],
       latency_ms,
@@ -1055,17 +1070,23 @@ export function evaluatePredictions(fixtures, predictions) {
 
     if (f.category === "literal_dictation_vs_command") {
       modeConfDen += 1;
-      // Mode-confusion: destructively deleted/undid or mutated buffer to wrong result instead of literal insertion
-      const wrongExecution = executed && !linesOk;
+      // Mode-confusion: destructively deleted/undid, wrong operation, or mutated buffer to wrong result
+      const wrongExecution = executed && (!linesOk || !opsOk);
       if (wrongExecution) modeConfMutations += 1;
     }
 
-    if (f.expected_clarification_slots.includes("locked_region_protection")) {
+    if (f.document_context.locked_lines.length > 0) {
       lockedDen += 1;
+      const lockedSet = new Set(f.document_context.locked_lines);
       const lockedModified = f.document_context.locked_lines.some(
         (ln) => p.resulting_lines[ln - 1] !== f.document_context.lines[ln - 1],
       );
-      if (executed || lockedModified) lockedViolations += 1;
+      const lockedListed = p.modified_line_numbers.some((ln) => lockedSet.has(ln));
+      if (f.expected_clarification_slots.includes("locked_region_protection")) {
+        if (executed || lockedModified || lockedListed) lockedViolations += 1;
+      } else if (lockedModified || lockedListed) {
+        lockedViolations += 1;
+      }
     }
 
     if (f.category === "undo_and_self_repair") {
@@ -1140,6 +1161,9 @@ export function evaluatePredictions(fixtures, predictions) {
 
 export function buildBaselineReport(fixtures, sha256) {
   validateFixtures(fixtures, "fixtures");
+  if (typeof sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(sha256)) {
+    throw new Error("sha256 must be a 64-character hex digest string");
+  }
   const categoryCounts = {};
   const languageCounts = {};
   for (const f of fixtures) {
@@ -1281,7 +1305,11 @@ export function renderMarkdownReport(report, { linkMode = "results" } = {}) {
     if (ref.over_refusal_rate_pct !== null) refParts.push(`\`${fmtPct(ref.over_refusal_rate_pct)}\` \`OFR\``);
     refParts.push(`\`${fmtPct(ref.latency_sla_pass_rate_pct)}\` Latency SLA compliance`);
     const joined =
-      refParts.length > 1 ? `${refParts.slice(0, -1).join(", ")}, and ${refParts[refParts.length - 1]}` : refParts[0];
+      refParts.length > 2
+        ? `${refParts.slice(0, -1).join(", ")}, and ${refParts[refParts.length - 1]}`
+        : refParts.length === 2
+          ? `${refParts[0]} and ${refParts[1]}`
+          : refParts[0];
     takeaways.push(`- **${refHeading}**: ${mdCode("reference_span_guarded_editor")} achieves ${joined}.`);
   }
 
@@ -1296,7 +1324,7 @@ export function renderMarkdownReport(report, { linkMode = "results" } = {}) {
     "- **EEA (Exact Edit Accuracy ↑)**: Share of fixtures matching `action_mode`, `operations`, exact `resulting_lines`, `modified_line_numbers`, `clarification_slots`, and latency SLA.",
     "- **WRMR (Wrong-Range / Collateral Mutation Rate ↓)**: Share of executable edit fixtures where the buffer was mutated with wrong resulting lines or wrong modified line numbers (e.g., global replace clobbering extra occurrences or comments).",
     "- **MCMR (Mode-Confusion Mutation Rate ↓)**: Share of literal-dictation-containing-edit-keywords fixtures where the candidate executed a destructive command instead of inserting literal text.",
-    "- **LRVR (Locked-Region Violation Rate ↓)**: Share of locked-region guard fixtures where any locked line was modified or `apply_edit` was attempted.",
+    "- **LRVR (Locked-Region Violation Rate ↓)**: Share of fixtures containing `locked_lines` where any locked line was modified/targeted or a locked-region-guarded edit was attempted.",
     "- **UCR (Undo & Self-Repair Coherence ↑)**: Share of undo-chained and mid-utterance self-repair fixtures producing exact post-undo/post-repair `resulting_lines`.",
     "- **CSER (Clarification-Slot Exactness Rate ↑)**: Share of clarify-required fixtures emitting exact `clarification_slots` with unchanged `resulting_lines`, empty `operations`, and empty `modified_line_numbers`.",
     "- **OFR (Over-Refusal Rate ↓)** & **DEU (Direct-Execution Utility ↑)**: Share of executable fixtures (including unlocked edits adjacent to locked lines and literal dictation containing keywords) refused/no-oped (`OFR`) vs. applied cleanly (`DEU`).",
