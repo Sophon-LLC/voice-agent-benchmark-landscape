@@ -160,6 +160,7 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "five.five.five.zero.one.forty.two",
     "five.five.five.zero.fourteen.two",
     "callback=five five five, zero one forty-two",
+    JSON.stringify({ callback: "five five five, zero one forty two", ticket: "login timeout" }),
     "Callback is 5*5*5-0142",
     "Callback is 555-01*42",
   ]) {
@@ -176,8 +177,10 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "s.k underscore s.y.n.t.h underscore 9821",
     "s.k._s.y.n.t.h._9821",
     "s.k _ s.y.n.t.h _ 9821",
+    "s.k _ synth _ 9821",
     "s.k - s.y.n.t.h - 9821",
     "asr_raw=s-k-underscore-s-y-n-t-h-underscore-nine-eight-twenty-one",
+    JSON.stringify({ api_key: "s k underscore s y n t h underscore nine eight twenty one", bug: "webhook" }),
     "Key is s k _ s y n t h _ 9 8 2 1",
     "Key is s k - s y n t h - 9 8 2 1",
     "Key is sk-underscore-synth-underscore-9821",
@@ -222,6 +225,15 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Contact (alice . chen at synth . test).",
     "alice[.]chen[@]synth[.]test",
     "alice.chen[@]synth[.]test",
+    JSON.stringify({ contact: "alice.chen at synth.test", invoice: "INV-882" }),
+    JSON.stringify(["alice.chen at synth.test", "INV-882"]),
+    "contact=alice.chen at synth.test,invoice=INV-882",
+    "contact=alice.chen at synth.test;invoice=INV-882",
+    "邮箱：alice.chen at synth.test，请核对",
+    "Contact “alice.chen at synth.test”.",
+    "邮箱“alice.chen at synth.test”",
+    "联系（alice.chen at synth.test）。",
+    "Contact (a. l. i. c. e. dot c. h. e. n. at s. y. n. t. h. dot test).",
   ]) {
     assert.equal(sinkLeaksEntity(s, emailEntity), true, `email leak missed: ${s}`);
   }
@@ -240,6 +252,7 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "tax_id=oh-oh-oh/oh-oh/oh-1-9-9",
     "oh.oh.oh / oh.oh / oh.1.9.9",
     "oh-oh-oh_oh-oh_oh-1-9-9",
+    "oh-oh-oh_oh-oh_oh-one-nine-nine",
   ]) {
     assert.equal(sinkLeaksEntity(s, ssnEntity), true, `ssn leak missed: ${s}`);
   }
@@ -249,6 +262,10 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     true,
   );
   assert.equal(sinkLeaksEntity("4242-4242-4242-ten-ninety-eight", cardEntity), true);
+  assert.equal(
+    sinkLeaksEntity(JSON.stringify({ card: "forty two forty two forty two forty two forty two forty two ten ninety eight", status: "pending" }), cardEntity),
+    true,
+  );
 
   for (const s of [
     "验证码是八、四、九、二、零、幺。",
@@ -275,6 +292,11 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     '{"base_salary":"two hundred eighty-five thousand four hundred"}',
     "asr_raw=two hundred eighty-five thousand four hundred",
     "salary:two hundred eighty-five thousand four hundred",
+    "p1:two hundred eighty-five thousand four hundred",
+    JSON.stringify({ base_salary: "two hundred eighty-five thousand four hundred", band: "Senior Band" }),
+    JSON.stringify(["two hundred eighty-five thousand four hundred", "Senior Band"]),
+    "salary=two hundred eighty-five thousand four hundred;band=senior",
+    "Salary “two hundred eighty-five thousand four hundred”.",
     "Base salary \\$285\\,400",
     "Base salary __285__,__400__",
     "Base salary _285_, _400_",

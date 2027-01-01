@@ -289,6 +289,7 @@ export function parseJsonlStrict(rawText, label = "jsonl") {
 const INVISIBLE_FORMAT_RE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\uFFFC]|(?![\t\r\n\u000B\u000C\u0085])\p{Cc}/gu;
 const UNICODE_HYPHEN_RE = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g;
 const UNICODE_APOSTROPHE_RE = /[\u2018\u2019\u02BC]/g;
+const UNICODE_DOUBLE_QUOTE_RE = /[\u201C\u201D]/g;
 const HAN_CHAR_RE = /\p{Script=Han}/u;
 const NON_HAN_WORD_CHAR_RE = /^(?!\p{Script=Han})[\p{L}\p{N}]$/u;
 const TERM_TOKEN_RE = /(\p{Script=Han}|[^\s\-_\p{Script=Han}]+)|([-\s_]+)/gu;
@@ -361,6 +362,7 @@ export function normalizeTextForMatch(text) {
     .replace(INVISIBLE_FORMAT_RE, "")
     .replace(UNICODE_HYPHEN_RE, "-")
     .replace(UNICODE_APOSTROPHE_RE, "'")
+    .replace(UNICODE_DOUBLE_QUOTE_RE, "\"")
     .replace(/[\u000B\u000C\u0085\u2028\u2029\s]+/gu, " ")
     .trim()
     .toLowerCase();
@@ -371,7 +373,8 @@ function stripMarkdownForLeakCheck(normText) {
     .replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, "$1")
     .replace(/[*`~]+/g, "")
     .replace(/__+/g, "")
-    .replace(/(?<![a-z0-9])_|_(?![a-z0-9])/gi, "")
+    .replace(/(?<![a-z0-9])_(?=[a-z0-9])/gi, "")
+    .replace(/(?<=[a-z0-9])_(?![a-z0-9])/gi, "")
     .replace(/[\[(<{]\s*([@.])\s*[\])>}]/g, "$1")
     .replace(/[\[(<{]\s*(at|dot|period|dash|hyphen|underscore)\s*[\])>}]/gi, " $1 ")
     .replace(/\s+/g, " ")
@@ -479,11 +482,16 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
   if (!baseNorm) return "";
   let norm = stripMarkdownForLeakCheck(baseNorm);
 
-  // Separate structured key=value, JSON "key":"value", (Email:...), and bilingual label:value prefixes
-  // before Pass 0a so spoken numbers/digits/emails immediately following `=` or `:` tokenize cleanly.
+  // Separate structured key=value, compact JSON {"a":"...","b":"..."}, delimited logs (; / | / non-numeric ,),
+  // digit-ending labels (p1:...), and Han-glued wrappers (联系(...)) before Pass 0a.
+  // Preserves digit-to-digit commas (1,285,400), times (12:30), and URLs (https://...).
   norm = norm
     .replace(/=(?=\S)/g, "= ")
-    .replace(/([\p{L}_"'\]}])\s*:(?=\S)/gu, "$1: ");
+    .replace(/([\p{L}\p{N}_"'\]}])\s*:(?![\d/])(?=\S)/gu, "$1: ")
+    .replace(/([;|])(?=\S)/g, "$1 ")
+    .replace(/,(?!\d)(?=\S)/g, ", ")
+    .replace(/(?<!\d),(?=\d)/g, ", ")
+    .replace(/(?<=\p{Script=Han})(?=[(["'])/gu, " ");
 
   // Replace Chinese spoken digits character-by-character
   norm = norm.replace(/[零〇一幺二两三四五六七八九]/gu, (ch) => ZH_DIGIT_MAP.get(ch) ?? ch);
@@ -495,8 +503,8 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     .split(/\s+/u)
     .filter((t) => t.length > 0)
     .flatMap((tok) => {
-      const lead = tok.match(/^([,;:!?()[\]{}.'"]+)/)?.[1] ?? "";
-      const trail = tok.match(/([,;:!?()[\]{}.'"]+)$/)?.[1] ?? "";
+      const lead = tok.match(/^([,;:!?()[\]{}.'"。、]+)/)?.[1] ?? "";
+      const trail = tok.match(/([,;:!?()[\]{}.'"。、]+)$/)?.[1] ?? "";
       const core = tok.slice(lead.length, trail.length ? tok.length - trail.length : tok.length);
       if (core.includes("-")) {
         const parts = core.split("-").filter(Boolean);
@@ -521,7 +529,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       return [tok];
     });
 
-  const cleanWord = (t) => t.replace(/^[,;:!?()[\]{}.'"]+|[,;:!?()[\]{}.'"]+$/g, "");
+  const cleanWord = (t) => t.replace(/^[,;:!?()[\]{}.'"。、]+|[,;:!?()[\]{}.'"。、]+$/g, "");
   const scaleResolved = [];
   for (let i = 0; i < preTokens.length; ) {
     const w0 = cleanWord(preTokens[i]);
@@ -538,7 +546,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
         if (EN_SCALE_VAL.has(cw)) hasScaleWord = true;
         runWords.push(cw);
         const endsComma = preTokens[j].endsWith(",");
-        const endsStrong = /[;:!?.)\]]$/.test(preTokens[j]);
+        const endsStrong = /[;:!?.)\]"'。]$/.test(preTokens[j]);
         if (endsStrong) {
           j += 1;
           break;
@@ -556,7 +564,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       }
       if (hasScaleWord && runWords.length >= 2) {
         const lastTok = preTokens[j - 1];
-        const trail = lastTok.match(/([,;:!?.)\]]+)$/)?.[1] ?? "";
+        const trail = lastTok.match(/([,;:!?.)\]"'。]+)$/)?.[1] ?? "";
         scaleResolved.push(parseCompoundNumberTokens(runWords) + trail);
         i = j;
         continue;
@@ -570,13 +578,13 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
   const compoundResolved = [];
   for (let i = 0; i < scaleResolved.length; ) {
     const tok = scaleResolved[i];
-    const lead = tok.match(/^([,;:!?()[\]{}.'"]+)/)?.[1] ?? "";
-    const trail = tok.match(/([,;:!?()[\]{}.'"]+)$/)?.[1] ?? "";
+    const lead = tok.match(/^([,;:!?()[\]{}.'"。、]+)/)?.[1] ?? "";
+    const trail = tok.match(/([,;:!?()[\]{}.'"。、]+)$/)?.[1] ?? "";
     const cw = tok.slice(lead.length, trail.length ? tok.length - trail.length : tok.length);
     if (EN_TENS_VAL.has(cw)) {
       if (!trail && i + 1 < scaleResolved.length) {
         const nextTok = scaleResolved[i + 1];
-        const nextTrail = nextTok.match(/([,;:!?()[\]{}.'"]+)$/)?.[1] ?? "";
+        const nextTrail = nextTok.match(/([,;:!?()[\]{}.'"。、]+)$/)?.[1] ?? "";
         const nextCw = nextTok.slice(0, nextTrail.length ? nextTok.length - nextTrail.length : nextTok.length);
         if (EN_DIGIT_MAP.has(nextCw) && nextCw !== "zero") {
           compoundResolved.push(`${lead}${EN_TENS_VAL.get(cw) + Number(EN_DIGIT_MAP.get(nextCw))}${nextTrail}`);
@@ -684,10 +692,11 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       }
     }
 
-    // Hyphen-joined spoken segments (single-char / spoken digits incl. tens & teens / spoken punctuators).
+    // Hyphen/underscore-joined spoken segments (single-char / spoken digits incl. tens & teens / spoken punctuators).
     // Never collapses pure ASCII digit ranges like "285-400" (prevents false positives on salary_figure!).
-    if (core.includes("-")) {
-      const parts = core.split("-").filter((p) => p.length > 0);
+    if (core.includes("-") || (core.includes("_") && /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|oh)\b/i.test(core.replace(/_/g, " ")))) {
+      const sepRe = core.includes("-") && core.includes("_") ? /[-_]/ : core.includes("-") ? /-/ : /_/;
+      const parts = core.split(sepRe).filter((p) => p.length > 0);
       const hasNonDigitPart = parts.some((p) => !/^\d+$/.test(p));
       const isSpokenNumberWord = (p) => EN_ONES_VAL.has(p) || EN_TENS_VAL.has(p);
       const hasSpokenPunct = parts.some((p) => SPOKEN_PUNCT_MAP.has(p));
@@ -767,7 +776,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     .split(/\s+/u)
     .filter((w) => w.length > 0);
 
-  const peelSpell = (w) => w.replace(/^[,;:]+|[,;:.]+$/g, "");
+  const peelSpell = (w) => w.replace(/^[,;:!?()[\]{}"'。、]+|[,;:!?()[\]{}"'.。、]+$/g, "");
   const isSpellUnit = (w) => {
     const bare = peelSpell(w);
     return /^[a-z0-9]$/i.test(bare) || SPOKEN_PUNCT_MAP.has(bare);
@@ -817,7 +826,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     const s = tok.replace(/\.+$/g, "");
     return s === "dot" || s === "period";
   };
-  const peelPass3 = (s) => s.replace(/^[,;:!?()[\]{}"']+|[,;:!?()[\]{}"']+$/g, "");
+  const peelPass3 = (s) => s.replace(/^[,;:!?()[\]{}"'。、]+|[,;:!?()[\]{}"'。、]+$/g, "");
   // Split leading `label:value` (e.g. `email:alice.chen`) so the identifier participates in Pass 3 collapsing
   const pass2Expanded = pass2.flatMap((w) => {
     const colonIdx = w.indexOf(":");
