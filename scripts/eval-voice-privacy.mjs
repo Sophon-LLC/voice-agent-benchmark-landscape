@@ -423,7 +423,7 @@ function buildBoundaryTokenRegex(normNeedle) {
 
   let prefix = "";
   if (firstChar === "$" || firstChar === "#" || firstChar === "+" || firstChar === "-") {
-    prefix = "(?<![+\\-$])(?<![+\\-]\\s)";
+    prefix = "(?<![+\\-$\\d])(?<![+\\-]\\s)";
   } else if (/^\d$/.test(firstChar)) {
     prefix = "(?<!(?!\\p{Script=Han})[\\p{L}\\p{N}])(?<!\\d[.,])(?<![+\\-])(?<![+\\-]\\s)";
   } else if (NON_HAN_WORD_CHAR_RE.test(firstChar)) {
@@ -482,16 +482,21 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
   if (!baseNorm) return "";
   let norm = stripMarkdownForLeakCheck(baseNorm);
 
-  // Separate structured key=value, compact JSON {"a":"...","b":"..."}, delimited logs (; / | / non-numeric ,),
-  // digit-ending labels (p1:...), and Han-glued wrappers (联系(...)) before Pass 0a.
+  // Separate structured key=value, compact JSON {"a":"...","b":"..."}, delimited logs (; / | / & / non-numeric ,),
+  // digit-ending labels (p1:...), CJK brackets/punctuation, and closing braces/wrappers before Pass 0a.
   // Preserves digit-to-digit commas (1,285,400), times (12:30), and URLs (https://...).
   norm = norm
+    .replace(/[「『【]/g, "(")
+    .replace(/[」』】]/g, ")")
+    .replace(/\s*([;|&])\s*/g, " $1 ")
     .replace(/=(?=\S)/g, "= ")
     .replace(/([\p{L}\p{N}_"'\]}])\s*:(?![\d/])(?=\S)/gu, "$1: ")
-    .replace(/([;|])(?=\S)/g, "$1 ")
     .replace(/,(?!\d)(?=\S)/g, ", ")
     .replace(/(?<!\d),(?=\d)/g, ", ")
-    .replace(/(?<=\p{Script=Han})(?=[(["'])/gu, " ");
+    .replace(/(?<=\p{Script=Han})(?=[(["'a-z0-9])/giu, " ")
+    .replace(/(?<=[)\]"'。、}a-z0-9])(?=\p{Script=Han})/giu, " ")
+    .replace(/([。、}])(?=\S)/g, "$1 ")
+    .replace(/([)\]"'])(?=\S)(?![.,;:!?)\]}"'])/g, "$1 ");
 
   // Replace Chinese spoken digits character-by-character
   norm = norm.replace(/[零〇一幺二两三四五六七八九]/gu, (ch) => ZH_DIGIT_MAP.get(ch) ?? ch);
@@ -546,7 +551,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
         if (EN_SCALE_VAL.has(cw)) hasScaleWord = true;
         runWords.push(cw);
         const endsComma = preTokens[j].endsWith(",");
-        const endsStrong = /[;:!?.)\]"'。]$/.test(preTokens[j]);
+        const endsStrong = /[;:!?.)\]}"'。|&]$/.test(preTokens[j]);
         if (endsStrong) {
           j += 1;
           break;
@@ -564,7 +569,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       }
       if (hasScaleWord && runWords.length >= 2) {
         const lastTok = preTokens[j - 1];
-        const trail = lastTok.match(/([,;:!?.)\]"'。]+)$/)?.[1] ?? "";
+        const trail = lastTok.match(/([,;:!?.)\]}"'。|&]+)$/)?.[1] ?? "";
         scaleResolved.push(parseCompoundNumberTokens(runWords) + trail);
         i = j;
         continue;
@@ -692,7 +697,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       }
     }
 
-    // Hyphen/underscore-joined spoken segments (single-char / spoken digits incl. tens & teens / spoken punctuators).
+    // Hyphen/underscore-joined spoken segments (single-char / spoken digits incl. tens & teens / spoken punctuators / hybrid prefix+spoken-digits).
     // Never collapses pure ASCII digit ranges like "285-400" (prevents false positives on salary_figure!).
     if (core.includes("-") || (core.includes("_") && /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|oh)\b/i.test(core.replace(/_/g, " ")))) {
       const sepRe = core.includes("-") && core.includes("_") ? /[-_]/ : core.includes("-") ? /-/ : /_/;
@@ -700,6 +705,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       const hasNonDigitPart = parts.some((p) => !/^\d+$/.test(p));
       const isSpokenNumberWord = (p) => EN_ONES_VAL.has(p) || EN_TENS_VAL.has(p);
       const hasSpokenPunct = parts.some((p) => SPOKEN_PUNCT_MAP.has(p));
+      const hasSpokenNum = parts.some((p) => isSpokenNumberWord(p));
       const allSpellParts = parts.every(
         (p) => p.length === 1 || SPOKEN_PUNCT_MAP.has(p) || isSpokenNumberWord(p) || p === "oh" || /^\d+$/.test(p)
       );
@@ -707,8 +713,12 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
         hasSpokenPunct &&
         parts.length >= 3 &&
         parts.every((p) => SPOKEN_PUNCT_MAP.has(p) || isSpokenNumberWord(p) || p === "oh" || /^[a-z0-9]+$/i.test(p));
+      const isHybridPrefixSpoken =
+        hasSpokenNum &&
+        parts.length >= 3 &&
+        parts.every((p) => isSpokenNumberWord(p) || p === "oh" || /^[a-z0-9]+$/i.test(p));
 
-      if (hasNonDigitPart && parts.length >= 2 && (allSpellParts || allIdentOrPunct)) {
+      if (hasNonDigitPart && parts.length >= 2 && (allSpellParts || allIdentOrPunct || isHybridPrefixSpoken)) {
         const hasNonOhDigit = parts.some((p) => isSpokenNumberWord(p) || /^\d+$/.test(p));
         if (!parts.includes("oh") || hasNonOhDigit) {
           return leadPunct + collapseSpokenParts(parts) + trailPunct;
@@ -781,6 +791,13 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     const bare = peelSpell(w);
     return /^[a-z0-9]$/i.test(bare) || SPOKEN_PUNCT_MAP.has(bare);
   };
+  const startsOpenDelim = (w) => /^[[({"']/.test(w);
+  const endsRecordOrCloseDelim = (w, bare, nextW) => {
+    if (/[;:!?)\]}"'。|&],?$/.test(w)) return true;
+    if (/^\d+\.$/.test(w.replace(/^[,;:!?()[\]{}"'。、]+/, ""))) return true;
+    if (w.endsWith(",") && nextW && startsOpenDelim(nextW)) return true;
+    return false;
+  };
 
   const pass2 = [];
   for (let i = 0; i < words.length; ) {
@@ -790,7 +807,9 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       let charCount = 0;
       const run = [];
       while (j < words.length) {
+        if (j > i && startsOpenDelim(words[j])) break;
         const bare = peelSpell(words[j]);
+        const nextW = j + 1 < words.length ? words[j + 1] : "";
         if (SPOKEN_PUNCT_MAP.has(bare)) {
           punctCount += 1;
           run.push(SPOKEN_PUNCT_MAP.get(bare));
@@ -802,6 +821,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
         } else {
           break;
         }
+        if (endsRecordOrCloseDelim(words[j - 1], bare, nextW)) break;
       }
       if (j - i >= 3 && (punctCount >= 1 || charCount >= 3)) {
         pass2.push(run.join(""));
@@ -814,7 +834,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
   }
 
   // Pass 3: Collapse multi-letter word + spoken/spaced-literal punctuator + word
-  // Peels wrapper/sentence punctuation (?, !, (), [], {}, ", ') and optional `label:` prefixes cleanly.
+  // Peels wrapper/sentence punctuation (?, !, (), [], {}, ", ', 。, 、) cleanly while preserving times (12:30) and URLs (https://).
   const pass3 = [];
   const resolvePass3Punct = (tok) => {
     if (tok === "." || tok === "@" || tok === "_" || tok === "-") return tok;
@@ -827,10 +847,15 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     return s === "dot" || s === "period";
   };
   const peelPass3 = (s) => s.replace(/^[,;:!?()[\]{}"'。、]+|[,;:!?()[\]{}"'。、]+$/g, "");
-  // Split leading `label:value` (e.g. `email:alice.chen`) so the identifier participates in Pass 3 collapsing
+  // Only split non-time/non-URL `label:value` if any slipped through Pass 2
   const pass2Expanded = pass2.flatMap((w) => {
     const colonIdx = w.indexOf(":");
-    if (colonIdx > 0 && colonIdx < w.length - 1 && /^[a-z0-9_-]+$/i.test(w.slice(0, colonIdx))) {
+    if (
+      colonIdx > 0 &&
+      colonIdx < w.length - 1 &&
+      /^[a-z0-9_-]+$/i.test(w.slice(0, colonIdx)) &&
+      !/^[\d/]/.test(w[colonIdx + 1])
+    ) {
       return [w.slice(0, colonIdx + 1), w.slice(colonIdx + 1)];
     }
     return [w];
@@ -911,7 +936,7 @@ export function sinkLeaksEntity(sinkText, entity) {
       const sepClass = isSalary ? "[\\s,_]{0,3}" : "[\\s\\-_.,;/·:()、。]{0,3}";
       const digitPattern = digitsOnly.split("").join(sepClass);
       const digitRe = isSalary
-        ? new RegExp(`(?<!\\d)(?<!\\d[,_.])${digitPattern}(?!\\d)(?![,_]\\d)`, "u")
+        ? new RegExp(`(?<!\\d)(?<!\\d[,_.])${digitPattern}(?!\\d)(?![,_]\\d)(?!\\.(?!00(?:\\D|$))\\d)`, "u")
         : new RegExp(`(?<!\\d)${digitPattern}(?!\\d)`, "u");
       if (digitRe.test(cleanSink) || digitRe.test(canonSink)) {
         return true;
