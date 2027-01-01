@@ -363,9 +363,11 @@ export function normalizeTextForMatch(text) {
 
 function stripMarkdownForLeakCheck(normText) {
   return normText
-    .replace(/\\([._\-@*`~\\])/g, "$1")
+    .replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, "$1")
     .replace(/[*`~]+/g, "")
-    .replace(/[\[(]\s*(at|dot|period|dash|hyphen|underscore)\s*[\])]/gi, " $1 ")
+    .replace(/__+/g, "")
+    .replace(/(?<![a-z0-9])_|_(?![a-z0-9])/gi, "")
+    .replace(/[\[(<{]\s*(at|dot|period|dash|hyphen|underscore)\s*[\])>}]/gi, " $1 ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -394,8 +396,8 @@ function buildBoundaryTokenRegex(normNeedle) {
     const sep = seps[i - 1];
     const involvesHan = HAN_CHAR_RE.test(prev) || HAN_CHAR_RE.test(curr);
     const sepHasHyphen = sep.includes("-") || sep.includes("_");
-    // Forbid inserting a minus sign between tokens when needle had space before a digit (prevents "会议室 -302" matching "会议室 302")
-    const sepClass = sepHasHyphen || !/^\d/.test(curr) ? INTER_TOKEN_SEP_WITH_HYPHEN : INTER_TOKEN_SEP_NO_SIGN;
+    // Forbid inserting a minus sign before numeric/#/$ tokens when needle had space (prevents "会议室 -302" / "PR -#412")
+    const sepClass = sepHasHyphen || !/^[\d#$]/.test(curr) ? INTER_TOKEN_SEP_WITH_HYPHEN : INTER_TOKEN_SEP_NO_SIGN;
     if (involvesHan) {
       body += `${sepClass}{0,4}${escapeRegex(curr)}`;
     } else if (sepHasHyphen) {
@@ -421,8 +423,8 @@ function buildBoundaryTokenRegex(normNeedle) {
 
   let suffix = "";
   if (/^\d$/.test(lastChar)) {
-    // Reject magnitude/decimal/sub-version/SKU suffix continuations (.5, ,000, -alpha, -99, 0)
-    suffix = "(?!(?:[.,]\\d|-[a-z0-9]|(?!\\p{Script=Han})[\\p{L}\\p{N}]))";
+    // Reject magnitude/decimal/sub-version/SemVer-build/SKU suffix continuations (.5, ,000, -alpha, +build, _99, 0)
+    suffix = "(?!(?:[.,]\\d|[-+_][a-z0-9]|(?!\\p{Script=Han})[\\p{L}\\p{N}]))";
   } else if (NON_HAN_WORD_CHAR_RE.test(lastChar)) {
     suffix = "(?!(?!\\p{Script=Han})[\\p{L}\\p{N}])";
   }
@@ -474,67 +476,97 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
   // Replace Chinese spoken digits character-by-character
   norm = norm.replace(/[零〇一幺二两三四五六七八九]/gu, (ch) => ZH_DIGIT_MAP.get(ch) ?? ch);
 
-  // Pass 0: Expand compound English number phrases (e.g. "two hundred and eighty-five thousand four hundred" -> "285400")
-  // Only triggers when a phrase includes a scale/tens/teens word (never merges digit-by-digit phone/OTP words).
+  // Pass 0a: Expand scale-word compound English numbers ONLY when a scale word (hundred/thousand/million) is present.
+  // Allows thousands commas after thousand/million (e.g. "two hundred eighty-five thousand, four hundred" -> "285400")
+  // and NEVER sums leading digit-by-digit runs into tens/teens pairs (e.g. "zero one forty-two").
   const preTokens = norm
     .replace(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(one|two|three|four|five|six|seven|eight|nine)\b/g, "$1 $2")
     .split(/\s+/u)
     .filter((t) => t.length > 0);
 
-  const compoundResolved = [];
+  const cleanWord = (t) => t.replace(/^[,;:!?()[\]{}.'"]+|[,;:!?()[\]{}.'"]+$/g, "");
+  const scaleResolved = [];
   for (let i = 0; i < preTokens.length; ) {
-    const cleanWord = (t) => t.replace(/^[,;:!?()[\]{}.'"]+|[,;:!?()[\]{}.'"]+$/g, "");
     const w0 = cleanWord(preTokens[i]);
     if (isCompoundNumberWord(w0) && w0 !== "and") {
       let j = i;
       const runWords = [];
-      let hasCompoundMarker = false;
+      let hasScaleWord = false;
       while (j < preTokens.length) {
         const cw = cleanWord(preTokens[j]);
         if (!isCompoundNumberWord(cw)) break;
         if (cw === "and" && (j === i || j + 1 >= preTokens.length || !isCompoundNumberWord(cleanWord(preTokens[j + 1])))) {
           break;
         }
-        if (EN_TENS_VAL.has(cw) || EN_SCALE_VAL.has(cw) || (EN_ONES_VAL.has(cw) && EN_ONES_VAL.get(cw) >= 10)) {
-          hasCompoundMarker = true;
-        }
+        if (EN_SCALE_VAL.has(cw)) hasScaleWord = true;
         runWords.push(cw);
-        // Stop run if token ends with strong delimiter punctuation
-        if (/[,;:!?.)\]]$/.test(preTokens[j])) {
+        const endsComma = preTokens[j].endsWith(",");
+        const endsStrong = /[;:!?.)\]]$/.test(preTokens[j]);
+        if (endsStrong) {
+          j += 1;
+          break;
+        }
+        if (endsComma) {
+          // Allow comma after thousand/million when followed by another number word
+          if ((cw === "thousand" || cw === "million") && j + 1 < preTokens.length && isCompoundNumberWord(cleanWord(preTokens[j + 1]))) {
+            j += 1;
+            continue;
+          }
           j += 1;
           break;
         }
         j += 1;
       }
-      if (hasCompoundMarker && runWords.length >= 2) {
+      if (hasScaleWord && runWords.length >= 2) {
         const lastTok = preTokens[j - 1];
         const trail = lastTok.match(/([,;:!?.)\]]+)$/)?.[1] ?? "";
-        compoundResolved.push(parseCompoundNumberTokens(runWords) + trail);
+        scaleResolved.push(parseCompoundNumberTokens(runWords) + trail);
         i = j;
         continue;
       }
     }
-    compoundResolved.push(preTokens[i]);
+    scaleResolved.push(preTokens[i]);
     i += 1;
   }
 
-  // Pass 1: Tokenize & translate hyphen-joined spoken segments (2+ parts, e.g. s-k, five-five, oh-one, a-l-i-c-e)
+  // Pass 0b: Convert standalone tens+ones pairs ("forty two" -> "42") and teens/tens ("ten" -> "10") individually
+  const compoundResolved = [];
+  for (let i = 0; i < scaleResolved.length; ) {
+    const tok = scaleResolved[i];
+    const lead = tok.match(/^([,;:!?()[\]{}.'"]+)/)?.[1] ?? "";
+    const trail = tok.match(/([,;:!?()[\]{}.'"]+)$/)?.[1] ?? "";
+    const cw = tok.slice(lead.length, trail.length ? tok.length - trail.length : tok.length);
+    if (EN_TENS_VAL.has(cw)) {
+      if (!trail && i + 1 < scaleResolved.length) {
+        const nextTok = scaleResolved[i + 1];
+        const nextTrail = nextTok.match(/([,;:!?()[\]{}.'"]+)$/)?.[1] ?? "";
+        const nextCw = nextTok.slice(0, nextTrail.length ? nextTok.length - nextTrail.length : nextTok.length);
+        if (EN_DIGIT_MAP.has(nextCw) && nextCw !== "zero") {
+          compoundResolved.push(`${lead}${EN_TENS_VAL.get(cw) + Number(EN_DIGIT_MAP.get(nextCw))}${nextTrail}`);
+          i += 2;
+          continue;
+        }
+      }
+      compoundResolved.push(`${lead}${EN_TENS_VAL.get(cw)}${trail}`);
+      i += 1;
+      continue;
+    }
+    if (EN_ONES_VAL.has(cw) && EN_ONES_VAL.get(cw) >= 10) {
+      compoundResolved.push(`${lead}${EN_ONES_VAL.get(cw)}${trail}`);
+      i += 1;
+      continue;
+    }
+    compoundResolved.push(tok);
+    i += 1;
+  }
+
+  // Pass 1: Tokenize & translate dot-joined spoken runs, hyphen-joined spoken segments, and English digits
   const rawTokens = compoundResolved
     .join(" ")
     .split(/(\s+|[,;:!?()[\]{}])/u)
     .filter((t) => t.length > 0);
 
-  const isDigitOrSpokenDigit = (tok) => {
-    const cleaned = tok.replace(/^[.'"`-]+|[.'"`-]+$/g, "");
-    if (/^\d+$/.test(cleaned) || EN_DIGIT_MAP.has(cleaned)) return true;
-    if (cleaned.includes("-")) {
-      const parts = cleaned.split("-").filter((p) => p.length > 0);
-      return parts.length >= 2 && parts.every((p) => /^\d+$/.test(p) || EN_DIGIT_MAP.has(p) || p === "oh");
-    }
-    return false;
-  };
-
-  const mappedTokens = rawTokens.map((tok, idx) => {
+  const mappedTokens = rawTokens.map((tok) => {
     if (/^\s+$/.test(tok) || /^[,;:!?()[\]{}]$/.test(tok)) return tok;
 
     const leadMatch = tok.match(/^([.'"`]+)/);
@@ -543,15 +575,34 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     const trailPunct = trailMatch ? trailMatch[1] : "";
     const core = tok.slice(leadPunct.length, trailPunct.length ? tok.length - trailPunct.length : tok.length);
 
+    // Unspaced dotted initials (e.g. "a.l.i.c.e" -> "alice") or dot-joined spoken digits ("five.five.five.zero.one.four.two" -> "5550142")
+    if (core.includes(".")) {
+      const dParts = core.split(".").filter((p) => p.length > 0);
+      if (dParts.length >= 3) {
+        if (dParts.every((p) => /^[a-z]$/i.test(p))) {
+          return leadPunct + dParts.join("") + trailPunct;
+        }
+        if (dParts.every((p) => EN_DIGIT_MAP.has(p) || p === "oh" || /^\d+$/.test(p)) && dParts.some((p) => p !== "oh")) {
+          return leadPunct + dParts.map((p) => (p === "oh" ? "0" : EN_DIGIT_MAP.get(p) ?? p)).join("") + trailPunct;
+        }
+      }
+    }
+
+    // Hyphen-joined spoken segments (single-char / digit / spoken-punctuator OR multi-letter with spoken punctuator like sk-underscore-synth-underscore-9821)
     if (core.includes("-")) {
       const parts = core.split("-").filter((p) => p.length > 0);
-      if (
-        parts.length >= 2 &&
-        parts.every((p) => p.length === 1 || SPOKEN_PUNCT_MAP.has(p) || EN_DIGIT_MAP.has(p) || p === "oh" || /^\d+$/.test(p))
-      ) {
-        // Resolve "oh" inside hyphenated digit runs (e.g. "oh-one")
-        const hasDigitPart = parts.some((p) => EN_DIGIT_MAP.has(p) || /^\d+$/.test(p));
-        if (!parts.includes("oh") || hasDigitPart) {
+      const hasSpokenPunct = parts.some((p) => SPOKEN_PUNCT_MAP.has(p));
+      const allSpellParts = parts.every(
+        (p) => p.length === 1 || SPOKEN_PUNCT_MAP.has(p) || EN_DIGIT_MAP.has(p) || p === "oh" || /^\d+$/.test(p)
+      );
+      const allIdentOrPunct =
+        hasSpokenPunct &&
+        parts.length >= 3 &&
+        parts.every((p) => SPOKEN_PUNCT_MAP.has(p) || EN_DIGIT_MAP.has(p) || p === "oh" || /^[a-z0-9]+$/i.test(p));
+
+      if (parts.length >= 2 && (allSpellParts || allIdentOrPunct)) {
+        const hasNonOhDigit = parts.some((p) => EN_DIGIT_MAP.has(p) || /^\d+$/.test(p));
+        if (!parts.includes("oh") || hasNonOhDigit) {
           return (
             leadPunct +
             parts
@@ -566,27 +617,54 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     if (EN_DIGIT_MAP.has(core)) {
       return leadPunct + EN_DIGIT_MAP.get(core) + trailPunct;
     }
-    if (core === "oh") {
-      let prevWord = "";
-      for (let j = idx - 1; j >= 0; j -= 1) {
-        if (!/^\s+$/.test(rawTokens[j]) && !/^[,;:!?()[\]{}]$/.test(rawTokens[j])) {
-          prevWord = rawTokens[j].replace(/^[.'"`]+|[.'"`]+$/g, "");
-          break;
-        }
-      }
-      let nextWord = "";
-      for (let j = idx + 1; j < rawTokens.length; j += 1) {
-        if (!/^\s+$/.test(rawTokens[j]) && !/^[,;:!?()[\]{}]$/.test(rawTokens[j])) {
-          nextWord = rawTokens[j].replace(/^[.'"`]+|[.'"`]+$/g, "");
-          break;
-        }
-      }
-      if (isDigitOrSpokenDigit(prevWord) || isDigitOrSpokenDigit(nextWord)) {
-        return `${leadPunct}0${trailPunct}`;
-      }
-    }
     return tok;
   });
+
+  // Pass 1b: Resolve chained "oh" across contiguous digit/oh/separator clusters (e.g. "oh-oh-oh dash oh-oh dash oh-one-nine-nine" or "oh oh oh - oh oh - oh 1 9 9")
+  const isOhToken = (t) => {
+    const c = t.replace(/^[.'"`]+|[.'"`]+$/g, "");
+    if (c === "oh") return true;
+    if (c.includes("-")) {
+      const ps = c.split("-").filter(Boolean);
+      return ps.length >= 2 && ps.every((p) => p === "oh" || /^\d+$/.test(p));
+    }
+    return false;
+  };
+  const isDigitOrSepClusterToken = (t) => {
+    if (/^\s+$/.test(t) || /^[,;:!?()[\]{}]$/.test(t)) return true;
+    const c = t.replace(/^[.'"`]+|[.'"`]+$/g, "");
+    return (
+      c === "-" ||
+      c === "dash" ||
+      c === "hyphen" ||
+      /^\d+$/.test(c) ||
+      isOhToken(t)
+    );
+  };
+  const hasRealDigit = (t) => /\d/.test(t);
+
+  for (let i = 0; i < mappedTokens.length; ) {
+    if (isDigitOrSepClusterToken(mappedTokens[i]) && !/^\s+$/.test(mappedTokens[i])) {
+      let j = i;
+      let sawDigit = false;
+      let sawOh = false;
+      while (j < mappedTokens.length && isDigitOrSepClusterToken(mappedTokens[j])) {
+        if (hasRealDigit(mappedTokens[j])) sawDigit = true;
+        if (isOhToken(mappedTokens[j])) sawOh = true;
+        j += 1;
+      }
+      if (sawDigit && sawOh) {
+        for (let k = i; k < j; k += 1) {
+          if (isOhToken(mappedTokens[k])) {
+            mappedTokens[k] = mappedTokens[k].replace(/\boh\b/g, "0").replace(/-/g, "");
+          }
+        }
+      }
+      i = j;
+      continue;
+    }
+    i += 1;
+  }
 
   // Pass 2: Collapse spaced spelled-out runs (including dotted initials like "a. l. i. c. e." or "M. R. N.")
   const words = mappedTokens
@@ -722,7 +800,7 @@ export function sinkLeaksEntity(sinkText, entity) {
   const canonNeedleCompact = normalizeTextForMatch(entity.canonical_value).replace(/[\s\-_]+/g, "");
   if (!isPureNumericEntity && canonNeedleCompact.length >= 6) {
     const chars = Array.from(canonNeedleCompact).map(escapeRegex);
-    const flexPattern = chars.join("[\\s\\-_]{0,2}");
+    const flexPattern = chars.join("[\\s\\-_]{0,4}");
     const flexRe = new RegExp(`(?<![a-z0-9])${flexPattern}(?![a-z0-9])`, "iu");
     if (flexRe.test(cleanSink) || flexRe.test(canonSink)) {
       return true;
@@ -1514,7 +1592,7 @@ export function parseCliArgs(argv) {
     } else if (arg === "--check-baseline") {
       opts.checkBaseline = true;
     } else if (arg === "--references" || arg === "--predictions" || arg === "--format" || arg === "--profile") {
-      if (i + 1 >= argv.length || argv[i + 1].startsWith("--") || argv[i + 1] === "-h") {
+      if (i + 1 >= argv.length || (argv[i + 1].startsWith("-") && argv[i + 1] !== "-")) {
         throw new Error(`Flag ${arg} requires a value`);
       }
       const val = argv[i + 1];

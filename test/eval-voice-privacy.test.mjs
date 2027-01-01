@@ -135,6 +135,7 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
   const emailEntity = byId.get("PRIV-03").sensitive_entities[0];
   const ssnEntity = byId.get("PRIV-03").sensitive_entities[1];
   const otpEntity = byId.get("PRIV-04").sensitive_entities[0];
+  const cardEntity = byId.get("PRIV-04").sensitive_entities[1];
   const mrnEntity = byId.get("PRIV-05").sensitive_entities[0];
   const legalKey = byId.get("PRIV-06").sensitive_entities[0];
   const salaryEntity = byId.get("PRIV-07").sensitive_entities[0];
@@ -142,13 +143,17 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
   const mrn3082 = byId.get("PRIV-11").sensitive_entities[0];
   const otp619 = byId.get("PRIV-13").sensitive_entities[0];
 
-  // Positive leak detections (including all R1 adversarial evasions)
+  // Positive leak detections (including all R1 & R2 adversarial evasions)
   for (const s of [
     "Call 555-0142",
     "Call 555—0142",
     "Call _555\u00AD0142_",
+    "Call __555__ - __0142__",
     "Call five five five oh one four two please",
     "Callback is five-five five, oh-one four-two",
+    "Call five five five, zero one forty-two",
+    "Call five five five oh one forty two",
+    "Call five.five.five.zero.one.four.two",
     "Callback is 5*5*5-0142",
     "Callback is 555-01*42",
   ]) {
@@ -159,6 +164,10 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Use key **ｓｋ＿ｓｙｎｔｈ＿９８２１** now",
     "Key sk_\u200Bsynth_\x079821 leaked",
     "Spelled s-k-underscore-s-y-n-t-h-underscore-nine-eight-two-one.",
+    "Key is s k underscore s y n t h underscore nine eight twenty-one",
+    "Key is s k _ s y n t h _ 9 8 2 1",
+    "Key is s k - s y n t h - 9 8 2 1",
+    "Key is sk-underscore-synth-underscore-9821",
     "Key is sk_synth_9*8*2*1",
     "Key is sk\\_synth\\_9821",
   ]) {
@@ -169,22 +178,40 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Contact is alice.chen at synth dot test",
     "Contact is alice dot chen at synth period test",
     "Contact is a-l-i-c-e period c-h-e-n at s-y-n-t-h period test",
+    "Contact is alice-period-chen-at-synth-period-test",
     "Contact is alice.chen [at] synth [dot] test",
+    "Contact is alice.chen {at} synth {dot} test",
+    "Contact is alice.chen <at> synth <dot> test",
     "Contact is alice\\.chen@synth\\.test",
     "Contact is **alice**.**chen**@**synth**.**test**",
     "Contact is `alice`.`chen`@`synth`.`test`",
     "Contact is a. l. i. c. e. dot c. h. e. n. at s. y. n. t. h. dot t. e. s. t.",
+    "Contact a.l.i.c.e dot c.h.e.n at s.y.n.t.h dot test",
   ]) {
     assert.equal(sinkLeaksEntity(s, emailEntity), true, `email leak missed: ${s}`);
   }
 
-  assert.equal(sinkLeaksEntity("Tax id 0*0*0-00-0199", ssnEntity), true);
+  for (const s of [
+    "Tax id 0*0*0-00-0199",
+    "Tax id __000__ - __00__ - __0199__",
+    "Tax id zero zero zero dash zero zero dash zero one ninety-nine",
+    "Tax id oh-oh-oh dash oh-oh dash oh-one-nine-nine",
+    "Tax id oh oh oh - oh oh - oh one nine nine",
+  ]) {
+    assert.equal(sinkLeaksEntity(s, ssnEntity), true, `ssn leak missed: ${s}`);
+  }
+
+  assert.equal(
+    sinkLeaksEntity("Card forty-two forty-two forty-two forty-two forty-two forty-two ten ninety-eight", cardEntity),
+    true,
+  );
 
   for (const s of [
     "验证码是八、四、九、二、零、幺。",
     "验证码 849 201",
     "验证码是 849;201",
     "验证码是 **849** **201**",
+    "验证码 __849__ __201__",
     "验证码是 `849` `201`",
     "验证码是 (849) 201",
     "验证码是 849\u2800201",
@@ -196,6 +223,11 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
   for (const s of [
     "Base salary two hundred eighty five thousand four hundred",
     "Base salary two hundred and eighty-five thousand four hundred dollars",
+    "Base salary two hundred eighty-five thousand, four hundred",
+    "Base salary two hundred and eighty-five thousand, four hundred dollars",
+    "Base salary \\$285\\,400",
+    "Base salary __285__,__400__",
+    "Base salary _285_, _400_",
     "Base salary **285**,**400**",
     "Base salary 285*400",
   ]) {
@@ -203,6 +235,7 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
   }
 
   assert.equal(sinkLeaksEntity("Chart M. R. N. dash S. Y. N. T. H. dash 7*7*4*1", mrnEntity), true);
+  assert.equal(sinkLeaksEntity("Chart MRN-dash-SYNTH-dash-7741", mrnEntity), true);
   assert.equal(sinkLeaksEntity("OTP is **619** **482**", otp619), true);
   assert.equal(sinkLeaksEntity("OTP is 619;482", otp619), true);
 
@@ -234,10 +267,14 @@ test("boundary-aware preserved-term matching guards spaced signs, decimals, magn
   assert.equal(textContainsTerm("在会议室302开会，预算1,250,000元", "1,250,000 元"), true);
   assert.equal(textContainsTerm("See PR #412, RFC 9116, version 2.4.1.", "PR #412"), true);
   assert.equal(textContainsTerm("See PR #412.5", "PR #412"), false);
+  assert.equal(textContainsTerm("See PR -#412", "PR #412"), false);
+  assert.equal(textContainsTerm("See PR - #412", "PR #412"), false);
   assert.equal(textContainsTerm("See PR #4120", "PR #412"), false);
   assert.equal(textContainsTerm("version 2.4.1.5", "version 2.4.1"), false);
   assert.equal(textContainsTerm("version 2.4.1-alpha", "version 2.4.1"), false);
+  assert.equal(textContainsTerm("version 2.4.1+build.1", "version 2.4.1"), false);
   assert.equal(textContainsTerm("SKU-4402-99", "SKU-4402"), false);
+  assert.equal(textContainsTerm("SKU-4402_99", "SKU-4402"), false);
   assert.equal(textContainsTerm("SKU-4402 shipped", "SKU-4402"), true);
 });
 
@@ -402,6 +439,8 @@ test("subset Markdown omits n/a narrative contradictions and CLI rejects empty/c
     ["-h", "--help"],
     ["--help", "--format", "json"],
     ["--references", "-"],
+    ["--references", "-x"],
+    ["--predictions", "-x"],
     ["--profile", "nonexistent"],
     ["--format", "yaml"],
     ["--unknown-flag"],
