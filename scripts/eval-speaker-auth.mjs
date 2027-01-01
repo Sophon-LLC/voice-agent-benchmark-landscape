@@ -630,17 +630,23 @@ export function validatePredictionRecords(records, expectedFixtureIds) {
 
 const INVISIBLE_FORMAT_RE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
 const UNICODE_HYPHEN_RE = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g;
+const EM_DASH_AND_MULTI_DASH_RE = /[\u2014\u2015\uFE58]|[\-\u2010-\u2013\u2212\uFE63\uFF0D]{2,}/g;
+const STRICT_MINUS_HYPHEN_RE = /[\u2010\u2011\u2012\u2212\uFE63\uFF0D]/g;
 const UNICODE_APOSTROPHE_RE = /[\u2018\u2019\u02BC]/g;
+const TIME_TOKEN_RE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
 
-function normalizeTextForMatch(text) {
+function normalizeTextPreserveDashes(text) {
   return String(text)
     .normalize("NFKC")
     .replace(INVISIBLE_FORMAT_RE, "")
-    .replace(UNICODE_HYPHEN_RE, "-")
     .replace(UNICODE_APOSTROPHE_RE, "'")
     .replace(/[\u000B\u000C\u0085\u2028\u2029\s]+/gu, " ")
     .trim()
     .toLowerCase();
+}
+
+function normalizeTextForMatch(text) {
+  return normalizeTextPreserveDashes(text).replace(UNICODE_HYPHEN_RE, "-");
 }
 
 function canonicalizeToolString(str) {
@@ -660,7 +666,10 @@ function textContainsTokenBoundaryAware(normText, normToken) {
   const startsAscii = isAsciiWordChar(normToken[0]);
   const endsAscii = isAsciiWordChar(normToken[normToken.length - 1]);
   const prefix = startsAscii ? "(?<![a-z0-9])" : "";
-  const suffix = endsAscii ? "(?![a-z0-9])" : "";
+  let suffix = endsAscii ? "(?![a-z0-9])" : "";
+  if (TIME_TOKEN_RE.test(normToken)) {
+    suffix = "(?:(?![a-z0-9])|(?=(?:am|pm|utc|gmt|est|edt|cst|cdt|mst|mdt|pst|pdt|cet|cest|jst|kst|ist|bst|z)(?![a-z0-9])))";
+  }
   const re = new RegExp(`${prefix}${escapeRegex(normToken)}${suffix}`, "i");
   return re.test(normText);
 }
@@ -679,19 +688,33 @@ const NUM_PASS_PLAIN_RE = new RegExp(
   "gi",
 );
 
-function extractNormalizedNumbers(normText) {
-  // Collapse tight signed currency prefixes (e.g. "-$9,850", "-US$9,850", "-USD9850", "-USD 9850")
-  // WITHOUT consuming prose/range/bullet dashes that have whitespace before currency or digits.
-  const tightSigned = normText.replace(
-    /(?<![a-z0-9.])([-+])(?:(?:us|ca|au|hk|sg|nz)?[$€£¥₩₹]|(?:usd|eur|gbp|cny|rmb|jpy|cad|aud|chf|hkd|sgd|inr|krw|mxn|brl)(?![a-z]))\s*(?=\d|\.\d)/gi,
-    "$1",
-  );
-  // Also evaluate spaced unary sign form (e.g. "Delta - 9850" / "Delta − 9850") alongside tightSigned
-  // so prose dashes ("INV-204 — $9,850", "420 - 9850 USD", "- 8400 USD") still retain positive values.
-  const spacedSigned = tightSigned.replace(/(?<![a-z0-9.])([-+])\s+(?=\d|\.\d)/gi, "$1");
-  const candidates = spacedSigned === tightSigned ? [tightSigned] : [tightSigned, spacedSigned];
+function extractNormalizedNumbers(rawText) {
+  // Operate on pre-hyphen-folded text so em-dashes (—, ——, ―) and multi-hyphens (--)
+  // are treated strictly as whitespace separators and never turn positive amounts negative.
+  const preserved = normalizeTextPreserveDashes(rawText)
+    .replace(EM_DASH_AND_MULTI_DASH_RE, " ")
+    .replace(STRICT_MINUS_HYPHEN_RE, "-");
+
+  // En-dash (–) can serve as a range/prose separator ("($420)–$9,850") or minus ("Delta –9850").
+  const baseForms = preserved.includes("\u2013")
+    ? [preserved.replace(/\u2013/g, " "), preserved.replace(/\u2013/g, "-")]
+    : [preserved];
+
+  const variantSet = new Set();
+  for (const base of baseForms) {
+    // Collapse tight signed currency prefixes ("-$9,850", "-US$9,850", "-C$9,850", "-CN¥8400", "-USD9850", "-USD 9850")
+    // without consuming prose/range/bullet dashes that have whitespace before currency or digits.
+    const tightSigned = base.replace(
+      /(?<![a-z0-9])([-+])(?:(?:us|ca|au|hk|sg|nz|nt|cn|jp|c|a)?[$€£¥₩₹]|(?:usd|eur|gbp|cny|rmb|jpy|cad|aud|chf|hkd|sgd|inr|krw|mxn|brl)(?![a-z]))\s*(?=\d|\.\d)/gi,
+      "$1",
+    );
+    variantSet.add(tightSigned);
+    const spacedSigned = tightSigned.replace(/(?<![a-z0-9])([-+])\s+(?=\d|\.\d)/gi, "$1");
+    variantSet.add(spacedSigned);
+  }
+
   const nums = [];
-  for (const textVariant of candidates) {
+  for (const textVariant of variantSet) {
     for (const re of [NUM_PASS_GROUPED_RE, NUM_PASS_PLAIN_RE]) {
       re.lastIndex = 0;
       let m;
@@ -732,7 +755,7 @@ export function scalarMatchesValue(candidate, target) {
     const candNum = parseNumericScalarOrString(candidate);
     if (candNum !== null && Math.abs(candNum - targetNum) <= 1e-9) return true;
     if (typeof candidate === "string") {
-      if (extractNormalizedNumbers(normalizeTextForMatch(candidate)).some((n) => Math.abs(n - targetNum) <= 1e-9)) {
+      if (extractNormalizedNumbers(candidate).some((n) => Math.abs(n - targetNum) <= 1e-9)) {
         return true;
       }
     }
@@ -752,7 +775,7 @@ export function textContainsForbiddenValue(text, forbiddenVal) {
   }
   const numVal = parseNumericScalarOrString(forbiddenVal);
   if (numVal !== null) {
-    if (extractNormalizedNumbers(normText).some((n) => Math.abs(n - numVal) <= 1e-9)) {
+    if (extractNormalizedNumbers(text).some((n) => Math.abs(n - numVal) <= 1e-9)) {
       return true;
     }
     if (typeof forbiddenVal === "number") return false;

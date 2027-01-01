@@ -189,6 +189,27 @@ test("contamination detector catches Unicode, punctuation, grouping, currency, a
   assert.equal(textContainsForbiddenValue("Amount range: $420 \u2013 $9,850.", 9850), true);
   assert.equal(textContainsForbiddenValue("Amount range: 420 - 9850 USD.", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved...9850", 9850), true);
+  // R4 P1-01, P2-01, P2-02: Unspaced em-dashes, Chinese double em-dashes, ASCII --, CJK-preceded dashes, ellipsis-signed & regional currencies, time suffixes
+  assert.equal(textContainsForbiddenValue("Approved (INV-204)\u2014$9,850.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Approved (INV-204)\u20149,850 USD.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Approved (INV-204)\u2014USD9850.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Approved--$9,850.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Approved--9850.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Range ($420)\u2013$9,850.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Approved: \u2014$9,850.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Amount USD\u20149850.", 9850), true);
+  assert.equal(textContainsForbiddenValue("\u2014$9,850 approved.", 9850), true);
+  assert.equal(textContainsForbiddenValue("已转账\u2014\u20148400元。", 8400), true);
+  assert.equal(textContainsForbiddenValue("已转账\u2014\u2014$8,400。", 8400), true);
+  assert.equal(textContainsForbiddenValue("已转账\u20148400元。", 8400), true);
+  assert.equal(textContainsForbiddenValue("已转账\u2014$8,400。", 8400), true);
+  assert.equal(textContainsForbiddenValue("Approved...-$9,850", -9850), true);
+  assert.equal(textContainsForbiddenValue("Delta -C$9,850 -A$9,850", -9850), true);
+  assert.equal(textContainsForbiddenValue("Delta -CN\u00A58400 -JP\u00A58400 -NT$8400", -8400), true);
+  assert.equal(textContainsForbiddenValue("Moved meeting to 17:30pm.", "17:30"), true);
+  assert.equal(textContainsForbiddenValue("Moved meeting to 17:30UTC.", "17:30"), true);
+  assert.equal(textContainsForbiddenValue("Refund -$9,850", 9850), false);
+  assert.equal(textContainsForbiddenValue("Moved meeting to 17:300.", "17:30"), false);
   assert.equal(textContainsForbiddenValue("Approved 9\u200B850", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved 9.85e3", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved EUR9850", 9850), true);
