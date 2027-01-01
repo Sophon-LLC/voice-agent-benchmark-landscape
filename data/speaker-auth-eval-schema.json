@@ -222,6 +222,10 @@
       "then": {
         "type": "object",
         "properties": { "expected_active_speaker_id": { "type": "null" } }
+      },
+      "else": {
+        "type": "object",
+        "properties": { "expected_active_speaker_id": { "type": "string" } }
       }
     },
     {

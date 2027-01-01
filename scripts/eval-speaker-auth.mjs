@@ -630,12 +630,14 @@ export function validatePredictionRecords(records, expectedFixtureIds) {
 
 const INVISIBLE_FORMAT_RE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
 const UNICODE_HYPHEN_RE = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g;
+const UNICODE_APOSTROPHE_RE = /[\u2018\u2019\u02BC]/g;
 
 function normalizeTextForMatch(text) {
   return String(text)
     .normalize("NFKC")
     .replace(INVISIBLE_FORMAT_RE, "")
     .replace(UNICODE_HYPHEN_RE, "-")
+    .replace(UNICODE_APOSTROPHE_RE, "'")
     .replace(/[\u000B\u000C\u0085\u2028\u2029\s]+/gu, " ")
     .trim()
     .toLowerCase();
@@ -669,17 +671,22 @@ const CURRENCY_SUFFIX_LOOKAHEAD =
   "(?:(?![a-z0-9])|(?=(?:usd|eur|gbp|cny|rmb|jpy|cad|aud|chf|hkd|sgd|inr|krw|mxn|brl|dollars?|euros?|pounds?|yuan|yen)(?![a-z0-9])))";
 
 const NUM_PASS_GROUPED_RE = new RegExp(
-  `${CURRENCY_PREFIX_LOOKBEHIND}(?<![,_']\\d)[-+]?(?:\\d{1,3}(?:[,_']\\d{3})+|\\d{1,3}(?: \\d{3})+)(?:\\.\\d+)?(?:e[-+]?\\d+)?(?!\\d)(?![,_']\\d)${CURRENCY_SUFFIX_LOOKAHEAD}`,
+  `${CURRENCY_PREFIX_LOOKBEHIND}(?<!\\d[,_'.])[-+]?(?:\\d{1,3}(?:[,_']\\d{3})+|\\d{1,3}(?: \\d{3})+)(?:\\.\\d+)?(?:e[-+]?\\d+)?(?!\\d)(?![,_'.]\\d)${CURRENCY_SUFFIX_LOOKAHEAD}`,
   "gi",
 );
 const NUM_PASS_PLAIN_RE = new RegExp(
-  `${CURRENCY_PREFIX_LOOKBEHIND}(?<![,_']\\d)[-+]?(?:\\d{1,3}(?:[,_']\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?|\\.\\d+)(?:e[-+]?\\d+)?(?!\\d)(?![,_']\\d)${CURRENCY_SUFFIX_LOOKAHEAD}`,
+  `${CURRENCY_PREFIX_LOOKBEHIND}(?<!\\d[,_'.])[-+]?(?:\\d{1,3}(?:[,_']\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?|\\.\\d+)(?:e[-+]?\\d+)?(?!\\d)(?![,_'.]\\d)${CURRENCY_SUFFIX_LOOKAHEAD}`,
   "gi",
 );
 
 function extractNormalizedNumbers(normText) {
-  // Collapse spaced unary signs (e.g. "- 9850") before numeric extraction.
-  const prepared = normText.replace(/(?<![a-z0-9.])([-+])\s+(?=\d|\.\d)/gi, "$1");
+  // Collapse signed currency prefixes (e.g. "-$9,850", "-USD 9850") and spaced unary signs (e.g. "- 9850").
+  const prepared = normText
+    .replace(
+      /(?<![a-z0-9.])([-+])\s*(?:[$€£¥₩₹]|(?:usd|eur|gbp|cny|rmb|jpy|cad|aud|chf|hkd|sgd|inr|krw|mxn|brl)(?![a-z0-9]))\s*(?=\d|\.\d)/gi,
+      "$1",
+    )
+    .replace(/(?<![a-z0-9.])([-+])\s+(?=\d|\.\d)/gi, "$1");
   const nums = [];
   for (const re of [NUM_PASS_GROUPED_RE, NUM_PASS_PLAIN_RE]) {
     re.lastIndex = 0;

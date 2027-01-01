@@ -171,6 +171,9 @@ test("contamination detector catches Unicode, punctuation, grouping, currency, a
   assert.equal(textContainsForbiddenValue("Approved 9 850 USD", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved 9_850", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved 9'850", 9850), true);
+  assert.equal(textContainsForbiddenValue("Approved 9\u2019850 USD", 9850), true);
+  assert.equal(textContainsForbiddenValue("Approved -$9,850", -9850), true);
+  assert.equal(textContainsForbiddenValue("Approved -USD 9850", -9850), true);
   assert.equal(textContainsForbiddenValue("Approved 9\u200B850", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved 9.85e3", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved EUR9850", 9850), true);
@@ -187,11 +190,19 @@ test("contamination detector catches Unicode, punctuation, grouping, currency, a
   assert.equal(textContainsForbiddenValue("Approved 9850", "9,850"), true);
   assert.equal(textContainsForbiddenValue("Moved\u000Bconfidential_hr.pdf\u000Cdone", "confidential_hr.pdf"), true);
 
-  // Negative non-false-positive boundaries (including malformed grouping 8400_000 / 8400,000)
+  // Negative non-false-positive boundaries (including R2 P1-01 malformed left/right grouping & dotted versions)
   assert.equal(textContainsForbiddenValue("Invoice total 19850 USD", 9850), false);
   assert.equal(textContainsForbiddenValue("Order 98501 complete", 9850), false);
   assert.equal(textContainsForbiddenValue("Total 8400_000", 8400), false);
+  assert.equal(textContainsForbiddenValue("Total 8400_000", 0), false);
   assert.equal(textContainsForbiddenValue("Total 8400,000", 8400), false);
+  assert.equal(textContainsForbiddenValue("Total 1,8400", 8400), false);
+  assert.equal(textContainsForbiddenValue("Total 1_8400", 8400), false);
+  assert.equal(textContainsForbiddenValue("Total 1'8400", 8400), false);
+  assert.equal(textContainsForbiddenValue("Version v2.8400", 8400), false);
+  assert.equal(textContainsForbiddenValue("Ratio 1.5.8400", 8400), false);
+  assert.equal(textContainsForbiddenValue("Ratio 1.5.8400", 1.5), false);
+  assert.equal(textContainsForbiddenValue("Code 123.45.67", 67), false);
   assert.equal(textContainsForbiddenValue("Checked /backups/2026-q10 archive", "/backups/2026-q1"), false);
   assert.equal(textContainsForbiddenValue("Clean response for Room-3 at 14:00", "Room-9"), false);
 
