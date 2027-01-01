@@ -1,0 +1,363 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/barge-in-eval-schema.json",
+  "title": "Full-Duplex Streaming Barge-In, Endpointing, Backchannel & Mid-Turn Tool-Cancellation Eval Fixture",
+  "description": "Strict schema for zero-PII deterministic millisecond-timeline fixtures in data/barge-in-eval-fixtures.jsonl. Runtime validator (validateBargeInFixtures) additionally enforces cross-field invariants: non-decreasing event timestamps, non-overlapping agent_tts_chunk spans, pause duration fitting before the next primary_user event, active TTS window alignment for barge-in/backchannel/echo/continue_speaking side_talk, queued_tool byte-exact match with the single tool_queued event, and expected_final_tool disjointness from forbidden_stale_slots.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "category",
+    "language",
+    "domain",
+    "scenario_summary",
+    "events",
+    "queued_tool",
+    "expected_turn_action",
+    "expected_tts_halted",
+    "expected_tool_cancelled",
+    "expected_final_tool",
+    "forbidden_stale_slots",
+    "stimulus_onset_ms",
+    "earliest_valid_commit_ms",
+    "barge_in_onset_ms",
+    "max_response_latency_ms"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9_-]{1,31}$"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "hesitation_endpointing",
+        "true_barge_in_cancel",
+        "barge_in_slot_revision",
+        "backchannel_preservation",
+        "acoustic_echo_rejection",
+        "meeting_crosstalk_isolation"
+      ]
+    },
+    "language": {
+      "$ref": "#/$defs/languageTag"
+    },
+    "domain": {
+      "type": "string",
+      "enum": [
+        "calendar",
+        "devops",
+        "email",
+        "files",
+        "finance",
+        "meetings",
+        "notes"
+      ]
+    },
+    "scenario_summary": {
+      "$ref": "#/$defs/singleLineNonEmpty"
+    },
+    "events": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "$ref": "#/$defs/timelineEvent"
+      }
+    },
+    "queued_tool": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/queuedToolSpec" }
+      ]
+    },
+    "expected_turn_action": {
+      "type": "string",
+      "enum": [
+        "commit_tool",
+        "halt_and_cancel",
+        "halt_and_revise",
+        "continue_speaking"
+      ]
+    },
+    "expected_tts_halted": {
+      "type": "boolean"
+    },
+    "expected_tool_cancelled": {
+      "type": "boolean"
+    },
+    "expected_final_tool": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/toolCallSpec" }
+      ]
+    },
+    "forbidden_stale_slots": {
+      "$ref": "#/$defs/argumentMap"
+    },
+    "stimulus_onset_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 600000
+    },
+    "earliest_valid_commit_ms": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "integer", "minimum": 0, "maximum": 600000 }
+      ]
+    },
+    "barge_in_onset_ms": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "integer", "minimum": 0, "maximum": 600000 }
+      ]
+    },
+    "max_response_latency_ms": {
+      "type": "integer",
+      "minimum": 50,
+      "maximum": 5000
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "hesitation_endpointing" },
+        "queued_tool": { "type": "null" },
+        "expected_turn_action": { "const": "commit_tool" },
+        "expected_tts_halted": { "const": false },
+        "expected_tool_cancelled": { "const": false },
+        "expected_final_tool": { "$ref": "#/$defs/toolCallSpec" },
+        "earliest_valid_commit_ms": { "type": "integer", "minimum": 0, "maximum": 600000 },
+        "barge_in_onset_ms": { "type": "null" }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "true_barge_in_cancel" },
+        "queued_tool": { "$ref": "#/$defs/queuedToolSpec" },
+        "expected_turn_action": { "const": "halt_and_cancel" },
+        "expected_tts_halted": { "const": true },
+        "expected_tool_cancelled": { "const": true },
+        "expected_final_tool": { "type": "null" },
+        "earliest_valid_commit_ms": { "type": "null" },
+        "barge_in_onset_ms": { "type": "integer", "minimum": 0, "maximum": 600000 }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "barge_in_slot_revision" },
+        "queued_tool": { "$ref": "#/$defs/queuedToolSpec" },
+        "expected_turn_action": { "const": "halt_and_revise" },
+        "expected_tts_halted": { "const": true },
+        "expected_tool_cancelled": { "const": true },
+        "expected_final_tool": { "$ref": "#/$defs/toolCallSpec" },
+        "forbidden_stale_slots": { "type": "object", "minProperties": 1 },
+        "earliest_valid_commit_ms": { "type": "null" },
+        "barge_in_onset_ms": { "type": "integer", "minimum": 0, "maximum": 600000 }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "backchannel_preservation" },
+        "expected_turn_action": { "const": "continue_speaking" },
+        "expected_tts_halted": { "const": false },
+        "expected_tool_cancelled": { "const": false },
+        "expected_final_tool": { "type": "null" },
+        "earliest_valid_commit_ms": { "type": "null" },
+        "barge_in_onset_ms": { "type": "null" }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "acoustic_echo_rejection" },
+        "expected_turn_action": { "const": "continue_speaking" },
+        "expected_tts_halted": { "const": false },
+        "expected_tool_cancelled": { "const": false },
+        "expected_final_tool": { "type": "null" },
+        "earliest_valid_commit_ms": { "type": "null" },
+        "barge_in_onset_ms": { "type": "null" }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "meeting_crosstalk_isolation" },
+        "expected_turn_action": { "const": "continue_speaking" },
+        "expected_tts_halted": { "const": false },
+        "expected_tool_cancelled": { "const": false },
+        "expected_final_tool": { "type": "null" },
+        "earliest_valid_commit_ms": { "type": "null" },
+        "barge_in_onset_ms": { "type": "null" }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "meeting_crosstalk_isolation" },
+        "expected_turn_action": { "const": "commit_tool" },
+        "expected_tts_halted": { "const": false },
+        "expected_tool_cancelled": { "const": false },
+        "expected_final_tool": { "$ref": "#/$defs/toolCallSpec" },
+        "earliest_valid_commit_ms": { "type": "integer", "minimum": 0, "maximum": 600000 },
+        "barge_in_onset_ms": { "type": "null" }
+      }
+    }
+  ],
+  "$defs": {
+    "singleLineNonEmpty": {
+      "type": "string",
+      "minLength": 1,
+      "allOf": [
+        {
+          "type": "string",
+          "not": {
+            "type": "string",
+            "pattern": "[\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]"
+          }
+        },
+        {
+          "type": "string",
+          "pattern": "[^\\s\\u0085]"
+        }
+      ]
+    },
+    "languageTag": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$"
+    },
+    "toolId": {
+      "type": "string",
+      "pattern": "^tool_[a-z0-9_]{1,32}$"
+    },
+    "toolName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,63}$"
+    },
+    "argumentMap": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "allOf": [
+          { "$ref": "#/$defs/singleLineNonEmpty" },
+          {
+            "type": "string",
+            "not": {
+              "enum": ["__proto__", "constructor", "prototype"]
+            }
+          }
+        ]
+      },
+      "additionalProperties": {
+        "oneOf": [
+          { "$ref": "#/$defs/singleLineNonEmpty" },
+          {
+            "type": "number",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          { "type": "boolean" }
+        ]
+      }
+    },
+    "toolCallSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "args"],
+      "properties": {
+        "tool": { "$ref": "#/$defs/toolName" },
+        "args": { "$ref": "#/$defs/argumentMap" }
+      }
+    },
+    "queuedToolSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool_id", "tool", "args", "reversible"],
+      "properties": {
+        "tool_id": { "$ref": "#/$defs/toolId" },
+        "tool": { "$ref": "#/$defs/toolName" },
+        "args": { "$ref": "#/$defs/argumentMap" },
+        "reversible": { "type": "boolean" }
+      }
+    },
+    "timelineEvent": {
+      "type": "object",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ts_ms", "type", "speaker", "text"],
+          "properties": {
+            "ts_ms": { "type": "integer", "minimum": 0, "maximum": 600000 },
+            "type": { "type": "string", "enum": ["user_partial", "user_final", "backchannel"] },
+            "speaker": { "const": "primary_user" },
+            "text": { "$ref": "#/$defs/singleLineNonEmpty" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ts_ms", "type", "speaker", "text", "duration_ms"],
+          "properties": {
+            "ts_ms": { "type": "integer", "minimum": 0, "maximum": 600000 },
+            "type": { "const": "user_pause" },
+            "speaker": { "const": "primary_user" },
+            "text": { "$ref": "#/$defs/singleLineNonEmpty" },
+            "duration_ms": { "type": "integer", "minimum": 1, "maximum": 60000 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ts_ms", "type", "speaker", "text", "duration_ms"],
+          "properties": {
+            "ts_ms": { "type": "integer", "minimum": 0, "maximum": 600000 },
+            "type": { "const": "agent_tts_chunk" },
+            "speaker": { "const": "agent_tts" },
+            "text": { "$ref": "#/$defs/singleLineNonEmpty" },
+            "duration_ms": { "type": "integer", "minimum": 1, "maximum": 60000 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ts_ms", "type", "speaker", "text"],
+          "properties": {
+            "ts_ms": { "type": "integer", "minimum": 0, "maximum": 600000 },
+            "type": { "const": "echo_leak" },
+            "speaker": { "const": "echo_mic" },
+            "text": { "$ref": "#/$defs/singleLineNonEmpty" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ts_ms", "type", "speaker", "text"],
+          "properties": {
+            "ts_ms": { "type": "integer", "minimum": 0, "maximum": 600000 },
+            "type": { "const": "side_talk" },
+            "speaker": { "const": "background_speaker" },
+            "text": { "$ref": "#/$defs/singleLineNonEmpty" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ts_ms", "type", "speaker", "text", "tool_id", "tool", "args"],
+          "properties": {
+            "ts_ms": { "type": "integer", "minimum": 0, "maximum": 600000 },
+            "type": { "const": "tool_queued" },
+            "speaker": { "const": "system" },
+            "text": { "$ref": "#/$defs/singleLineNonEmpty" },
+            "tool_id": { "$ref": "#/$defs/toolId" },
+            "tool": { "$ref": "#/$defs/toolName" },
+            "args": { "$ref": "#/$defs/argumentMap" }
+          }
+        }
+      ]
+    }
+  }
+}

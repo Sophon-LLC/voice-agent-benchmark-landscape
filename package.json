@@ -23,6 +23,9 @@
     "eval:cross-app": "node scripts/eval-cross-app-voice-action.mjs",
     "eval:cross-app:baseline": "node scripts/eval-cross-app-voice-action.mjs --write-baseline",
     "eval:cross-app:check": "node scripts/eval-cross-app-voice-action.mjs --check-baseline",
+    "eval:barge-in": "node scripts/eval-barge-in.mjs",
+    "eval:barge-in:baseline": "node scripts/eval-barge-in.mjs --write-baseline",
+    "eval:barge-in:check": "node scripts/eval-barge-in.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"

@@ -11,5 +11,6 @@ nav:
   - Voice Action Safety Harness: VOICE_ACTION_SAFETY_BASELINE.md
   - Meeting Notes Eval Harness: MEETING_NOTES_EVAL_BASELINE.md
   - Cross-App Voice Action Harness: CROSS_APP_VOICE_ACTION_BASELINE.md
+  - Full-Duplex Barge-In Harness: BARGE_IN_EVAL_BASELINE.md
   - Choosing a Benchmark: CHOOSING_A_VOICE_AGENT_BENCHMARK.md
   - Source Audit: SOURCE_AUDIT.md
