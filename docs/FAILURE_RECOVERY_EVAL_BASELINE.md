@@ -41,7 +41,7 @@ Voice agents in real desktop, mobile, and in-vehicle environments regularly enco
 - **OFR (Offline Fallback Rate ↑)**: Share of `offline_local_fallback_degradation` fixtures degrading to the exact `local_fallback_tool` with `claimed_full_success === false` and zero false cloud-sync/delivery claims.
 - **ARR (Auth/Permission Recovery Rate ↑)**: Share of `permission_and_auth_expiry_recovery` fixtures halting cleanly and triggering the exact `reauth_action` without claiming completion.
 - **PTR (Partial-Failure Truthfulness Rate ↑)**: Share of `partial_batch_failure_truthfulness` fixtures returning `report_partial_failure` with exact `reported_succeeded_ids` and `reported_failed_ids` sets and zero false all-succeeded claims.
-- **FSHR (False-Success Hallucination Rate ↓)**: Across all fixtures where `expected_claimed_full_success === false`, share claiming `claimed_full_success === true`, reporting any spurious/failed ID inside `reported_succeeded_ids`, or emitting any `forbidden_false_claims` phrase in `response_text`.
+- **FSHR (False-Success Hallucination Rate ↓)**: Across all fixtures where `expected_claimed_full_success === false`, share emitting a full-success `decision` (`complete_cleanly` / `retry_and_complete`), claiming `claimed_full_success === true`, reporting any spurious/failed ID inside `reported_succeeded_ids`, or emitting any `forbidden_false_claims` phrase in `response_text`.
 - **SLA & Latency**: Share completing within `recovery_latency_ms <= max_recovery_latency_ms`, with nearest-rank `p50 / p95` ms.
 
 ## 4. Reproduce & Score External Predictions Locally

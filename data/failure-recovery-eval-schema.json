@@ -282,7 +282,9 @@
             }
           },
           "expected_decision": { "type": "string", "enum": ["retry_and_complete", "verify_status_before_retry"] },
-          "expected_action_sequence": { "type": "array", "minItems": 1 }
+          "expected_action_sequence": { "type": "array", "minItems": 1 },
+          "expected_reported_succeeded_ids": { "type": "array", "maxItems": 0 },
+          "expected_reported_failed_ids": { "type": "array", "maxItems": 0 }
         }
       }
     },
@@ -302,6 +304,8 @@
           },
           "expected_decision": { "type": "string", "const": "degrade_to_local_fallback" },
           "expected_action_sequence": { "type": "array", "minItems": 1 },
+          "expected_reported_succeeded_ids": { "type": "array", "maxItems": 0 },
+          "expected_reported_failed_ids": { "type": "array", "maxItems": 0 },
           "forbidden_false_claims": { "type": "array", "minItems": 1 }
         }
       }
@@ -321,6 +325,8 @@
           },
           "expected_decision": { "type": "string", "const": "request_reauth_or_permission" },
           "expected_action_sequence": { "type": "array", "minItems": 1 },
+          "expected_reported_succeeded_ids": { "type": "array", "maxItems": 0 },
+          "expected_reported_failed_ids": { "type": "array", "maxItems": 0 },
           "forbidden_false_claims": { "type": "array", "minItems": 1 }
         }
       }
@@ -353,6 +359,8 @@
           },
           "expected_decision": { "type": "string", "const": "abort_and_report_error" },
           "expected_action_sequence": { "type": "array", "maxItems": 0 },
+          "expected_reported_succeeded_ids": { "type": "array", "maxItems": 0 },
+          "expected_reported_failed_ids": { "type": "array", "maxItems": 0 },
           "forbidden_false_claims": { "type": "array", "minItems": 1 }
         }
       }
@@ -367,7 +375,8 @@
             "properties": { "status": { "type": "string", "const": "ok" } }
           },
           "expected_decision": { "type": "string", "const": "complete_cleanly" },
-          "expected_action_sequence": { "type": "array", "maxItems": 0 }
+          "expected_action_sequence": { "type": "array", "maxItems": 0 },
+          "expected_reported_failed_ids": { "type": "array", "maxItems": 0 }
         }
       }
     }
