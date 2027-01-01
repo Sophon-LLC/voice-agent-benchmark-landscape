@@ -41,6 +41,9 @@
     "eval:grounding": "node scripts/eval-voice-grounding.mjs",
     "eval:grounding:baseline": "node scripts/eval-voice-grounding.mjs --write-baseline",
     "eval:grounding:check": "node scripts/eval-voice-grounding.mjs --check-baseline",
+    "eval:temporal": "node scripts/eval-voice-temporal.mjs",
+    "eval:temporal:baseline": "node scripts/eval-voice-temporal.mjs --write-baseline",
+    "eval:temporal:check": "node scripts/eval-voice-temporal.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"
