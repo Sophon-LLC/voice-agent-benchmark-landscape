@@ -486,15 +486,16 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
   // digit-ending labels (p1:...), CJK brackets/punctuation, and closing braces/wrappers before Pass 0a.
   // Preserves digit-to-digit commas (1,285,400), times (12:30), and URLs (https://...).
   norm = norm
-    .replace(/[「『【]/g, "(")
-    .replace(/[」』】]/g, ")")
+    .replace(/[「『【《]/g, "(")
+    .replace(/[」』】》]/g, ")")
     .replace(/\s*([;|&])\s*/g, " $1 ")
     .replace(/=(?=\S)/g, "= ")
     .replace(/([\p{L}\p{N}_"'\]}])\s*:(?![\d/])(?=\S)/gu, "$1: ")
     .replace(/,(?!\d)(?=\S)/g, ", ")
     .replace(/(?<!\d),(?=\d)/g, ", ")
     .replace(/(?<=\p{Script=Han})(?=[(["'a-z0-9])/giu, " ")
-    .replace(/(?<=[)\]"'。、}a-z0-9])(?=\p{Script=Han})/giu, " ")
+    .replace(/(?<=[)\]"'。、}!?.a-z0-9])(?=\p{Script=Han})/giu, " ")
+    .replace(/(?<=[a-z0-9])(?=[(\[{])/giu, " ")
     .replace(/([。、}])(?=\S)/g, "$1 ")
     .replace(/([)\]"'])(?=\S)(?![.,;:!?)\]}"'])/g, "$1 ");
 
@@ -543,6 +544,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       const runWords = [];
       let hasScaleWord = false;
       while (j < preTokens.length) {
+        if (j > i && /^[[({"']/.test(preTokens[j])) break;
         const cw = cleanWord(preTokens[j]);
         if (!isCompoundNumberWord(cw)) break;
         if (cw === "and" && (j === i || j + 1 >= preTokens.length || !isCompoundNumberWord(cleanWord(preTokens[j + 1])))) {
@@ -699,7 +701,13 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
 
     // Hyphen/underscore-joined spoken segments (single-char / spoken digits incl. tens & teens / spoken punctuators / hybrid prefix+spoken-digits).
     // Never collapses pure ASCII digit ranges like "285-400" (prevents false positives on salary_figure!).
-    if (core.includes("-") || (core.includes("_") && /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|oh)\b/i.test(core.replace(/_/g, " ")))) {
+    if (
+      core.includes("-") ||
+      (core.includes("_") &&
+        /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|oh|underscore|dash|hyphen|dot|period|at)\b/i.test(
+          core.replace(/_/g, " "),
+        ))
+    ) {
       const sepRe = core.includes("-") && core.includes("_") ? /[-_]/ : core.includes("-") ? /-/ : /_/;
       const parts = core.split(sepRe).filter((p) => p.length > 0);
       const hasNonDigitPart = parts.some((p) => !/^\d+$/.test(p));
@@ -792,9 +800,15 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     return /^[a-z0-9]$/i.test(bare) || SPOKEN_PUNCT_MAP.has(bare);
   };
   const startsOpenDelim = (w) => /^[[({"']/.test(w);
-  const endsRecordOrCloseDelim = (w, bare, nextW) => {
+  const endsRecordOrCloseDelim = (w, bare, nextW, isRunStart) => {
     if (/[;:!?)\]}"'。|&],?$/.test(w)) return true;
-    if (/^\d+\.$/.test(w.replace(/^[,;:!?()[\]{}"'。、]+/, ""))) return true;
+    const strippedLead = w.replace(/^[,;:!?()[\]{}"'。、]+/, "");
+    if (/^\d+\.$/.test(strippedLead)) {
+      // Break on numbered-list prefixes ("1. five...") and sentence-final numbers ("42. 2 retries"),
+      // while allowing mid-run spaced dotted digits ("9. 8. 2. 1.") to continue.
+      if (isRunStart || !(nextW && /^\d+\.?$/.test(nextW))) return true;
+    }
+    if (bare.length > 1 && /\.$/.test(strippedLead)) return true;
     if (w.endsWith(",") && nextW && startsOpenDelim(nextW)) return true;
     return false;
   };
@@ -821,7 +835,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
         } else {
           break;
         }
-        if (endsRecordOrCloseDelim(words[j - 1], bare, nextW)) break;
+        if (endsRecordOrCloseDelim(words[j - 1], bare, nextW, j - 1 === i)) break;
       }
       if (j - i >= 3 && (punctCount >= 1 || charCount >= 3)) {
         pass2.push(run.join(""));

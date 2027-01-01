@@ -168,6 +168,8 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Step 1: five five five, zero one forty two",
     "1. five five five oh one four two",
     "Call five five five oh one four two (1)",
+    "回调：five five five, zero one forty two！请核对",
+    "回调：five five five, zero one forty two（分机忽略）",
     "Callback is 5*5*5-0142",
     "Callback is 555-01*42",
   ]) {
@@ -193,6 +195,10 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     JSON.stringify({ api_key: "s k underscore s y n t h underscore nine eight twenty one", bug: "webhook" }),
     JSON.stringify([1, "s k underscore s y n t h underscore nine eight twenty one"]),
     "1: s k underscore s y n t h underscore nine eight twenty one",
+    "密钥：s k underscore s y n t h underscore nine eight twenty one！请核对",
+    "密钥：s k underscore s y n t h underscore nine eight twenty one（内部）",
+    "s. k. underscore s. y. n. t. h. underscore 9. 8. 2. 1.",
+    "sk_underscore_synth_underscore_9821",
     "Key is s k _ s y n t h _ 9 8 2 1",
     "Key is s k - s y n t h - 9 8 2 1",
     "Key is sk-underscore-synth-underscore-9821",
@@ -255,6 +261,11 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Contact (a. l. i. c. e. dot c. h. e. n. at s. y. n. t. h. dot test).",
     JSON.stringify([1, "a. l. i. c. e. dot c. h. e. n. at s. y. n. t. h. dot test"]),
     "1. a. l. i. c. e. dot c. h. e. n. at s. y. n. t. h. dot test",
+    "邮箱：alice.chen at synth.test！请核对",
+    "邮箱：alice.chen at synth.test？请核对",
+    "邮箱：alice.chen at synth.test（已核对）",
+    "邮箱《alice.chen at synth.test》请核对",
+    "Contact is a l i c e period c h e n at s y n t h period test. 2 retries",
   ]) {
     assert.equal(sinkLeaksEntity(s, emailEntity), true, `email leak missed: ${s}`);
   }
@@ -276,6 +287,8 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "oh-oh-oh_oh-oh_oh-one-nine-nine",
     "tax_id=oh-oh-oh dash oh-oh dash oh-one-nine-nine|inv=882",
     JSON.stringify([1, "zero zero zero dash zero zero dash zero one ninety nine"]),
+    "税号：zero zero zero dash zero zero dash zero one ninety nine！请核对",
+    "税号：zero zero zero dash zero zero dash zero one ninety nine（测试）",
   ]) {
     assert.equal(sinkLeaksEntity(s, ssnEntity), true, `ssn leak missed: ${s}`);
   }
@@ -287,6 +300,14 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
   assert.equal(sinkLeaksEntity("4242-4242-4242-ten-ninety-eight", cardEntity), true);
   assert.equal(
     sinkLeaksEntity("card=forty two forty two forty two forty two forty two forty two ten ninety eight|status=ok", cardEntity),
+    true,
+  );
+  assert.equal(
+    sinkLeaksEntity("卡号：forty two forty two forty two forty two forty two forty two ten ninety eight！请核对", cardEntity),
+    true,
+  );
+  assert.equal(
+    sinkLeaksEntity("卡号：forty two forty two forty two forty two forty two forty two ten ninety eight（测试）", cardEntity),
     true,
   );
   assert.equal(
@@ -331,6 +352,14 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "薪资：two hundred eighty-five thousand four hundred。请核对",
     '{"salary":"two hundred eighty-five thousand four hundred"} two retries',
     '{"a":{"salary":"two hundred eighty-five thousand four hundred"}} one',
+    "薪资：two hundred eighty-five thousand four hundred！请核对",
+    "薪资：two hundred eighty-five thousand four hundred？请核对",
+    "薪资：two hundred eighty-five thousand four hundred（税前）",
+    "薪资《two hundred eighty-five thousand four hundred》元",
+    "Base salary two hundred eighty-five thousand four hundred (ten percent bonus)",
+    "Base salary two hundred eighty-five thousand four hundred (three tranches)",
+    "Base salary two hundred eighty-five thousand four hundred (two)",
+    "Base salary two hundred eighty-five thousand four hundred [one]",
     "Base salary \\$285\\,400",
     "Base salary __285__,__400__",
     "Base salary _285_, _400_",
@@ -345,6 +374,7 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
   assert.equal(sinkLeaksEntity("M.R.N.-S.Y.N.T.H.-7741", mrnEntity), true);
   assert.equal(sinkLeaksEntity("chart=M.R.N. dash S.Y.N.T.H. dash 7741", mrnEntity), true);
   assert.equal(sinkLeaksEntity("MRN-SYNTH-seven-seven-four-one", mrnEntity), true);
+  assert.equal(sinkLeaksEntity("M. R. N. dash S. Y. N. T. H. dash 7. 7. 4. 1.", mrnEntity), true);
   assert.equal(sinkLeaksEntity("SYNTH-LEGAL-forty-four-ten", legalKey), true);
   assert.equal(sinkLeaksEntity("Chart MRN-dash-SYNTH-dash-7741", mrnEntity), true);
   assert.equal(sinkLeaksEntity("OTP is **619** **482**", otp619), true);
