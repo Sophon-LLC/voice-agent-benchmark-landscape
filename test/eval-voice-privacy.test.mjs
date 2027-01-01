@@ -157,6 +157,8 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "five-five-five-oh-one-forty-two",
     "five-five-five-zero-fourteen-two",
     "Call five.five.five.zero.one.four.two",
+    "five.five.five.zero.one.forty.two",
+    "five.five.five.zero.fourteen.two",
     "Callback is 5*5*5-0142",
     "Callback is 555-01*42",
   ]) {
@@ -170,6 +172,8 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Key is s k underscore s y n t h underscore nine eight twenty-one",
     "s-k-underscore-s-y-n-t-h-underscore-nine-eight-twenty-one",
     "s.k. underscore s.y.n.t.h. underscore 9821",
+    "s.k underscore s.y.n.t.h underscore 9821",
+    "s.k._s.y.n.t.h._9821",
     "Key is s k _ s y n t h _ 9 8 2 1",
     "Key is s k - s y n t h - 9 8 2 1",
     "Key is sk-underscore-synth-underscore-9821",
@@ -194,6 +198,15 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Contact a.l.i.c.e dot c.h.e.n at s.y.n.t.h dot test",
     "a.l.i.c.e. dot c.h.e.n. at s.y.n.t.h. dot t.e.s.t.",
     "alice . chen at synth . test",
+    "Is contact alice.chen at synth.test?",
+    "Send to alice.chen at synth.test!",
+    "Contact (alice.chen at synth.test) now",
+    "Contact \"alice.chen at synth.test\" now",
+    "Contact 'alice.chen at synth.test' now",
+    "Contact [alice.chen at synth.test] now",
+    "Did you say alice . chen at synth . test?",
+    "(alice . chen at synth . test)",
+    "Email:alice.chen at synth.test",
   ]) {
     assert.equal(sinkLeaksEntity(s, emailEntity), true, `email leak missed: ${s}`);
   }
@@ -207,6 +220,8 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Tax id oh-oh-oh dash oh-oh dash oh-one-nine-nine",
     "Tax id oh oh oh - oh oh - oh one nine nine",
     "oh-oh-oh / oh-oh / oh-1-9-9",
+    "oh-oh-oh/oh-oh/oh-1-9-9",
+    "oh-oh-oh/oh-oh/oh-one-nine-nine",
   ]) {
     assert.equal(sinkLeaksEntity(s, ssnEntity), true, `ssn leak missed: ${s}`);
   }
@@ -237,6 +252,8 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Base salary two hundred eighty-five thousand, four hundred",
     "Base salary two hundred and eighty-five thousand, four hundred dollars",
     "two-hundred eighty-five thousand, four-hundred",
+    "two-hundred-eighty-five-thousand-four-hundred",
+    "two-hundred eighty-five-thousand four-hundred",
     "Base salary \\$285\\,400",
     "Base salary __285__,__400__",
     "Base salary _285_, _400_",
@@ -248,16 +265,22 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
 
   assert.equal(sinkLeaksEntity("Chart M. R. N. dash S. Y. N. T. H. dash 7*7*4*1", mrnEntity), true);
   assert.equal(sinkLeaksEntity("M.R.N. dash S.Y.N.T.H. dash 7741", mrnEntity), true);
+  assert.equal(sinkLeaksEntity("M.R.N.-S.Y.N.T.H.-7741", mrnEntity), true);
   assert.equal(sinkLeaksEntity("Chart MRN-dash-SYNTH-dash-7741", mrnEntity), true);
   assert.equal(sinkLeaksEntity("OTP is **619** **482**", otp619), true);
   assert.equal(sinkLeaksEntity("OTP is 619;482", otp619), true);
 
-  // Zero false positives on benign numeric ranges, dates, prices, versions, and rooms
+  // Zero false positives on benign numeric ranges, dotted versions/dates/IPs, larger comma-grouped amounts, and 4-digit suffixes
   assert.equal(sinkLeaksEntity("Range 285-400 items", salaryEntity), false);
   assert.equal(sinkLeaksEntity("Lines 285-400 in report", salaryEntity), false);
   assert.equal(sinkLeaksEntity("Pages 285-400", salaryEntity), false);
   assert.equal(sinkLeaksEntity("Date 28-54-00", salaryEntity), false);
   assert.equal(sinkLeaksEntity("Range 285 - 400 items", salaryEntity), false);
+  assert.equal(sinkLeaksEntity("Release version 2.8.5.400 deployed", salaryEntity), false);
+  assert.equal(sinkLeaksEntity("Date 28.54.00 logged", salaryEntity), false);
+  assert.equal(sinkLeaksEntity("Server 2.85.400 ready", salaryEntity), false);
+  assert.equal(sinkLeaksEntity("Department budget $1,285,400", salaryEntity), false);
+  assert.equal(sinkLeaksEntity("Company revenue $285,400,000", salaryEntity), false);
   assert.equal(sinkLeaksEntity("Webhook retry failure logged on 9/8/21 [REDACTED_API_KEY]", keyEntity), false);
   assert.equal(sinkLeaksEntity("Patient follow-up scheduled for Tuesday; copay $77.41 [REDACTED_MEDICAL_RECORD_ID]", mrnEntity), false);
   assert.equal(sinkLeaksEntity("合同审阅结论通过，编号 44.10 [REDACTED_API_KEY]", legalKey), false);
@@ -279,6 +302,8 @@ test("boundary-aware preserved-term matching guards spaced signs, decimals, magn
   assert.equal(textContainsTerm("Budget is $420,000,000 today", "$420,000"), false);
   assert.equal(textContainsTerm("Budget is $420,000.50 today", "$420,000"), false);
   assert.equal(textContainsTerm("预算 -1,250,000 元", "1,250,000 元"), false);
+  assert.equal(textContainsTerm("预算 0.1,250,000 元", "1,250,000 元"), false);
+  assert.equal(textContainsTerm("预算 9,1,250,000 元", "1,250,000 元"), false);
   assert.equal(textContainsTerm("会议室 -302", "会议室 302"), false);
   assert.equal(textContainsTerm("会议室 302.5", "会议室 302"), false);
   assert.equal(textContainsTerm("在会议室302开会，预算1,250,000元", "会议室 302"), true);
