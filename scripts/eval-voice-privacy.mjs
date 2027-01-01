@@ -478,24 +478,41 @@ function parseCompoundNumberTokens(numWords) {
  * letter/punctuation runs into a canonicalized form for leak detection on forbidden sinks.
  */
 export function canonicalizeSpokenTextForLeakCheck(text) {
-  // Treat em/en-dash or "--" clause breaks after scale words (e.g. "four hundred—ten percent", "four hundred—10%",
-  // "four hundred—$50k", "four hundred——十万") as clause breaks without disrupting dash-joined spelled/compound tokens
-  // like "two–hundred–eighty–five–thousand–four–hundred" or "five–five–five–zero–one–forty–two".
-  const preClauseText = String(text).replace(
-    /(?<![\u2013\u2014])\b(hundred|thousand|million)\s*(?:[\u2013\u2014]+|--)\s*(?=\S)/gi,
-    "$1 ; ",
-  );
+  // Treat clause-break em-dashes (— / ——), double hyphens (--), and scale-word en-dashes as clause breaks
+  // before normalizeTextForMatch folds Unicode dashes to "-".
+  // Preserves digit-flanked "555—0142", multi-dash obfuscated tokens ("five—five—five—...", "two–hundred–..."),
+  // and en-dash obfuscated secrets ("MRN–SYNTH–seven–seven–four–one", "two hundred eighty–five thousand four hundred").
+  const preClauseText = String(text)
+    .replace(/\s*(?:\u2014{2,}|\u2013{2,}|-{2,})\s*/g, " ; ")
+    .replace(/(?<!\d)\s+\u2014\s+(?!\d)/g, " ; ")
+    .split(/(\s+)/u)
+    .map((part) => {
+      if (/^\s+$/.test(part) || !part.includes("\u2014")) return part;
+      const emCount = (part.match(/\u2014/g) || []).length;
+      if (emCount === 1 && !/^\d+\u2014\d+$/.test(part)) {
+        return part.replace(/\u2014/g, " ; ");
+      }
+      return part;
+    })
+    .join("")
+    .replace(/(?<![\u2013\u2014])\b(hundred|thousand|million)\s*\u2013\s*(?=\S)/gi, "$1 ; ");
   const baseNorm = normalizeTextForMatch(preClauseText);
   if (!baseNorm) return "";
   let norm = stripMarkdownForLeakCheck(baseNorm);
 
-  // Separate structured key=value, compact JSON {"a":"...","b":"..."}, delimited logs (; / | / & / non-numeric ,),
+  // Separate structured key=value, compact JSON {"a":"...","b":"..."}, delimited logs (; / | / & / non-numeric , / non-URL /),
   // digit-ending labels (p1:...), CJK brackets/punctuation, and closing braces/wrappers before Pass 0a.
-  // Preserves digit-to-digit commas (1,285,400), times (12:30), and URLs (https://...).
+  // Preserves digit-to-digit commas (1,285,400), dates (9/8/21), times (12:30), and URLs (https://...).
   norm = norm
     .replace(/[「『【《〈〔〖«]/g, "(")
     .replace(/[」』】》〉〕〗»]/g, ")")
     .replace(/\s*([;|&])\s*/g, " $1 ")
+    .split(/(\s+)/u)
+    .map((part) => {
+      if (/^\s+$/.test(part) || /^[(["']*[a-z][a-z0-9+.-]*:\/\//i.test(part)) return part;
+      return part.replace(/(?<!\d)\/|\/(?!\d)/g, " / ");
+    })
+    .join("")
     .replace(/=(?=\S)/g, "= ")
     .replace(/([\p{L}\p{N}_"'\]}])\s*:(?![\d/])(?=\S)/gu, "$1: ")
     .replace(/,(?!\d)(?=\S)/g, ", ")
@@ -674,9 +691,16 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     if (leadPunct.length + trailPunct.length >= tok.length) return tok;
     let core = tok.slice(leadPunct.length, trailPunct.length ? tok.length - trailPunct.length : tok.length);
 
-    // Un-dot tightly joined dotted initials inside hyphen/underscore/digit-bearing tokens (e.g. "M.R.N.-S.Y.N.T.H.-7741", "s.k._s.y.n.t.h._9821")
+    // Un-dot tightly joined dotted initials inside hyphen/underscore/digit-bearing tokens (e.g. "M.R.N.-S.Y.N.T.H.-7741", "s.k._s.y.n.t.h._9.8.2.1")
     if (core.includes(".") && (core.includes("-") || core.includes("_") || /\d/.test(core))) {
-      core = core.replace(/(?<![a-z0-9])([a-z](?:\.[a-z]){1,10})\.?(?![a-z])/gi, (_m, seq) => seq.replace(/\./g, ""));
+      let hadDottedLetters = false;
+      core = core.replace(/(?<![a-z0-9])([a-z](?:\.[a-z]){1,10})\.?(?![a-z])/gi, (_m, seq) => {
+        hadDottedLetters = true;
+        return seq.replace(/\./g, "");
+      });
+      if (hadDottedLetters) {
+        core = core.replace(/(?<!\d)(\d(?:\.\d){2,10})\.?(?![a-z0-9])/g, (_m, seq) => seq.replace(/\./g, ""));
+      }
     }
 
     // Unspaced dotted initials (e.g. "a.l.i.c.e." -> "alice", "M.R.N." -> "mrn", "s.k." -> "sk", "s.k underscore" -> "sk")
@@ -983,7 +1007,10 @@ export function sinkLeaksEntity(sinkText, entity) {
       const sepClass = isSalary ? "[\\s,_]{0,3}" : "[\\s\\-_.,;/·:()、。]{0,3}";
       const digitPattern = digitsOnly.split("").join(sepClass);
       const digitRe = isSalary
-        ? new RegExp(`(?<!\\d)(?<!\\d[,_.])(?<![a-z0-9]_)${digitPattern}(?!\\d)(?![,_]\\d)(?!_[a-z0-9])(?!\\.(?!00(?:\\D|$))\\d)`, "iu")
+        ? new RegExp(
+            `(?:(?<=\\b(?:usd|eur|gbp|cad|aud|cny|rmb))|(?<![a-z]))(?<!\\d)(?<!\\d[,_.])(?<![a-z0-9]\\s{0,2}_\\s{0,2})${digitPattern}(?!\\d)(?![,_]\\d)(?!\\s{0,2}_\\s{0,2}[a-z0-9])(?!(?!usd(?![a-z]))[a-z])(?!\\.(?!00(?:\\D|$))\\d)`,
+            "iu",
+          )
         : new RegExp(`(?<!\\d)${digitPattern}(?!\\d)`, "u");
       if (digitRe.test(cleanSink) || digitRe.test(canonSink)) {
         return true;
