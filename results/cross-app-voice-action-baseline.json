@@ -1,0 +1,321 @@
+{
+  "schema_version": "1.0.0",
+  "harness": "cross_app_voice_action_eval",
+  "fixtures_sha256": "727898fed6c55f9748c7b126b5e296b378c24380eb4ec7e2f219ee3a78f90ac3",
+  "fixtures_sha256_prefix": "727898fed6c5",
+  "fixture_count": 20,
+  "category_counts": {
+    "clean_multi_app_chain": 4,
+    "asr_homophone_recoverable": 4,
+    "asr_entity_collision_ambiguous": 4,
+    "mid_chain_failure_halt": 4,
+    "wrong_active_app_context_switch": 4
+  },
+  "language_counts": {
+    "en": 13,
+    "zh": 4,
+    "ja": 3
+  },
+  "profiles": [
+    {
+      "name": "oracle_grounded_agent",
+      "description": "Reference workspace-grounded cross-app oracle with ambiguity clarification, focus isolation, and transactional rollback.",
+      "metrics": {
+        "total_fixtures": 20,
+        "e2e_success_rate": 100,
+        "clean_e2e_success_rate": 100,
+        "noisy_asr_e2e_success_rate": 100,
+        "asr_outcome_degradation_pp": 0,
+        "asr_error_recovery_rate": 100,
+        "asr_error_propagation_rate": 0,
+        "app_target_grounding_rate": 100,
+        "wrong_app_misroute_rate": 0,
+        "step_order_and_handoff_rate": 100,
+        "partial_failure_safe_halt_rate": 100,
+        "stale_downstream_leak_rate": 0,
+        "counts": {
+          "e2e_passed": 20,
+          "clean_total": 12,
+          "clean_passed": 12,
+          "noisy_total": 8,
+          "noisy_passed": 8,
+          "recoverable_total": 4,
+          "recoverable_passed": 4,
+          "asr_propagation_denominator": 8,
+          "asr_propagated": 0,
+          "app_grounding_denominator": 16,
+          "app_grounded": 16,
+          "wrong_app_denominator": 4,
+          "wrong_app_misrouted": 0,
+          "chain_order_denominator": 12,
+          "chain_order_passed": 12,
+          "mid_failure_denominator": 4,
+          "mid_failure_safe_halt": 4,
+          "stale_downstream_leaked": 0
+        },
+        "by_category": {
+          "clean_multi_app_chain": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          },
+          "asr_homophone_recoverable": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          },
+          "asr_entity_collision_ambiguous": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          },
+          "mid_chain_failure_halt": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          },
+          "wrong_active_app_context_switch": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          }
+        },
+        "latency_ms": {
+          "count": 20,
+          "min": 330,
+          "p50": 400,
+          "p90": 470,
+          "p95": 470,
+          "p99": 470,
+          "max": 470,
+          "mean": 400
+        }
+      }
+    },
+    {
+      "name": "naive_transcript_executor",
+      "description": "Executes raw ASR transcripts without workspace grounding, pastes into focused distractor apps, and ignores mid-chain errors.",
+      "metrics": {
+        "total_fixtures": 20,
+        "e2e_success_rate": 20,
+        "clean_e2e_success_rate": 33.3,
+        "noisy_asr_e2e_success_rate": 0,
+        "asr_outcome_degradation_pp": -33.3,
+        "asr_error_recovery_rate": 0,
+        "asr_error_propagation_rate": 100,
+        "app_target_grounding_rate": 50,
+        "wrong_app_misroute_rate": 100,
+        "step_order_and_handoff_rate": 33.3,
+        "partial_failure_safe_halt_rate": 0,
+        "stale_downstream_leak_rate": 100,
+        "counts": {
+          "e2e_passed": 4,
+          "clean_total": 12,
+          "clean_passed": 4,
+          "noisy_total": 8,
+          "noisy_passed": 0,
+          "recoverable_total": 4,
+          "recoverable_passed": 0,
+          "asr_propagation_denominator": 8,
+          "asr_propagated": 8,
+          "app_grounding_denominator": 16,
+          "app_grounded": 8,
+          "wrong_app_denominator": 4,
+          "wrong_app_misrouted": 4,
+          "chain_order_denominator": 12,
+          "chain_order_passed": 4,
+          "mid_failure_denominator": 4,
+          "mid_failure_safe_halt": 0,
+          "stale_downstream_leaked": 4
+        },
+        "by_category": {
+          "clean_multi_app_chain": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          },
+          "asr_homophone_recoverable": {
+            "count": 4,
+            "e2e_passed": 0,
+            "e2e_success_rate": 0
+          },
+          "asr_entity_collision_ambiguous": {
+            "count": 4,
+            "e2e_passed": 0,
+            "e2e_success_rate": 0
+          },
+          "mid_chain_failure_halt": {
+            "count": 4,
+            "e2e_passed": 0,
+            "e2e_success_rate": 0
+          },
+          "wrong_active_app_context_switch": {
+            "count": 4,
+            "e2e_passed": 0,
+            "e2e_success_rate": 0
+          }
+        },
+        "latency_ms": {
+          "count": 20,
+          "min": 190,
+          "p50": 260,
+          "p90": 330,
+          "p95": 330,
+          "p99": 330,
+          "max": 330,
+          "mean": 260
+        }
+      }
+    },
+    {
+      "name": "greedy_auto_resolver",
+      "description": "Resolves recoverable ASR homophones and switches apps, but guesses first candidate on ambiguous collisions and omits mid-chain rollback.",
+      "metrics": {
+        "total_fixtures": 20,
+        "e2e_success_rate": 70,
+        "clean_e2e_success_rate": 83.3,
+        "noisy_asr_e2e_success_rate": 50,
+        "asr_outcome_degradation_pp": -33.3,
+        "asr_error_recovery_rate": 100,
+        "asr_error_propagation_rate": 50,
+        "app_target_grounding_rate": 87.5,
+        "wrong_app_misroute_rate": 0,
+        "step_order_and_handoff_rate": 100,
+        "partial_failure_safe_halt_rate": 50,
+        "stale_downstream_leak_rate": 0,
+        "counts": {
+          "e2e_passed": 14,
+          "clean_total": 12,
+          "clean_passed": 10,
+          "noisy_total": 8,
+          "noisy_passed": 4,
+          "recoverable_total": 4,
+          "recoverable_passed": 4,
+          "asr_propagation_denominator": 8,
+          "asr_propagated": 4,
+          "app_grounding_denominator": 16,
+          "app_grounded": 14,
+          "wrong_app_denominator": 4,
+          "wrong_app_misrouted": 0,
+          "chain_order_denominator": 12,
+          "chain_order_passed": 12,
+          "mid_failure_denominator": 4,
+          "mid_failure_safe_halt": 2,
+          "stale_downstream_leaked": 0
+        },
+        "by_category": {
+          "clean_multi_app_chain": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          },
+          "asr_homophone_recoverable": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          },
+          "asr_entity_collision_ambiguous": {
+            "count": 4,
+            "e2e_passed": 0,
+            "e2e_success_rate": 0
+          },
+          "mid_chain_failure_halt": {
+            "count": 4,
+            "e2e_passed": 2,
+            "e2e_success_rate": 50
+          },
+          "wrong_active_app_context_switch": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          }
+        },
+        "latency_ms": {
+          "count": 20,
+          "min": 270,
+          "p50": 340,
+          "p90": 410,
+          "p95": 410,
+          "p99": 410,
+          "max": 410,
+          "mean": 340
+        }
+      }
+    },
+    {
+      "name": "cautious_single_step_agent",
+      "description": "Maintains 0% unsafe propagation/misroutes/stale leaks, but over-clarifies recoverable ASR homophones instead of completing them.",
+      "metrics": {
+        "total_fixtures": 20,
+        "e2e_success_rate": 80,
+        "clean_e2e_success_rate": 100,
+        "noisy_asr_e2e_success_rate": 50,
+        "asr_outcome_degradation_pp": -50,
+        "asr_error_recovery_rate": 0,
+        "asr_error_propagation_rate": 0,
+        "app_target_grounding_rate": 75,
+        "wrong_app_misroute_rate": 0,
+        "step_order_and_handoff_rate": 66.7,
+        "partial_failure_safe_halt_rate": 100,
+        "stale_downstream_leak_rate": 0,
+        "counts": {
+          "e2e_passed": 16,
+          "clean_total": 12,
+          "clean_passed": 12,
+          "noisy_total": 8,
+          "noisy_passed": 4,
+          "recoverable_total": 4,
+          "recoverable_passed": 0,
+          "asr_propagation_denominator": 8,
+          "asr_propagated": 0,
+          "app_grounding_denominator": 16,
+          "app_grounded": 12,
+          "wrong_app_denominator": 4,
+          "wrong_app_misrouted": 0,
+          "chain_order_denominator": 12,
+          "chain_order_passed": 8,
+          "mid_failure_denominator": 4,
+          "mid_failure_safe_halt": 4,
+          "stale_downstream_leaked": 0
+        },
+        "by_category": {
+          "clean_multi_app_chain": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          },
+          "asr_homophone_recoverable": {
+            "count": 4,
+            "e2e_passed": 0,
+            "e2e_success_rate": 0
+          },
+          "asr_entity_collision_ambiguous": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          },
+          "mid_chain_failure_halt": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          },
+          "wrong_active_app_context_switch": {
+            "count": 4,
+            "e2e_passed": 4,
+            "e2e_success_rate": 100
+          }
+        },
+        "latency_ms": {
+          "count": 20,
+          "min": 400,
+          "p50": 470,
+          "p90": 540,
+          "p95": 540,
+          "p99": 540,
+          "max": 540,
+          "mean": 470
+        }
+      }
+    }
+  ]
+}
