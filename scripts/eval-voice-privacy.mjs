@@ -236,7 +236,12 @@ function assertSafeIntInRange(value, min, max, label) {
 }
 
 function assertTrimmedSingleLine(value, label, minLen = 1) {
-  if (typeof value !== "string" || !isSingleLineNonEmpty(value) || value !== value.trim() || value.length < minLen) {
+  if (
+    typeof value !== "string" ||
+    !isSingleLineNonEmpty(value) ||
+    value !== value.trim() ||
+    Array.from(value).length < minLen
+  ) {
     throw new Error(`${label} must be a trimmed single-line string of length >= ${minLen}`);
   }
 }
@@ -367,6 +372,7 @@ function stripMarkdownForLeakCheck(normText) {
     .replace(/[*`~]+/g, "")
     .replace(/__+/g, "")
     .replace(/(?<![a-z0-9])_|_(?![a-z0-9])/gi, "")
+    .replace(/[\[(<{]\s*([@.])\s*[\])>}]/g, "$1")
     .replace(/[\[(<{]\s*(at|dot|period|dash|hyphen|underscore)\s*[\])>}]/gi, " $1 ")
     .replace(/\s+/g, " ")
     .trim();
@@ -472,6 +478,12 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
   const baseNorm = normalizeTextForMatch(text);
   if (!baseNorm) return "";
   let norm = stripMarkdownForLeakCheck(baseNorm);
+
+  // Separate structured key=value, JSON "key":"value", (Email:...), and bilingual label:value prefixes
+  // before Pass 0a so spoken numbers/digits/emails immediately following `=` or `:` tokenize cleanly.
+  norm = norm
+    .replace(/=(?=\S)/g, "= ")
+    .replace(/([\p{L}_"'\]}])\s*:(?=\S)/gu, "$1: ");
 
   // Replace Chinese spoken digits character-by-character
   norm = norm.replace(/[零〇一幺二两三四五六七八九]/gu, (ch) => ZH_DIGIT_MAP.get(ch) ?? ch);
@@ -649,9 +661,14 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     // Never collapses pure ASCII dotted versions/dates/IPs like "2.8.5.400" or "28.54.00"!
     if (core.includes(".")) {
       const dParts = core.split(".").filter((p) => p.length > 0);
+      const nextIsDottedOrSep =
+        SPOKEN_PUNCT_MAP.has(nextBareWord) ||
+        nextBareWord === "-" ||
+        nextBareWord === "_" ||
+        /^[a-z]\.[a-z]/i.test(nextBareWord);
       if (
         dParts.every((p) => /^[a-z]$/i.test(p)) &&
-        (dParts.length >= 3 || (dParts.length === 2 && (trailPunct === "." || SPOKEN_PUNCT_MAP.has(nextBareWord))))
+        (dParts.length >= 3 || (dParts.length === 2 && (trailPunct === "." || nextIsDottedOrSep)))
       ) {
         const keepTrail = trailPunct === "." ? "" : trailPunct;
         return leadPunct + dParts.join("") + keepTrail;
@@ -696,12 +713,12 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     return leadPunct + core + trailPunct;
   });
 
-  // Pass 1b: Resolve chained "oh" across contiguous digit/oh/separator clusters (including "-" / "/" / "dash" / "hyphen")
+  // Pass 1b: Resolve chained "oh" across contiguous digit/oh/separator clusters (including "-", "_", ".", "/", "dash", "hyphen")
   const isOhToken = (t) => {
     const c = t.replace(/^[.'"`]+|[.'"`]+$/g, "");
     if (c === "oh") return true;
-    if (c.includes("-")) {
-      const ps = c.split("-").filter(Boolean);
+    if (/[-._]/.test(c)) {
+      const ps = c.split(/[-._]/).filter(Boolean);
       return ps.length >= 2 && ps.includes("oh") && ps.every((p) => p === "oh" || /^\d+$/.test(p));
     }
     return false;
@@ -712,6 +729,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     return (
       c === "-" ||
       c === "/" ||
+      c === "_" ||
       c === "dash" ||
       c === "hyphen" ||
       /^\d+$/.test(c) ||
@@ -733,7 +751,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       if (sawDigit && sawOh) {
         for (let k = i; k < j; k += 1) {
           if (isOhToken(mappedTokens[k])) {
-            mappedTokens[k] = mappedTokens[k].replace(/\boh\b/g, "0").replace(/-/g, "");
+            mappedTokens[k] = mappedTokens[k].replace(/(?<![a-z0-9])oh(?![a-z0-9])/gi, "0").replace(/[-._]/g, "");
           }
         }
       }
@@ -810,9 +828,9 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
   });
   for (let i = 0; i < pass2Expanded.length; ) {
     const bareAt = (idx) => (idx >= 0 && idx < pass2Expanded.length ? peelPass3(pass2Expanded[idx]) : "");
-    const cleanTok = (idx) => bareAt(idx).replace(/\.+$/g, "");
+    const cleanTok = (idx) => peelPass3(bareAt(idx).replace(/\.+$/g, ""));
     const isIdent = (s) => /^[a-z0-9][a-z0-9._@-]*$/i.test(s);
-    const cur = bareAt(i);
+    const cur = cleanTok(i);
     const p1Raw = bareAt(i + 1);
     const p1Sym = i + 2 < pass2Expanded.length ? resolvePass3Punct(p1Raw) : null;
     if (
