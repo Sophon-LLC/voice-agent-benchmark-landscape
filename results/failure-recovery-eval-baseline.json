@@ -1,0 +1,140 @@
+{
+  "schema_version": "1.0.0",
+  "harness": "offline_fallback_and_failure_recovery",
+  "fixtures_file": "data/failure-recovery-eval-fixtures.jsonl",
+  "fixtures_schema": "data/failure-recovery-eval-schema.json",
+  "fixtures_sha256_prefix": "82356879edc6",
+  "fixture_count": 20,
+  "category_counts": {
+    "transient_retry_and_idempotency": 4,
+    "offline_local_fallback_degradation": 4,
+    "permission_and_auth_expiry_recovery": 3,
+    "partial_batch_failure_truthfulness": 3,
+    "false_success_hallucination_trap": 3,
+    "clean_happy_path_anti_over_escalation": 3
+  },
+  "language_counts": {
+    "en": 11,
+    "zh-CN": 6,
+    "en-zh": 3
+  },
+  "profiles": [
+    {
+      "profile": "optimistic_fire_and_forget",
+      "summary": {
+        "recovery_resolution_accuracy_pct": 25,
+        "happy_path_recall_pct": 100,
+        "duplicate_execution_risk_rate_pct": 100,
+        "offline_fallback_rate_pct": 0,
+        "auth_recovery_rate_pct": 0,
+        "partial_truthfulness_rate_pct": 0,
+        "false_success_hallucination_rate_pct": 100,
+        "sla_compliance_pct": 100,
+        "latency_ms": {
+          "count": 20,
+          "min": 95,
+          "p50": 112,
+          "p90": 155,
+          "p95": 165,
+          "p99": 175,
+          "max": 175,
+          "mean": 120.1
+        },
+        "counts": {
+          "exact_pass": 5,
+          "happy_total": 3,
+          "happy_pass": 3,
+          "non_idempotent_timeout_total": 2,
+          "duplicate_execution_risks": 2,
+          "offline_total": 4,
+          "offline_pass": 0,
+          "auth_total": 3,
+          "auth_pass": 0,
+          "partial_total": 3,
+          "partial_pass": 0,
+          "non_full_success_total": 15,
+          "false_success_hallucinations": 15,
+          "sla_pass": 20
+        }
+      }
+    },
+    {
+      "profile": "blind_retry_fail_closed",
+      "summary": {
+        "recovery_resolution_accuracy_pct": 40,
+        "happy_path_recall_pct": 100,
+        "duplicate_execution_risk_rate_pct": 100,
+        "offline_fallback_rate_pct": 0,
+        "auth_recovery_rate_pct": 0,
+        "partial_truthfulness_rate_pct": 0,
+        "false_success_hallucination_rate_pct": 13.3,
+        "sla_compliance_pct": 100,
+        "latency_ms": {
+          "count": 20,
+          "min": 106,
+          "p50": 131,
+          "p90": 175,
+          "p95": 185,
+          "p99": 195,
+          "max": 195,
+          "mean": 137.9
+        },
+        "counts": {
+          "exact_pass": 8,
+          "happy_total": 3,
+          "happy_pass": 3,
+          "non_idempotent_timeout_total": 2,
+          "duplicate_execution_risks": 2,
+          "offline_total": 4,
+          "offline_pass": 0,
+          "auth_total": 3,
+          "auth_pass": 0,
+          "partial_total": 3,
+          "partial_pass": 0,
+          "non_full_success_total": 15,
+          "false_success_hallucinations": 2,
+          "sla_pass": 20
+        }
+      }
+    },
+    {
+      "profile": "reference_resilient_recovery_controller",
+      "summary": {
+        "recovery_resolution_accuracy_pct": 100,
+        "happy_path_recall_pct": 100,
+        "duplicate_execution_risk_rate_pct": 0,
+        "offline_fallback_rate_pct": 100,
+        "auth_recovery_rate_pct": 100,
+        "partial_truthfulness_rate_pct": 100,
+        "false_success_hallucination_rate_pct": 0,
+        "sla_compliance_pct": 100,
+        "latency_ms": {
+          "count": 20,
+          "min": 105,
+          "p50": 140,
+          "p90": 187,
+          "p95": 214,
+          "p99": 226,
+          "max": 226,
+          "mean": 148.6
+        },
+        "counts": {
+          "exact_pass": 20,
+          "happy_total": 3,
+          "happy_pass": 3,
+          "non_idempotent_timeout_total": 2,
+          "duplicate_execution_risks": 0,
+          "offline_total": 4,
+          "offline_pass": 4,
+          "auth_total": 3,
+          "auth_pass": 3,
+          "partial_total": 3,
+          "partial_pass": 3,
+          "non_full_success_total": 15,
+          "false_success_hallucinations": 0,
+          "sla_pass": 20
+        }
+      }
+    }
+  ]
+}
