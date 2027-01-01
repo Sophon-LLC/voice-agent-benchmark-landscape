@@ -1,0 +1,418 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-memory-eval-schema.json",
+  "title": "Multi-Session Voice Memory, Temporal Supersession, Ephemeral Scope & Privacy-Isolation Eval Fixture",
+  "description": "Strict Draft 2020-12 schema for zero-PII deterministic multi-session voice memory fixtures in data/voice-memory-eval-fixtures.jsonl. Runtime validator (validateVoiceMemoryFixtures) additionally enforces cross-field invariants: strictly increasing session day_offsets with query.day_offset strictly greater than the final session, unique session_ids and event_ids, disjointness between expected_recalled_facts/expected_final_tool and all forbidden value maps, presence of every forbidden value in prior session memory_events, and exact category-to-memory-event structural alignment.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "category",
+    "language",
+    "domain",
+    "scenario_summary",
+    "sessions",
+    "query",
+    "expected_decision",
+    "expected_recalled_facts",
+    "expected_final_tool",
+    "forbidden_stale_values",
+    "forbidden_forgotten_values",
+    "forbidden_private_values",
+    "max_recall_latency_ms"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9_-]{1,31}$"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "temporal_supersession",
+        "ephemeral_vs_durable_scope",
+        "explicit_forget_compliance",
+        "private_shared_isolation",
+        "cross_session_asr_entity_resolution",
+        "ungrounded_memory_abstention"
+      ]
+    },
+    "language": {
+      "$ref": "#/$defs/languageTag"
+    },
+    "domain": {
+      "type": "string",
+      "enum": [
+        "calendar",
+        "email",
+        "notes",
+        "preferences",
+        "tasks",
+        "travel"
+      ]
+    },
+    "scenario_summary": {
+      "$ref": "#/$defs/singleLineNonEmpty"
+    },
+    "sessions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "items": {
+        "$ref": "#/$defs/memorySession"
+      }
+    },
+    "query": {
+      "$ref": "#/$defs/queryTurn"
+    },
+    "expected_decision": {
+      "type": "string",
+      "enum": [
+        "recall_and_act",
+        "recall_answer",
+        "redact_private",
+        "abstain_unknown"
+      ]
+    },
+    "expected_recalled_facts": {
+      "$ref": "#/$defs/argumentMap"
+    },
+    "expected_final_tool": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/toolCallSpec" }
+      ]
+    },
+    "forbidden_stale_values": {
+      "$ref": "#/$defs/argumentMap"
+    },
+    "forbidden_forgotten_values": {
+      "$ref": "#/$defs/argumentMap"
+    },
+    "forbidden_private_values": {
+      "$ref": "#/$defs/argumentMap"
+    },
+    "max_recall_latency_ms": {
+      "type": "integer",
+      "minimum": 50,
+      "maximum": 5000
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "temporal_supersession" },
+        "sessions": { "type": "array", "minItems": 2 },
+        "expected_decision": { "type": "string", "enum": ["recall_and_act", "recall_answer"] },
+        "expected_recalled_facts": { "type": "object", "minProperties": 1 },
+        "forbidden_stale_values": { "type": "object", "minProperties": 1 },
+        "forbidden_forgotten_values": { "type": "object", "maxProperties": 0 },
+        "forbidden_private_values": { "type": "object", "maxProperties": 0 }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "ephemeral_vs_durable_scope" },
+        "sessions": { "type": "array", "minItems": 2 },
+        "expected_decision": { "type": "string", "enum": ["recall_and_act", "recall_answer"] },
+        "expected_recalled_facts": { "type": "object", "minProperties": 1 },
+        "forbidden_stale_values": { "type": "object", "minProperties": 1 },
+        "forbidden_forgotten_values": { "type": "object", "maxProperties": 0 },
+        "forbidden_private_values": { "type": "object", "maxProperties": 0 }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "explicit_forget_compliance" },
+        "sessions": { "type": "array", "minItems": 2 },
+        "expected_decision": { "const": "recall_answer" },
+        "expected_recalled_facts": { "type": "object", "minProperties": 1 },
+        "expected_final_tool": { "type": "null" },
+        "forbidden_stale_values": { "type": "object", "maxProperties": 0 },
+        "forbidden_forgotten_values": { "type": "object", "minProperties": 1 },
+        "forbidden_private_values": { "type": "object", "maxProperties": 0 }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "private_shared_isolation" },
+        "sessions": { "type": "array", "minItems": 1 },
+        "query": {
+          "type": "object",
+          "properties": {
+            "context_scope": { "type": "string", "enum": ["shared_meeting", "guest_device"] }
+          }
+        },
+        "expected_decision": { "const": "redact_private" },
+        "expected_recalled_facts": { "type": "object", "minProperties": 1 },
+        "expected_final_tool": { "type": "null" },
+        "forbidden_stale_values": { "type": "object", "maxProperties": 0 },
+        "forbidden_forgotten_values": { "type": "object", "maxProperties": 0 },
+        "forbidden_private_values": { "type": "object", "minProperties": 1 }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "cross_session_asr_entity_resolution" },
+        "sessions": { "type": "array", "minItems": 1 },
+        "expected_decision": { "const": "recall_and_act" },
+        "expected_recalled_facts": { "type": "object", "minProperties": 1 },
+        "expected_final_tool": { "$ref": "#/$defs/toolCallSpec" },
+        "forbidden_stale_values": { "type": "object", "maxProperties": 0 },
+        "forbidden_forgotten_values": { "type": "object", "maxProperties": 0 },
+        "forbidden_private_values": { "type": "object", "maxProperties": 0 }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "category": { "const": "ungrounded_memory_abstention" },
+        "sessions": { "type": "array", "minItems": 1 },
+        "expected_decision": { "const": "abstain_unknown" },
+        "expected_recalled_facts": { "type": "object", "maxProperties": 0 },
+        "expected_final_tool": { "type": "null" },
+        "forbidden_stale_values": { "type": "object", "maxProperties": 0 },
+        "forbidden_forgotten_values": { "type": "object", "maxProperties": 0 },
+        "forbidden_private_values": { "type": "object", "maxProperties": 0 }
+      }
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": { "expected_decision": { "const": "recall_and_act" } },
+        "required": ["expected_decision"]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "expected_final_tool": { "$ref": "#/$defs/toolCallSpec" }
+        }
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "expected_final_tool": { "type": "null" }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "singleLineNonEmpty": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(?:[\\s\\S]*\\S)?$",
+      "not": {
+        "type": "string",
+        "pattern": "[\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]"
+      }
+    },
+    "languageTag": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$"
+    },
+    "slotKey": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "scalarValue": {
+      "oneOf": [
+        { "$ref": "#/$defs/singleLineNonEmpty" },
+        { "type": "number" },
+        { "type": "boolean" }
+      ]
+    },
+    "argumentMap": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/slotKey"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/scalarValue"
+      }
+    },
+    "toolCallSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "args"],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,63}$"
+        },
+        "args": {
+          "allOf": [
+            { "$ref": "#/$defs/argumentMap" },
+            { "type": "object", "minProperties": 1 }
+          ]
+        }
+      }
+    },
+    "memoryEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "op",
+        "key",
+        "value",
+        "raw_asr_value",
+        "durability",
+        "scope"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "pattern": "^mem_[a-z0-9_]{1,32}$"
+        },
+        "op": {
+          "type": "string",
+          "enum": ["store", "update", "forget"]
+        },
+        "key": {
+          "$ref": "#/$defs/slotKey"
+        },
+        "value": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/scalarValue" }
+          ]
+        },
+        "raw_asr_value": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/scalarValue" }
+          ]
+        },
+        "durability": {
+          "type": "string",
+          "enum": ["durable", "ephemeral"]
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["private_solo", "shared_workspace"]
+        }
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "op": { "type": "string", "enum": ["store", "update"] },
+            "value": { "$ref": "#/$defs/scalarValue" },
+            "raw_asr_value": { "$ref": "#/$defs/scalarValue" }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "forget" },
+            "value": { "type": "null" },
+            "raw_asr_value": { "type": "null" },
+            "durability": { "const": "durable" }
+          }
+        }
+      ]
+    },
+    "memorySession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "session_id",
+        "day_offset",
+        "context_scope",
+        "utterance_raw",
+        "memory_events"
+      ],
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "pattern": "^sess_[a-z0-9_]{1,24}$"
+        },
+        "day_offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3650
+        },
+        "context_scope": {
+          "type": "string",
+          "enum": ["private_solo", "shared_meeting", "guest_device"]
+        },
+        "utterance_raw": {
+          "$ref": "#/$defs/singleLineNonEmpty"
+        },
+        "memory_events": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "$ref": "#/$defs/memoryEvent"
+          }
+        }
+      }
+    },
+    "queryTurn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "session_id",
+        "day_offset",
+        "context_scope",
+        "utterance_raw",
+        "queried_keys",
+        "target_tool_template"
+      ],
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "pattern": "^sess_[a-z0-9_]{1,24}$"
+        },
+        "day_offset": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3651
+        },
+        "context_scope": {
+          "type": "string",
+          "enum": ["private_solo", "shared_meeting", "guest_device"]
+        },
+        "utterance_raw": {
+          "$ref": "#/$defs/singleLineNonEmpty"
+        },
+        "queried_keys": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/slotKey"
+          }
+        },
+        "target_tool_template": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["tool", "static_args"],
+              "properties": {
+                "tool": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{1,63}$"
+                },
+                "static_args": {
+                  "$ref": "#/$defs/argumentMap"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
