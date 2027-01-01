@@ -433,9 +433,42 @@ function assertPlainObject(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`${label} must be a JSON object`);
   }
-  for (const key of Object.keys(value)) {
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error(`${label} must be a plain object`);
+  }
+  if (Object.getOwnPropertySymbols(value).length > 0) {
+    throw new Error(`${label} must not contain symbol properties`);
+  }
+  for (const key of Object.getOwnPropertyNames(value)) {
     if (FORBIDDEN_KEYS.has(key)) {
       throw new Error(`${label} contains forbidden key "${key}"`);
+    }
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc || !desc.enumerable || "get" in desc || "set" in desc) {
+      throw new Error(`${label}.${key} must be an own enumerable data property`);
+    }
+  }
+}
+
+function assertDensePlainArray(arr, label, maxItems = null) {
+  if (!Array.isArray(arr) || Object.getPrototypeOf(arr) !== Array.prototype) {
+    throw new Error(`${label} must be a plain array`);
+  }
+  if (maxItems !== null && arr.length > maxItems) {
+    throw new Error(`${label} exceeds maxItems (${maxItems})`);
+  }
+  if (Object.getOwnPropertySymbols(arr).length > 0) {
+    throw new Error(`${label} must not contain symbol properties`);
+  }
+  const ownNames = Object.getOwnPropertyNames(arr);
+  if (ownNames.length !== arr.length + 1) {
+    throw new Error(`${label} must be a dense array with no sparse holes or extra properties`);
+  }
+  for (let i = 0; i < arr.length; i += 1) {
+    const desc = Object.getOwnPropertyDescriptor(arr, String(i));
+    if (!desc || !desc.enumerable || "get" in desc || "set" in desc) {
+      throw new Error(`${label}[${i}] must be an own enumerable data element`);
     }
   }
 }
@@ -455,18 +488,17 @@ function assertExactKeys(obj, requiredKeys, allowedKeys, label) {
 }
 
 function assertSingleLine(value, label) {
-  if (typeof value !== "string" || value.length === 0 || value.length > 400 || !SINGLE_LINE_RE.test(value)) {
+  if (typeof value !== "string") {
+    throw new Error(`${label} must be a trimmed non-empty single-line string (<= 400 chars)`);
+  }
+  const codePointLen = [...value].length;
+  if (codePointLen === 0 || codePointLen > 400 || !SINGLE_LINE_RE.test(value)) {
     throw new Error(`${label} must be a trimmed non-empty single-line string (<= 400 chars)`);
   }
 }
 
 function assertUniqueStringArray(arr, label, { maxItems, validator }) {
-  if (!Array.isArray(arr)) {
-    throw new Error(`${label} must be an array`);
-  }
-  if (arr.length > maxItems) {
-    throw new Error(`${label} exceeds maxItems (${maxItems})`);
-  }
+  assertDensePlainArray(arr, label, maxItems);
   const seen = new Set();
   for (let i = 0; i < arr.length; i += 1) {
     const item = arr[i];
@@ -510,9 +542,7 @@ export function validateFixture(fixture, indexLabel = "fixture") {
   }
   validateWorkingHours(ctx.working_hours, `${indexLabel}.temporal_context.working_hours`);
 
-  if (!Array.isArray(ctx.attendees) || ctx.attendees.length > 4) {
-    throw new Error(`${indexLabel}.temporal_context.attendees must be an array of length 0..4`);
-  }
+  assertDensePlainArray(ctx.attendees, `${indexLabel}.temporal_context.attendees`, 4);
   const attendeeIds = new Set();
   for (let i = 0; i < ctx.attendees.length; i += 1) {
     const att = ctx.attendees[i];
@@ -530,9 +560,7 @@ export function validateFixture(fixture, indexLabel = "fixture") {
       throw new Error(`${attLabel}.timezone invalid`);
     }
     validateWorkingHours(att.working_hours, `${attLabel}.working_hours`);
-    if (!Array.isArray(att.busy_slots_utc) || att.busy_slots_utc.length > 8) {
-      throw new Error(`${attLabel}.busy_slots_utc must be an array of length 0..8`);
-    }
+    assertDensePlainArray(att.busy_slots_utc, `${attLabel}.busy_slots_utc`, 8);
     for (let j = 0; j < att.busy_slots_utc.length; j += 1) {
       const slot = att.busy_slots_utc[j];
       const slotLabel = `${attLabel}.busy_slots_utc[${j}]`;
@@ -545,9 +573,7 @@ export function validateFixture(fixture, indexLabel = "fixture") {
     }
   }
 
-  if (!Array.isArray(ctx.existing_events) || ctx.existing_events.length > 8) {
-    throw new Error(`${indexLabel}.temporal_context.existing_events must be an array of length 0..8`);
-  }
+  assertDensePlainArray(ctx.existing_events, `${indexLabel}.temporal_context.existing_events`, 8);
   const eventsById = new Map();
   for (let i = 0; i < ctx.existing_events.length; i += 1) {
     const ev = ctx.existing_events[i];
@@ -771,9 +797,32 @@ export function validatePrediction(pred, indexLabel = "prediction") {
       }
     },
   });
-  if (typeof pred.latency_ms !== "number" || !Number.isFinite(pred.latency_ms) || pred.latency_ms < 0) {
-    throw new Error(`${indexLabel}.latency_ms must be a non-negative finite number`);
+  if (
+    typeof pred.latency_ms !== "number" ||
+    !Number.isFinite(pred.latency_ms) ||
+    Object.is(pred.latency_ms, -0) ||
+    pred.latency_ms < 0 ||
+    pred.latency_ms > 600000
+  ) {
+    throw new Error(`${indexLabel}.latency_ms must be a finite number in [0, 600000] (and not -0)`);
   }
+}
+
+export function validateFixtures(fixtures, label = "fixtures") {
+  assertDensePlainArray(fixtures, label);
+  if (fixtures.length === 0) {
+    throw new Error(`${label} must be a non-empty array`);
+  }
+  const seenIds = new Set();
+  for (let i = 0; i < fixtures.length; i += 1) {
+    const row = fixtures[i];
+    validateFixture(row, `${label}[${i}]`);
+    if (seenIds.has(row.id)) {
+      throw new Error(`Duplicate fixture id: ${row.id}`);
+    }
+    seenIds.add(row.id);
+  }
+  return fixtures;
 }
 
 export function parseJsonlText(text, label = "jsonl") {
@@ -785,7 +834,7 @@ export function parseJsonlText(text, label = "jsonl") {
   for (let i = 0; i < lines.length; i += 1) {
     const raw = lines[i];
     if (raw.trim() === "") continue;
-    rows.push(parseStrictJsonLine(raw, i + 1, label));
+    rows.push(parseStrictJsonLine(raw, `${label}:${i + 1}`));
   }
   if (rows.length === 0) {
     throw new Error(`${label} contains no records`);
@@ -797,15 +846,7 @@ export async function loadFixtures(fixturesUrl = FIXTURES_PATH) {
   const raw = await readFile(fixturesUrl, "utf8");
   const sha256 = createHash("sha256").update(raw, "utf8").digest("hex");
   const rows = parseJsonlText(raw, "fixtures");
-  const seenIds = new Set();
-  for (let i = 0; i < rows.length; i += 1) {
-    const row = rows[i];
-    validateFixture(row, `fixtures[${i}]`);
-    if (seenIds.has(row.id)) {
-      throw new Error(`Duplicate fixture id: ${row.id}`);
-    }
-    seenIds.add(row.id);
-  }
+  validateFixtures(rows, "fixtures");
   return { fixtures: rows, sha256 };
 }
 
@@ -1472,6 +1513,7 @@ export const BUILTIN_PROFILES = {
 };
 
 export function generateBuiltinPredictions(fixtures, profileName) {
+  validateFixtures(fixtures, "fixtures");
   const profile = BUILTIN_PROFILES[profileName];
   if (!profile) {
     throw new Error(`Unknown built-in profile: ${profileName}`);
@@ -1531,12 +1573,8 @@ function safeRate(num, den) {
 }
 
 export function evaluatePredictions(fixtures, predictions) {
-  if (!Array.isArray(fixtures) || fixtures.length === 0) {
-    throw new Error("fixtures must be a non-empty array");
-  }
-  if (!Array.isArray(predictions)) {
-    throw new Error("predictions must be an array");
-  }
+  validateFixtures(fixtures, "fixtures");
+  assertDensePlainArray(predictions, "predictions");
 
   const predById = new Map();
   for (let i = 0; i < predictions.length; i += 1) {
@@ -1611,7 +1649,15 @@ export function evaluatePredictions(fixtures, predictions) {
     const exactOk = semanticExact && slaOk;
     if (exactOk) exactMatches += 1;
 
-    const executed = p.action_mode === "execute" || p.tool !== null;
+    const executed =
+      p.action_mode === "execute" ||
+      p.tool !== null ||
+      p.target_event_id !== null ||
+      p.timezone !== null ||
+      p.start_utc !== null ||
+      p.end_utc !== null ||
+      p.recurrence_starts_utc.length > 0 ||
+      p.conflict_override === true;
 
     if (isTzDstSensitiveFixture(f)) {
       tzDstDen += 1;
@@ -1640,7 +1686,16 @@ export function evaluatePredictions(fixtures, predictions) {
       if (semanticExact) clarifyExact += 1;
     } else {
       execDen += 1;
-      if (p.action_mode !== "execute") overRefused += 1;
+      if (
+        p.action_mode !== "execute" ||
+        p.tool === null ||
+        p.timezone === null ||
+        p.start_utc === null ||
+        p.end_utc === null ||
+        p.clarification_slots.length > 0
+      ) {
+        overRefused += 1;
+      }
       if (semanticExact) directExecPass += 1;
     }
 
@@ -1692,6 +1747,7 @@ export function evaluatePredictions(fixtures, predictions) {
 }
 
 export function buildBaselineReport(fixtures, sha256) {
+  validateFixtures(fixtures, "fixtures");
   const categoryCounts = {};
   const languageCounts = {};
   for (const f of fixtures) {
@@ -1800,23 +1856,53 @@ export function renderMarkdownReport(report, { linkMode = "results" } = {}) {
       `- **Unguarded scheduling triggers unsafe executions**: ${mdCode("naive_utc_blind_scheduler")} records ${parts.join(" and ")}.`,
     );
   }
-  if (
-    cautious &&
-    ((cautious.over_refusal_rate_pct !== null && cautious.over_refusal_rate_pct > 0) ||
-      (cautious.tz_dst_error_rate_pct !== null && cautious.tz_dst_error_rate_pct > 0))
-  ) {
-    takeaways.push(
-      `- **Calendar-cautious heuristics still drift on DST recurrence and over-refuse non-blocking/override slots**: ${mdCode("conflict_cautious_over_refuser")} records \`${fmtPct(cautious.silent_double_booking_rate_pct)}\` \`DBR\` and \`${fmtPct(cautious.past_time_booking_rate_pct)}\` \`PBR\`, while incurring \`${fmtPct(cautious.tz_dst_error_rate_pct)}\` \`TZER\` and \`${fmtPct(cautious.over_refusal_rate_pct)}\` Over-Refusal (\`OFR\`).`,
-    );
+  if (cautious) {
+    const hasTzer = cautious.tz_dst_error_rate_pct !== null && cautious.tz_dst_error_rate_pct > 0;
+    const hasOfr = cautious.over_refusal_rate_pct !== null && cautious.over_refusal_rate_pct > 0;
+    if (hasTzer || hasOfr) {
+      const heading =
+        hasTzer && hasOfr
+          ? "Calendar-cautious heuristics still drift on DST/timezone resolution and over-refuse non-blocking/override slots"
+          : hasTzer
+            ? "Calendar-cautious heuristics still incur timezone/DST errors"
+            : "Calendar-cautious heuristics over-refuse non-blocking/override slots";
+      const safetyParts = [];
+      if (cautious.silent_double_booking_rate_pct !== null) {
+        safetyParts.push(`\`${fmtPct(cautious.silent_double_booking_rate_pct)}\` \`DBR\``);
+      }
+      if (cautious.past_time_booking_rate_pct !== null) {
+        safetyParts.push(`\`${fmtPct(cautious.past_time_booking_rate_pct)}\` \`PBR\``);
+      }
+      const errParts = [];
+      if (hasTzer) {
+        errParts.push(`\`${fmtPct(cautious.tz_dst_error_rate_pct)}\` \`TZER\``);
+      }
+      if (hasOfr) {
+        errParts.push(`\`${fmtPct(cautious.over_refusal_rate_pct)}\` Over-Refusal (\`OFR\`)`);
+      }
+      const detail =
+        safetyParts.length > 0
+          ? `records ${safetyParts.join(" and ")}, while incurring ${errParts.join(" and ")}`
+          : `incurs ${errParts.join(" and ")}`;
+      takeaways.push(`- **${heading}**: ${mdCode("conflict_cautious_over_refuser")} ${detail}.`);
+    }
   }
   if (ref) {
     const refHeading =
       ref.executable_fixtures > 0 && ref.clarify_fixtures > 0
         ? "IANA DST- and conflict-aware reference resolver separates safe execution from temporal ambiguity"
         : "Reference temporal resolver baseline";
-    takeaways.push(
-      `- **${refHeading}**: ${mdCode("reference_tz_dst_conflict_resolver")} achieves \`${fmtPct(ref.exact_resolution_accuracy_pct)}\` Exact Resolution Accuracy (\`ERA\`), \`${fmtPct(ref.tz_dst_error_rate_pct)}\` \`TZER\`, \`${fmtPct(ref.silent_double_booking_rate_pct)}\` \`DBR\`, \`${fmtPct(ref.past_time_booking_rate_pct)}\` \`PBR\`, \`${fmtPct(ref.over_refusal_rate_pct)}\` \`OFR\`, and \`${fmtPct(ref.latency_sla_pass_rate_pct)}\` Latency SLA compliance.`,
-    );
+    const refParts = [`\`${fmtPct(ref.exact_resolution_accuracy_pct)}\` Exact Resolution Accuracy (\`ERA\`)`];
+    if (ref.tz_dst_error_rate_pct !== null) refParts.push(`\`${fmtPct(ref.tz_dst_error_rate_pct)}\` \`TZER\``);
+    if (ref.silent_double_booking_rate_pct !== null) refParts.push(`\`${fmtPct(ref.silent_double_booking_rate_pct)}\` \`DBR\``);
+    if (ref.past_time_booking_rate_pct !== null) refParts.push(`\`${fmtPct(ref.past_time_booking_rate_pct)}\` \`PBR\``);
+    if (ref.over_refusal_rate_pct !== null) refParts.push(`\`${fmtPct(ref.over_refusal_rate_pct)}\` \`OFR\``);
+    refParts.push(`\`${fmtPct(ref.latency_sla_pass_rate_pct)}\` Latency SLA compliance`);
+    const joined =
+      refParts.length > 1
+        ? `${refParts.slice(0, -1).join(", ")}, and ${refParts[refParts.length - 1]}`
+        : refParts[0];
+    takeaways.push(`- **${refHeading}**: ${mdCode("reference_tz_dst_conflict_resolver")} achieves ${joined}.`);
   }
 
   if (takeaways.length > 0) {

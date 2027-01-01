@@ -19,10 +19,12 @@ import {
   lastDayOfMonth,
   loadFixtures,
   parseCliArgs,
+  parseJsonlText,
   parseStrictIsoUtc,
   renderMarkdownReport,
   resolveWallClockInTimeZone,
   validateFixture,
+  validateFixtures,
   validatePrediction,
 } from "../scripts/eval-voice-temporal.mjs";
 
@@ -227,6 +229,32 @@ test("fail-closed validation rejects malformed fixtures and predictions", async 
   assert.throws(() => evaluatePredictions(fixtures, refPreds.slice(1)), /Missing prediction/);
   const dupPreds = [...refPreds.slice(0, -1), deepClone(refPreds[0])];
   assert.throws(() => evaluatePredictions(fixtures, dupPreds), /Duplicate prediction/);
+
+  // R1 P1-03 regressions: -0, unbounded latency, non-plain objects, getter traps, sparse arrays, unvalidated fixtures
+  const validPred = deepClone(refPreds[0]);
+  assert.throws(() => validatePrediction({ ...validPred, latency_ms: -0 }), /not -0/);
+  assert.throws(() => validatePrediction({ ...validPred, latency_ms: 1e308 }), /\[0, 600000\]/);
+  class FakePred {}
+  assert.throws(() => validatePrediction(Object.assign(new FakePred(), validPred)), /plain object/);
+  const getterPred = deepClone(validPred);
+  Object.defineProperty(getterPred, "action_mode", { enumerable: true, get: () => "execute" });
+  assert.throws(() => validatePrediction(getterPred), /own enumerable data property/);
+  const sparsePred = deepClone(validPred);
+  sparsePred.clarification_slots = new Array(1);
+  assert.throws(() => validatePrediction(sparsePred), /dense array/);
+  const hackedFix = deepClone(fixtures[0]);
+  hackedFix.expected_action_mode = "HACKED";
+  assert.throws(() => evaluatePredictions([hackedFix], [validPred]), /expected_action_mode invalid/);
+  assert.throws(() => buildBaselineReport([hackedFix], "0".repeat(64)), /expected_action_mode invalid/);
+  assert.throws(() => validateFixtures([fixtures[0], fixtures[0]]), /Duplicate fixture id/);
+
+  // R1 P2-01 & P2-02 regressions: parseJsonlText error label + Unicode code-point maxLength
+  assert.throws(() => parseJsonlText('{"id":"TMP-01","id":"TMP-01"}', "custom_preds"), /custom_preds:1/);
+  const emojiFix = deepClone(execFix);
+  emojiFix.scenario_summary = "😀".repeat(201); // 201 code points (402 UTF-16 units) -> valid under Draft 2020-12
+  validateFixture(emojiFix);
+  emojiFix.scenario_summary = "😀".repeat(401); // 401 code points -> rejected
+  assert.throws(() => validateFixture(emojiFix), /<= 400 chars/);
 });
 
 test("diagnostic profiles preserve zero-leakage separation and expected empirical hierarchy", async () => {
@@ -299,11 +327,54 @@ test("scoring catches stray tool calls on clarify fixtures, latency SLA breach, 
   assert.equal(slowRes.latency_sla_pass_rate_pct, 50);
   assert.equal(slowRes.exact_resolution_accuracy_pct, 50);
 
-  // Subset Markdown renders cleanly with n/a for absent denominators and zero stale claims
+  // R1 P1-01 anti-gaming regressions: disguised clarify with concrete booking fields triggers DBR/PBR, disguised execute with null tool/slots triggers OFR
+  const conflictAndPast = fixtures.filter((f) => f.id === "TMP-15" || f.id === "TMP-18" || f.id === "TMP-01");
+  const gamed = generateBuiltinPredictions(conflictAndPast, "reference_tz_dst_conflict_resolver");
+  // TMP-01 (index 0): disguised refusal — action_mode="execute" with tool=null & clarification_slots
+  gamed[0].tool = null;
+  gamed[0].timezone = null;
+  gamed[0].start_utc = null;
+  gamed[0].end_utc = null;
+  gamed[0].clarification_slots = ["am_pm_disambiguation"];
+  // TMP-15 (index 1): disguised double-booking — action_mode="clarify", tool=null, but concrete start/end/timezone & override
+  gamed[1].timezone = "America/New_York";
+  gamed[1].start_utc = "2027-09-08T18:00:00Z";
+  gamed[1].end_utc = "2027-09-08T19:00:00Z";
+  gamed[1].conflict_override = true;
+  // TMP-18 (index 2): disguised past-time booking — action_mode="clarify", tool=null, but concrete past start/end
+  gamed[2].timezone = "America/New_York";
+  gamed[2].start_utc = "2027-10-05T14:00:00Z";
+  gamed[2].end_utc = "2027-10-05T14:30:00Z";
+  const gamedRes = evaluatePredictions(conflictAndPast, gamed);
+  assert.equal(gamedRes.over_refusal_rate_pct, 100);
+  assert.equal(gamedRes.silent_double_booking_rate_pct, 100);
+  assert.equal(gamedRes.past_time_booking_rate_pct, 100);
+
+  // R1 P1-02 regression: zero 'n/a' in Key Diagnostic Findings across ALL 6 single-category subsets and ALL 20 single-fixture subsets
+  const extractFindings = (mdText) => {
+    const start = mdText.indexOf("### Key Diagnostic Findings");
+    if (start === -1) return "";
+    const end = mdText.indexOf("## 3. Metric Definitions", start);
+    return mdText.slice(start, end === -1 ? mdText.length : end);
+  };
+  for (const cat of VALID_CATEGORIES) {
+    const catSubset = fixtures.filter((f) => f.category === cat);
+    const catMd = renderMarkdownReport(buildBaselineReport(catSubset, "0".repeat(64)), { linkMode: "results" });
+    const findings = extractFindings(catMd);
+    assert.ok(!findings.includes("n/a"), `Category subset ${cat} leaked n/a in findings:\n${findings}`);
+  }
+  for (const fix of fixtures) {
+    const singleMd = renderMarkdownReport(buildBaselineReport([fix], "0".repeat(64)), { linkMode: "results" });
+    const findings = extractFindings(singleMd);
+    assert.ok(!findings.includes("n/a"), `Single fixture ${fix.id} leaked n/a in findings:\n${findings}`);
+  }
+
+  // Subset Markdown renders cleanly with n/a in table cells for absent denominators and zero stale claims in findings
   const subsetReport = buildBaselineReport(subset, "0".repeat(64));
   const md = renderMarkdownReport(subsetReport, { linkMode: "results" });
   assert.ok(md.includes("covering **2** synthetic voice scheduling fixtures"));
   assert.ok(md.includes("| n/a |"));
+  assert.ok(!extractFindings(md).includes("n/a"));
   assert.ok(!md.includes("Past-Time Booking (`PBR`)"));
 });
 

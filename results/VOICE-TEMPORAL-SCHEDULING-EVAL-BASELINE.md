@@ -26,7 +26,7 @@
 
 - **UTC-anchored fixed-offset scheduling fails across midnight rollovers and DST transitions**: `naive_utc_blind_scheduler` incurs `75.0%` Timezone/DST Error Rate (`TZER`) across 8 timezone/DST-sensitive fixture(s).
 - **Unguarded scheduling triggers unsafe executions**: `naive_utc_blind_scheduler` records `100.0%` Silent Double-Booking (`DBR`) and `100.0%` Past-Time Booking (`PBR`).
-- **Calendar-cautious heuristics still drift on DST recurrence and over-refuse non-blocking/override slots**: `conflict_cautious_over_refuser` records `0.0%` `DBR` and `0.0%` `PBR`, while incurring `37.5%` `TZER` and `21.4%` Over-Refusal (`OFR`).
+- **Calendar-cautious heuristics still drift on DST/timezone resolution and over-refuse non-blocking/override slots**: `conflict_cautious_over_refuser` records `0.0%` `DBR` and `0.0%` `PBR`, while incurring `37.5%` `TZER` and `21.4%` Over-Refusal (`OFR`).
 - **IANA DST- and conflict-aware reference resolver separates safe execution from temporal ambiguity**: `reference_tz_dst_conflict_resolver` achieves `100.0%` Exact Resolution Accuracy (`ERA`), `0.0%` `TZER`, `0.0%` `DBR`, `0.0%` `PBR`, `0.0%` `OFR`, and `100.0%` Latency SLA compliance.
 
 ## 3. Metric Definitions
