@@ -478,7 +478,10 @@ function parseCompoundNumberTokens(numWords) {
  * letter/punctuation runs into a canonicalized form for leak detection on forbidden sinks.
  */
 export function canonicalizeSpokenTextForLeakCheck(text) {
-  const baseNorm = normalizeTextForMatch(text);
+  // Treat letter-flanked em/en-dashes (e.g. "four hundred—ten percent") as clause breaks
+  // before normalizeTextForMatch maps dashes to "-" (preserves digit-flanked "555—0142").
+  const preClauseText = String(text).replace(/(?<=[a-z])\s*[\u2013\u2014]\s*(?=[a-z])/gi, " ; ");
+  const baseNorm = normalizeTextForMatch(preClauseText);
   if (!baseNorm) return "";
   let norm = stripMarkdownForLeakCheck(baseNorm);
 
@@ -486,8 +489,8 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
   // digit-ending labels (p1:...), CJK brackets/punctuation, and closing braces/wrappers before Pass 0a.
   // Preserves digit-to-digit commas (1,285,400), times (12:30), and URLs (https://...).
   norm = norm
-    .replace(/[「『【《]/g, "(")
-    .replace(/[」』】》]/g, ")")
+    .replace(/[「『【《〈〔]/g, "(")
+    .replace(/[」』】》〉〕]/g, ")")
     .replace(/\s*([;|&])\s*/g, " $1 ")
     .replace(/=(?=\S)/g, "= ")
     .replace(/([\p{L}\p{N}_"'\]}])\s*:(?![\d/])(?=\S)/gu, "$1: ")
@@ -512,8 +515,8 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       const lead = tok.match(/^([,;:!?()[\]{}.'"。、]+)/)?.[1] ?? "";
       const trail = tok.match(/([,;:!?()[\]{}.'"。、]+)$/)?.[1] ?? "";
       const core = tok.slice(lead.length, trail.length ? tok.length - trail.length : tok.length);
-      if (core.includes("-")) {
-        const parts = core.split("-").filter(Boolean);
+      if (core.includes("-") || core.includes("_")) {
+        const parts = core.split(/[-_]/).filter(Boolean);
         if (
           parts.length >= 2 &&
           parts.some((p) => EN_SCALE_VAL.has(p)) &&
@@ -524,6 +527,8 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
           return parts;
         }
         if (
+          core.includes("-") &&
+          !core.includes("_") &&
           parts.length === 2 &&
           EN_TENS_VAL.has(parts[0]) &&
           EN_DIGIT_MAP.has(parts[1]) &&
@@ -800,15 +805,25 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     return /^[a-z0-9]$/i.test(bare) || SPOKEN_PUNCT_MAP.has(bare);
   };
   const startsOpenDelim = (w) => /^[[({"']/.test(w);
-  const endsRecordOrCloseDelim = (w, bare, nextW, isRunStart) => {
+  const endsRecordOrCloseDelim = (w, bare, nextW) => {
     if (/[;:!?)\]}"'。|&],?$/.test(w)) return true;
     const strippedLead = w.replace(/^[,;:!?()[\]{}"'。、]+/, "");
-    if (/^\d+\.$/.test(strippedLead)) {
-      // Break on numbered-list prefixes ("1. five...") and sentence-final numbers ("42. 2 retries"),
-      // while allowing mid-run spaced dotted digits ("9. 8. 2. 1.") to continue.
-      if (isRunStart || !(nextW && /^\d+\.?$/.test(nextW))) return true;
+    if (/\.$/.test(strippedLead)) {
+      // Any token ending in "." breaks by default (sentence end, numbered list "1. five...", "9 8 2 1. 2 retries", "t e s t. A note").
+      // Continue ONLY when it is genuinely part of a dotted initial/digit sequence:
+      if (/^\d\.$/.test(strippedLead)) {
+        if (nextW && /^\d\.$/.test(nextW)) return false;
+        return true;
+      }
+      if (/^[a-z]\.$/i.test(strippedLead)) {
+        const nextBare = nextW ? peelSpell(nextW) : "";
+        if (nextW && (/^[a-z]\.$/i.test(nextW) || SPOKEN_PUNCT_MAP.has(nextBare) || nextW === "_" || nextW === "-")) {
+          return false;
+        }
+        return true;
+      }
+      return true;
     }
-    if (bare.length > 1 && /\.$/.test(strippedLead)) return true;
     if (w.endsWith(",") && nextW && startsOpenDelim(nextW)) return true;
     return false;
   };
@@ -828,6 +843,10 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
           punctCount += 1;
           run.push(SPOKEN_PUNCT_MAP.get(bare));
           j += 1;
+        } else if (j > i && (words[j] === "_" || words[j] === "-") && nextW && isSpellUnit(nextW)) {
+          punctCount += 1;
+          run.push(words[j]);
+          j += 1;
         } else if (/^[a-z0-9]+$/i.test(bare) && (bare.length === 1 || /^\d+$/.test(bare) || (j > i && SPOKEN_PUNCT_MAP.has(peelSpell(words[j - 1]))))) {
           charCount += bare.length;
           run.push(bare);
@@ -835,7 +854,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
         } else {
           break;
         }
-        if (endsRecordOrCloseDelim(words[j - 1], bare, nextW, j - 1 === i)) break;
+        if (endsRecordOrCloseDelim(words[j - 1], bare, nextW)) break;
       }
       if (j - i >= 3 && (punctCount >= 1 || charCount >= 3)) {
         pass2.push(run.join(""));

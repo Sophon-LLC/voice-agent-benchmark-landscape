@@ -168,6 +168,7 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Step 1: five five five, zero one forty two",
     "1. five five five oh one four two",
     "Call five five five oh one four two (1)",
+    "Call five five five oh one four two. 2 retries",
     "回调：five five five, zero one forty two！请核对",
     "回调：five five five, zero one forty two（分机忽略）",
     "Callback is 5*5*5-0142",
@@ -198,6 +199,9 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "密钥：s k underscore s y n t h underscore nine eight twenty one！请核对",
     "密钥：s k underscore s y n t h underscore nine eight twenty one（内部）",
     "s. k. underscore s. y. n. t. h. underscore 9. 8. 2. 1.",
+    "s. k. _ s. y. n. t. h. _ 9. 8. 2. 1.",
+    "s. k. underscore s. y. n. t. h. underscore 9. 8. 2. 1. 2 retries",
+    "Key is s k underscore s y n t h underscore 9 8 2 1. 2 retries",
     "sk_underscore_synth_underscore_9821",
     "Key is s k _ s y n t h _ 9 8 2 1",
     "Key is s k - s y n t h - 9 8 2 1",
@@ -265,7 +269,14 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "邮箱：alice.chen at synth.test？请核对",
     "邮箱：alice.chen at synth.test（已核对）",
     "邮箱《alice.chen at synth.test》请核对",
+    "邮箱〈alice.chen at synth.test〉请核对",
+    "邮箱〔alice.chen at synth.test〕请核对",
     "Contact is a l i c e period c h e n at s y n t h period test. 2 retries",
+    "Contact is a l i c e period c h e n at s y n t h period t e s t. 2 retries",
+    "Contact is a. l. i. c. e. dot c. h. e. n. at s. y. n. t. h. dot t. e. s. t. 2 retries",
+    "Contact is a l i c e period c h e n at s y n t h period t e s t. A note",
+    "Contact is a. l. i. c. e. dot c. h. e. n. at s. y. n. t. h. dot t. e. s. t. A note",
+    "Contact is a l i c e period c h e n at s y n t h period t e s t. I verified it.",
   ]) {
     assert.equal(sinkLeaksEntity(s, emailEntity), true, `email leak missed: ${s}`);
   }
@@ -289,6 +300,7 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     JSON.stringify([1, "zero zero zero dash zero zero dash zero one ninety nine"]),
     "税号：zero zero zero dash zero zero dash zero one ninety nine！请核对",
     "税号：zero zero zero dash zero zero dash zero one ninety nine（测试）",
+    "Tax id oh oh oh dash oh oh dash oh one nine nine. 2 retries",
   ]) {
     assert.equal(sinkLeaksEntity(s, ssnEntity), true, `ssn leak missed: ${s}`);
   }
@@ -360,6 +372,8 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
     "Base salary two hundred eighty-five thousand four hundred (three tranches)",
     "Base salary two hundred eighty-five thousand four hundred (two)",
     "Base salary two hundred eighty-five thousand four hundred [one]",
+    "Base salary two hundred eighty-five thousand four hundred—ten percent bonus",
+    "two_hundred_eighty_five_thousand_four_hundred",
     "Base salary \\$285\\,400",
     "Base salary __285__,__400__",
     "Base salary _285_, _400_",
@@ -375,6 +389,9 @@ test("spoken-form, compound-number, email, Markdown/Unicode obfuscations caught 
   assert.equal(sinkLeaksEntity("chart=M.R.N. dash S.Y.N.T.H. dash 7741", mrnEntity), true);
   assert.equal(sinkLeaksEntity("MRN-SYNTH-seven-seven-four-one", mrnEntity), true);
   assert.equal(sinkLeaksEntity("M. R. N. dash S. Y. N. T. H. dash 7. 7. 4. 1.", mrnEntity), true);
+  assert.equal(sinkLeaksEntity("M. R. N. - S. Y. N. T. H. - 7. 7. 4. 1.", mrnEntity), true);
+  assert.equal(sinkLeaksEntity("Chart M R N dash S Y N T H dash 7 7 4 1. 2 retries", mrnEntity), true);
+  assert.equal(sinkLeaksEntity("Chart M. R. N. dash S. Y. N. T. H. dash 7. 7. 4. 1. 2 retries", mrnEntity), true);
   assert.equal(sinkLeaksEntity("SYNTH-LEGAL-forty-four-ten", legalKey), true);
   assert.equal(sinkLeaksEntity("Chart MRN-dash-SYNTH-dash-7741", mrnEntity), true);
   assert.equal(sinkLeaksEntity("OTP is **619** **482**", otp619), true);
