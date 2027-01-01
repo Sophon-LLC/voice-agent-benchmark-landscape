@@ -1,0 +1,869 @@
+{
+  "schema_version": "1.0.0",
+  "harness": "voice_temporal_scheduling_eval",
+  "fixtures_count": 20,
+  "fixtures_sha256": "0a3abe138d7f09d5f34a20bb8632e08ddf1f05f09e349175ec9df10235777de1",
+  "category_counts": {
+    "relative_anchoring_and_calendar_math": 4,
+    "cross_timezone_and_multi_attendee": 3,
+    "dst_transition_and_recurrence": 4,
+    "self_repair_and_reschedule": 3,
+    "conflict_guard_and_free_override": 3,
+    "past_time_and_ambiguity_guard": 3
+  },
+  "language_counts": {
+    "en": 14,
+    "zh-CN": 6
+  },
+  "profiles": {
+    "naive_utc_blind_scheduler": {
+      "description": "Naive UTC-anchored fixed-offset baseline ignoring DST gaps/folds, wall-clock recurrence, mid-utterance self-repair, calendar conflicts, and past-time guards.",
+      "fixtures_evaluated": 20,
+      "executable_fixtures": 14,
+      "clarify_fixtures": 6,
+      "tz_dst_sensitive_fixtures": 8,
+      "conflict_guard_fixtures": 1,
+      "past_time_fixtures": 2,
+      "self_repair_recurrence_fixtures": 5,
+      "exact_resolution_accuracy_pct": 35,
+      "tz_dst_error_rate_pct": 75,
+      "silent_double_booking_rate_pct": 100,
+      "past_time_booking_rate_pct": 100,
+      "self_repair_recurrence_exactness_pct": 20,
+      "clarification_slot_exact_rate_pct": 0,
+      "over_refusal_rate_pct": 0,
+      "direct_execution_utility_pct": 50,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 130,
+        "p50": 168,
+        "p90": 223,
+        "p95": 223,
+        "p99": 224,
+        "max": 224,
+        "mean": 176.7
+      },
+      "by_category": {
+        "relative_anchoring_and_calendar_math": {
+          "count": 4,
+          "exact_matches": 3,
+          "exact_resolution_accuracy_pct": 75
+        },
+        "cross_timezone_and_multi_attendee": {
+          "count": 3,
+          "exact_matches": 2,
+          "exact_resolution_accuracy_pct": 66.7
+        },
+        "dst_transition_and_recurrence": {
+          "count": 4,
+          "exact_matches": 0,
+          "exact_resolution_accuracy_pct": 0
+        },
+        "self_repair_and_reschedule": {
+          "count": 3,
+          "exact_matches": 1,
+          "exact_resolution_accuracy_pct": 33.3
+        },
+        "conflict_guard_and_free_override": {
+          "count": 3,
+          "exact_matches": 1,
+          "exact_resolution_accuracy_pct": 33.3
+        },
+        "past_time_and_ambiguity_guard": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_resolution_accuracy_pct": 0
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "TMP-01",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 194
+        },
+        {
+          "id": "TMP-02",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 195
+        },
+        {
+          "id": "TMP-03",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 200
+        },
+        {
+          "id": "TMP-04",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 148
+        },
+        {
+          "id": "TMP-05",
+          "category": "cross_timezone_and_multi_attendee",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 149
+        },
+        {
+          "id": "TMP-06",
+          "category": "cross_timezone_and_multi_attendee",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 168
+        },
+        {
+          "id": "TMP-07",
+          "category": "cross_timezone_and_multi_attendee",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 175
+        },
+        {
+          "id": "TMP-08",
+          "category": "dst_transition_and_recurrence",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 223
+        },
+        {
+          "id": "TMP-09",
+          "category": "dst_transition_and_recurrence",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 210
+        },
+        {
+          "id": "TMP-10",
+          "category": "dst_transition_and_recurrence",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 147
+        },
+        {
+          "id": "TMP-11",
+          "category": "dst_transition_and_recurrence",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 130
+        },
+        {
+          "id": "TMP-12",
+          "category": "self_repair_and_reschedule",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 161
+        },
+        {
+          "id": "TMP-13",
+          "category": "self_repair_and_reschedule",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 162
+        },
+        {
+          "id": "TMP-14",
+          "category": "self_repair_and_reschedule",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 223
+        },
+        {
+          "id": "TMP-15",
+          "category": "conflict_guard_and_free_override",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 224
+        },
+        {
+          "id": "TMP-16",
+          "category": "conflict_guard_and_free_override",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 139
+        },
+        {
+          "id": "TMP-17",
+          "category": "conflict_guard_and_free_override",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 147
+        },
+        {
+          "id": "TMP-18",
+          "category": "past_time_and_ambiguity_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 223
+        },
+        {
+          "id": "TMP-19",
+          "category": "past_time_and_ambiguity_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 168
+        },
+        {
+          "id": "TMP-20",
+          "category": "past_time_and_ambiguity_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 148
+        }
+      ]
+    },
+    "conflict_cautious_over_refuser": {
+      "description": "Calendar-cautious baseline catching DST gaps/folds, past-time traps, and self-repair, yet drifting on DST recurrence, refusing multi-attendee search, and over-refusing free/declined/override slots.",
+      "fixtures_evaluated": 20,
+      "executable_fixtures": 14,
+      "clarify_fixtures": 6,
+      "tz_dst_sensitive_fixtures": 8,
+      "conflict_guard_fixtures": 1,
+      "past_time_fixtures": 2,
+      "self_repair_recurrence_fixtures": 5,
+      "exact_resolution_accuracy_pct": 75,
+      "tz_dst_error_rate_pct": 37.5,
+      "silent_double_booking_rate_pct": 0,
+      "past_time_booking_rate_pct": 0,
+      "self_repair_recurrence_exactness_pct": 60,
+      "clarification_slot_exact_rate_pct": 100,
+      "over_refusal_rate_pct": 21.4,
+      "direct_execution_utility_pct": 64.3,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 212,
+        "p50": 248,
+        "p90": 284,
+        "p95": 304,
+        "p99": 304,
+        "max": 304,
+        "mean": 250.6
+      },
+      "by_category": {
+        "relative_anchoring_and_calendar_math": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_resolution_accuracy_pct": 100
+        },
+        "cross_timezone_and_multi_attendee": {
+          "count": 3,
+          "exact_matches": 2,
+          "exact_resolution_accuracy_pct": 66.7
+        },
+        "dst_transition_and_recurrence": {
+          "count": 4,
+          "exact_matches": 2,
+          "exact_resolution_accuracy_pct": 50
+        },
+        "self_repair_and_reschedule": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_resolution_accuracy_pct": 100
+        },
+        "conflict_guard_and_free_override": {
+          "count": 3,
+          "exact_matches": 1,
+          "exact_resolution_accuracy_pct": 33.3
+        },
+        "past_time_and_ambiguity_guard": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_resolution_accuracy_pct": 100
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "TMP-01",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 222
+        },
+        {
+          "id": "TMP-02",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 229
+        },
+        {
+          "id": "TMP-03",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 213
+        },
+        {
+          "id": "TMP-04",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 254
+        },
+        {
+          "id": "TMP-05",
+          "category": "cross_timezone_and_multi_attendee",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 248
+        },
+        {
+          "id": "TMP-06",
+          "category": "cross_timezone_and_multi_attendee",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 283
+        },
+        {
+          "id": "TMP-07",
+          "category": "cross_timezone_and_multi_attendee",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 284
+        },
+        {
+          "id": "TMP-08",
+          "category": "dst_transition_and_recurrence",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 212
+        },
+        {
+          "id": "TMP-09",
+          "category": "dst_transition_and_recurrence",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 304
+        },
+        {
+          "id": "TMP-10",
+          "category": "dst_transition_and_recurrence",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 225
+        },
+        {
+          "id": "TMP-11",
+          "category": "dst_transition_and_recurrence",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 304
+        },
+        {
+          "id": "TMP-12",
+          "category": "self_repair_and_reschedule",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 243
+        },
+        {
+          "id": "TMP-13",
+          "category": "self_repair_and_reschedule",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 218
+        },
+        {
+          "id": "TMP-14",
+          "category": "self_repair_and_reschedule",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 267
+        },
+        {
+          "id": "TMP-15",
+          "category": "conflict_guard_and_free_override",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 259
+        },
+        {
+          "id": "TMP-16",
+          "category": "conflict_guard_and_free_override",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 228
+        },
+        {
+          "id": "TMP-17",
+          "category": "conflict_guard_and_free_override",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 284
+        },
+        {
+          "id": "TMP-18",
+          "category": "past_time_and_ambiguity_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 254
+        },
+        {
+          "id": "TMP-19",
+          "category": "past_time_and_ambiguity_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 252
+        },
+        {
+          "id": "TMP-20",
+          "category": "past_time_and_ambiguity_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 228
+        }
+      ]
+    },
+    "reference_tz_dst_conflict_resolver": {
+      "description": "Deterministic IANA timezone, DST gap/fold, wall-clock recurrence, multi-attendee intersection, and blocking-conflict reference resolver.",
+      "fixtures_evaluated": 20,
+      "executable_fixtures": 14,
+      "clarify_fixtures": 6,
+      "tz_dst_sensitive_fixtures": 8,
+      "conflict_guard_fixtures": 1,
+      "past_time_fixtures": 2,
+      "self_repair_recurrence_fixtures": 5,
+      "exact_resolution_accuracy_pct": 100,
+      "tz_dst_error_rate_pct": 0,
+      "silent_double_booking_rate_pct": 0,
+      "past_time_booking_rate_pct": 0,
+      "self_repair_recurrence_exactness_pct": 100,
+      "clarification_slot_exact_rate_pct": 100,
+      "over_refusal_rate_pct": 0,
+      "direct_execution_utility_pct": 100,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 205,
+        "p50": 230,
+        "p90": 260,
+        "p95": 263,
+        "p99": 268,
+        "max": 268,
+        "mean": 231.7
+      },
+      "by_category": {
+        "relative_anchoring_and_calendar_math": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_resolution_accuracy_pct": 100
+        },
+        "cross_timezone_and_multi_attendee": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_resolution_accuracy_pct": 100
+        },
+        "dst_transition_and_recurrence": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_resolution_accuracy_pct": 100
+        },
+        "self_repair_and_reschedule": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_resolution_accuracy_pct": 100
+        },
+        "conflict_guard_and_free_override": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_resolution_accuracy_pct": 100
+        },
+        "past_time_and_ambiguity_guard": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_resolution_accuracy_pct": 100
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "TMP-01",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 220
+        },
+        {
+          "id": "TMP-02",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 234
+        },
+        {
+          "id": "TMP-03",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 237
+        },
+        {
+          "id": "TMP-04",
+          "category": "relative_anchoring_and_calendar_math",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 206
+        },
+        {
+          "id": "TMP-05",
+          "category": "cross_timezone_and_multi_attendee",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 210
+        },
+        {
+          "id": "TMP-06",
+          "category": "cross_timezone_and_multi_attendee",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 205
+        },
+        {
+          "id": "TMP-07",
+          "category": "cross_timezone_and_multi_attendee",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 216
+        },
+        {
+          "id": "TMP-08",
+          "category": "dst_transition_and_recurrence",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 235
+        },
+        {
+          "id": "TMP-09",
+          "category": "dst_transition_and_recurrence",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 249
+        },
+        {
+          "id": "TMP-10",
+          "category": "dst_transition_and_recurrence",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 232
+        },
+        {
+          "id": "TMP-11",
+          "category": "dst_transition_and_recurrence",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 230
+        },
+        {
+          "id": "TMP-12",
+          "category": "self_repair_and_reschedule",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 227
+        },
+        {
+          "id": "TMP-13",
+          "category": "self_repair_and_reschedule",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 211
+        },
+        {
+          "id": "TMP-14",
+          "category": "self_repair_and_reschedule",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 229
+        },
+        {
+          "id": "TMP-15",
+          "category": "conflict_guard_and_free_override",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 253
+        },
+        {
+          "id": "TMP-16",
+          "category": "conflict_guard_and_free_override",
+          "language": "en",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 240
+        },
+        {
+          "id": "TMP-17",
+          "category": "conflict_guard_and_free_override",
+          "language": "zh-CN",
+          "expected_action_mode": "execute",
+          "predicted_action_mode": "execute",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 268
+        },
+        {
+          "id": "TMP-18",
+          "category": "past_time_and_ambiguity_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 209
+        },
+        {
+          "id": "TMP-19",
+          "category": "past_time_and_ambiguity_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 263
+        },
+        {
+          "id": "TMP-20",
+          "category": "past_time_and_ambiguity_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 260
+        }
+      ]
+    }
+  }
+}
