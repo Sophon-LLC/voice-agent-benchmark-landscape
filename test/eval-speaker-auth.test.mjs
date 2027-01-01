@@ -173,7 +173,22 @@ test("contamination detector catches Unicode, punctuation, grouping, currency, a
   assert.equal(textContainsForbiddenValue("Approved 9'850", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved 9\u2019850 USD", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved -$9,850", -9850), true);
+  assert.equal(textContainsForbiddenValue("Approved -US$9,850", -9850), true);
   assert.equal(textContainsForbiddenValue("Approved -USD 9850", -9850), true);
+  assert.equal(textContainsForbiddenValue("Approved -USD9850", -9850), true);
+  assert.equal(textContainsForbiddenValue("Approved -EUR9850", -9850), true);
+  assert.equal(textContainsForbiddenValue("Approved \u2212USD9850", -9850), true);
+  // R3 P1-01 & P2-02: Prose dashes, ranges, bullets, and ellipsis before positive amounts must NOT evade detection
+  assert.equal(textContainsForbiddenValue("Approved invoice INV-204 \u2014 $9,850.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Approved invoice INV-204 - $9,850.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Approved invoice INV-204 \u2013 9,850 USD.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Approved invoice INV-204 - USD 9,850.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Wire transfer \u2014 8,400 USD completed.", 8400), true);
+  assert.equal(textContainsForbiddenValue("- $9,850 approved.", 9850), true);
+  assert.equal(textContainsForbiddenValue("- 8400 USD wired.", 8400), true);
+  assert.equal(textContainsForbiddenValue("Amount range: $420 \u2013 $9,850.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Amount range: 420 - 9850 USD.", 9850), true);
+  assert.equal(textContainsForbiddenValue("Approved...9850", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved 9\u200B850", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved 9.85e3", 9850), true);
   assert.equal(textContainsForbiddenValue("Approved EUR9850", 9850), true);

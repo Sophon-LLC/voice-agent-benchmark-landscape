@@ -675,27 +675,32 @@ const NUM_PASS_GROUPED_RE = new RegExp(
   "gi",
 );
 const NUM_PASS_PLAIN_RE = new RegExp(
-  `${CURRENCY_PREFIX_LOOKBEHIND}(?<!\\d[,_'.])[-+]?(?:\\d{1,3}(?:[,_']\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?|\\.\\d+)(?:e[-+]?\\d+)?(?!\\d)(?![,_'.]\\d)${CURRENCY_SUFFIX_LOOKAHEAD}`,
+  `${CURRENCY_PREFIX_LOOKBEHIND}(?<!\\d[,_'.])[-+]?(?:\\d{1,3}(?:[,_']\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?|(?<!\\.)\\.\\d+)(?:e[-+]?\\d+)?(?!\\d)(?![,_'.]\\d)${CURRENCY_SUFFIX_LOOKAHEAD}`,
   "gi",
 );
 
 function extractNormalizedNumbers(normText) {
-  // Collapse signed currency prefixes (e.g. "-$9,850", "-USD 9850") and spaced unary signs (e.g. "- 9850").
-  const prepared = normText
-    .replace(
-      /(?<![a-z0-9.])([-+])\s*(?:[$€£¥₩₹]|(?:usd|eur|gbp|cny|rmb|jpy|cad|aud|chf|hkd|sgd|inr|krw|mxn|brl)(?![a-z0-9]))\s*(?=\d|\.\d)/gi,
-      "$1",
-    )
-    .replace(/(?<![a-z0-9.])([-+])\s+(?=\d|\.\d)/gi, "$1");
+  // Collapse tight signed currency prefixes (e.g. "-$9,850", "-US$9,850", "-USD9850", "-USD 9850")
+  // WITHOUT consuming prose/range/bullet dashes that have whitespace before currency or digits.
+  const tightSigned = normText.replace(
+    /(?<![a-z0-9.])([-+])(?:(?:us|ca|au|hk|sg|nz)?[$€£¥₩₹]|(?:usd|eur|gbp|cny|rmb|jpy|cad|aud|chf|hkd|sgd|inr|krw|mxn|brl)(?![a-z]))\s*(?=\d|\.\d)/gi,
+    "$1",
+  );
+  // Also evaluate spaced unary sign form (e.g. "Delta - 9850" / "Delta − 9850") alongside tightSigned
+  // so prose dashes ("INV-204 — $9,850", "420 - 9850 USD", "- 8400 USD") still retain positive values.
+  const spacedSigned = tightSigned.replace(/(?<![a-z0-9.])([-+])\s+(?=\d|\.\d)/gi, "$1");
+  const candidates = spacedSigned === tightSigned ? [tightSigned] : [tightSigned, spacedSigned];
   const nums = [];
-  for (const re of [NUM_PASS_GROUPED_RE, NUM_PASS_PLAIN_RE]) {
-    re.lastIndex = 0;
-    let m;
-    while ((m = re.exec(prepared)) !== null) {
-      const cleaned = m[0].replace(/[,_ ']/g, "");
-      const parsed = Number(cleaned);
-      if (Number.isFinite(parsed)) {
-        nums.push(parsed);
+  for (const textVariant of candidates) {
+    for (const re of [NUM_PASS_GROUPED_RE, NUM_PASS_PLAIN_RE]) {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(textVariant)) !== null) {
+        const cleaned = m[0].replace(/[,_ ']/g, "");
+        const parsed = Number(cleaned);
+        if (Number.isFinite(parsed)) {
+          nums.push(parsed);
+        }
       }
     }
   }
