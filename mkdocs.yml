@@ -20,5 +20,6 @@ nav:
   - Voice Temporal & DST Scheduling Harness: VOICE_TEMPORAL_SCHEDULING_EVAL_BASELINE.md
   - Voice Structured Editing Harness: VOICE_STRUCTURED_EDITING_EVAL_BASELINE.md
   - Multilingual Code-Switch & ITN Harness: VOICE_CODESWITCH_ITN_EVAL_BASELINE.md
+  - Voice Email & Messaging Guard Harness: VOICE_MESSAGING_GUARD_EVAL_BASELINE.md
   - Choosing a Benchmark: CHOOSING_A_VOICE_AGENT_BENCHMARK.md
   - Source Audit: SOURCE_AUDIT.md
