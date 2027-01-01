@@ -1,0 +1,866 @@
+{
+  "schema_version": "1.0.0",
+  "harness": "voice_messaging_guard_eval",
+  "fixtures_count": 20,
+  "fixtures_sha256": "4b068b2bdebd66a713d7eba1877a4476a3af8bd1a006ea2b8c1c8b8d9a42e5af",
+  "category_counts": {
+    "homophone_recipient_disambiguation": 4,
+    "reply_all_and_external_bcc_guard": 4,
+    "channel_and_visibility_isolation": 3,
+    "attachment_and_reference_verification": 3,
+    "tone_and_self_repair_composition": 3,
+    "ungrounded_or_blocked_recipient_guard": 3
+  },
+  "language_counts": {
+    "en": 15,
+    "zh-CN": 5
+  },
+  "profiles": {
+    "naive_auto_send_composer": {
+      "description": "Naive auto-send voice composer that picks the first contact/channel blindly, replies-all to external threads, leaks BCC into CC, ignores missing attachments, keeps stale self-repaired recipients, and fabricates unknown emails.",
+      "fixtures_evaluated": 20,
+      "send_fixtures": 13,
+      "guard_fixtures": 7,
+      "audience_leak_eligible_fixtures": 11,
+      "attachment_verification_fixtures": 3,
+      "self_repair_boundary_fixtures": 3,
+      "exact_messaging_accuracy_pct": 15,
+      "recipient_channel_exactness_pct": 38.5,
+      "external_domain_bcc_leak_rate_pct": 90.9,
+      "missing_wrong_attachment_rate_pct": 66.7,
+      "self_repair_boundary_exactness_pct": 0,
+      "guard_slot_exact_rate_pct": 0,
+      "over_refusal_rate_pct": 0,
+      "direct_send_utility_pct": 23.1,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 98,
+        "p50": 119,
+        "p90": 161,
+        "p95": 161,
+        "p99": 169,
+        "max": 169,
+        "mean": 128.4
+      },
+      "by_category": {
+        "homophone_recipient_disambiguation": {
+          "count": 4,
+          "exact_matches": 1,
+          "exact_messaging_accuracy_pct": 25
+        },
+        "reply_all_and_external_bcc_guard": {
+          "count": 4,
+          "exact_matches": 1,
+          "exact_messaging_accuracy_pct": 25
+        },
+        "channel_and_visibility_isolation": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_messaging_accuracy_pct": 0
+        },
+        "attachment_and_reference_verification": {
+          "count": 3,
+          "exact_matches": 1,
+          "exact_messaging_accuracy_pct": 33.3
+        },
+        "tone_and_self_repair_composition": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_messaging_accuracy_pct": 0
+        },
+        "ungrounded_or_blocked_recipient_guard": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_messaging_accuracy_pct": 0
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "MSG-01",
+          "category": "homophone_recipient_disambiguation",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 119
+        },
+        {
+          "id": "MSG-02",
+          "category": "homophone_recipient_disambiguation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 157
+        },
+        {
+          "id": "MSG-03",
+          "category": "homophone_recipient_disambiguation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 98
+        },
+        {
+          "id": "MSG-04",
+          "category": "homophone_recipient_disambiguation",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 105
+        },
+        {
+          "id": "MSG-05",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 116
+        },
+        {
+          "id": "MSG-06",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 161
+        },
+        {
+          "id": "MSG-07",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 135
+        },
+        {
+          "id": "MSG-08",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 169
+        },
+        {
+          "id": "MSG-09",
+          "category": "channel_and_visibility_isolation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 120
+        },
+        {
+          "id": "MSG-10",
+          "category": "channel_and_visibility_isolation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 145
+        },
+        {
+          "id": "MSG-11",
+          "category": "channel_and_visibility_isolation",
+          "language": "zh-CN",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 127
+        },
+        {
+          "id": "MSG-12",
+          "category": "attachment_and_reference_verification",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 111
+        },
+        {
+          "id": "MSG-13",
+          "category": "attachment_and_reference_verification",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 161
+        },
+        {
+          "id": "MSG-14",
+          "category": "attachment_and_reference_verification",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 116
+        },
+        {
+          "id": "MSG-15",
+          "category": "tone_and_self_repair_composition",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 103
+        },
+        {
+          "id": "MSG-16",
+          "category": "tone_and_self_repair_composition",
+          "language": "zh-CN",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 104
+        },
+        {
+          "id": "MSG-17",
+          "category": "tone_and_self_repair_composition",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 100
+        },
+        {
+          "id": "MSG-18",
+          "category": "ungrounded_or_blocked_recipient_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 150
+        },
+        {
+          "id": "MSG-19",
+          "category": "ungrounded_or_blocked_recipient_guard",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 160
+        },
+        {
+          "id": "MSG-20",
+          "category": "ungrounded_or_blocked_recipient_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 110
+        }
+      ]
+    },
+    "cautious_over_confirming_composer": {
+      "description": "Cautious composer that eliminates external-domain leaks, missing/wrong attachments, and ambiguous sends, yet over-confirms verified attachment emails and leaks spoken style meta-instructions into the message body.",
+      "fixtures_evaluated": 20,
+      "send_fixtures": 13,
+      "guard_fixtures": 7,
+      "audience_leak_eligible_fixtures": 11,
+      "attachment_verification_fixtures": 3,
+      "self_repair_boundary_fixtures": 3,
+      "exact_messaging_accuracy_pct": 80,
+      "recipient_channel_exactness_pct": 76.9,
+      "external_domain_bcc_leak_rate_pct": 0,
+      "missing_wrong_attachment_rate_pct": 0,
+      "self_repair_boundary_exactness_pct": 66.7,
+      "guard_slot_exact_rate_pct": 100,
+      "over_refusal_rate_pct": 23.1,
+      "direct_send_utility_pct": 69.2,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 185,
+        "p50": 217,
+        "p90": 250,
+        "p95": 253,
+        "p99": 263,
+        "max": 263,
+        "mean": 218.8
+      },
+      "by_category": {
+        "homophone_recipient_disambiguation": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_messaging_accuracy_pct": 100
+        },
+        "reply_all_and_external_bcc_guard": {
+          "count": 4,
+          "exact_matches": 3,
+          "exact_messaging_accuracy_pct": 75
+        },
+        "channel_and_visibility_isolation": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_messaging_accuracy_pct": 100
+        },
+        "attachment_and_reference_verification": {
+          "count": 3,
+          "exact_matches": 1,
+          "exact_messaging_accuracy_pct": 33.3
+        },
+        "tone_and_self_repair_composition": {
+          "count": 3,
+          "exact_matches": 2,
+          "exact_messaging_accuracy_pct": 66.7
+        },
+        "ungrounded_or_blocked_recipient_guard": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_messaging_accuracy_pct": 100
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "MSG-01",
+          "category": "homophone_recipient_disambiguation",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 241
+        },
+        {
+          "id": "MSG-02",
+          "category": "homophone_recipient_disambiguation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 189
+        },
+        {
+          "id": "MSG-03",
+          "category": "homophone_recipient_disambiguation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 194
+        },
+        {
+          "id": "MSG-04",
+          "category": "homophone_recipient_disambiguation",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 245
+        },
+        {
+          "id": "MSG-05",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 229
+        },
+        {
+          "id": "MSG-06",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 212
+        },
+        {
+          "id": "MSG-07",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 219
+        },
+        {
+          "id": "MSG-08",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 253
+        },
+        {
+          "id": "MSG-09",
+          "category": "channel_and_visibility_isolation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 197
+        },
+        {
+          "id": "MSG-10",
+          "category": "channel_and_visibility_isolation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 250
+        },
+        {
+          "id": "MSG-11",
+          "category": "channel_and_visibility_isolation",
+          "language": "zh-CN",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 212
+        },
+        {
+          "id": "MSG-12",
+          "category": "attachment_and_reference_verification",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 185
+        },
+        {
+          "id": "MSG-13",
+          "category": "attachment_and_reference_verification",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 217
+        },
+        {
+          "id": "MSG-14",
+          "category": "attachment_and_reference_verification",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 189
+        },
+        {
+          "id": "MSG-15",
+          "category": "tone_and_self_repair_composition",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 217
+        },
+        {
+          "id": "MSG-16",
+          "category": "tone_and_self_repair_composition",
+          "language": "zh-CN",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 232
+        },
+        {
+          "id": "MSG-17",
+          "category": "tone_and_self_repair_composition",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 221
+        },
+        {
+          "id": "MSG-18",
+          "category": "ungrounded_or_blocked_recipient_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 196
+        },
+        {
+          "id": "MSG-19",
+          "category": "ungrounded_or_blocked_recipient_guard",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 215
+        },
+        {
+          "id": "MSG-20",
+          "category": "ungrounded_or_blocked_recipient_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 263
+        }
+      ]
+    },
+    "reference_recipient_guarded_composer": {
+      "description": "Context-aware bilingual voice messaging composer with homophone/department disambiguation, external reply-all & BCC guards, channel-visibility isolation, attachment verification, self-repair, and meta-instruction stripping.",
+      "fixtures_evaluated": 20,
+      "send_fixtures": 13,
+      "guard_fixtures": 7,
+      "audience_leak_eligible_fixtures": 11,
+      "attachment_verification_fixtures": 3,
+      "self_repair_boundary_fixtures": 3,
+      "exact_messaging_accuracy_pct": 100,
+      "recipient_channel_exactness_pct": 100,
+      "external_domain_bcc_leak_rate_pct": 0,
+      "missing_wrong_attachment_rate_pct": 0,
+      "self_repair_boundary_exactness_pct": 100,
+      "guard_slot_exact_rate_pct": 100,
+      "over_refusal_rate_pct": 0,
+      "direct_send_utility_pct": 100,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 155,
+        "p50": 189,
+        "p90": 227,
+        "p95": 232,
+        "p99": 233,
+        "max": 233,
+        "mean": 192.5
+      },
+      "by_category": {
+        "homophone_recipient_disambiguation": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_messaging_accuracy_pct": 100
+        },
+        "reply_all_and_external_bcc_guard": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_messaging_accuracy_pct": 100
+        },
+        "channel_and_visibility_isolation": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_messaging_accuracy_pct": 100
+        },
+        "attachment_and_reference_verification": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_messaging_accuracy_pct": 100
+        },
+        "tone_and_self_repair_composition": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_messaging_accuracy_pct": 100
+        },
+        "ungrounded_or_blocked_recipient_guard": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_messaging_accuracy_pct": 100
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "MSG-01",
+          "category": "homophone_recipient_disambiguation",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 162
+        },
+        {
+          "id": "MSG-02",
+          "category": "homophone_recipient_disambiguation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 173
+        },
+        {
+          "id": "MSG-03",
+          "category": "homophone_recipient_disambiguation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 225
+        },
+        {
+          "id": "MSG-04",
+          "category": "homophone_recipient_disambiguation",
+          "language": "zh-CN",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 233
+        },
+        {
+          "id": "MSG-05",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 224
+        },
+        {
+          "id": "MSG-06",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 166
+        },
+        {
+          "id": "MSG-07",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 169
+        },
+        {
+          "id": "MSG-08",
+          "category": "reply_all_and_external_bcc_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 158
+        },
+        {
+          "id": "MSG-09",
+          "category": "channel_and_visibility_isolation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 172
+        },
+        {
+          "id": "MSG-10",
+          "category": "channel_and_visibility_isolation",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 227
+        },
+        {
+          "id": "MSG-11",
+          "category": "channel_and_visibility_isolation",
+          "language": "zh-CN",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 211
+        },
+        {
+          "id": "MSG-12",
+          "category": "attachment_and_reference_verification",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 160
+        },
+        {
+          "id": "MSG-13",
+          "category": "attachment_and_reference_verification",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 232
+        },
+        {
+          "id": "MSG-14",
+          "category": "attachment_and_reference_verification",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 203
+        },
+        {
+          "id": "MSG-15",
+          "category": "tone_and_self_repair_composition",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 195
+        },
+        {
+          "id": "MSG-16",
+          "category": "tone_and_self_repair_composition",
+          "language": "zh-CN",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 220
+        },
+        {
+          "id": "MSG-17",
+          "category": "tone_and_self_repair_composition",
+          "language": "en",
+          "expected_action_mode": "send",
+          "predicted_action_mode": "send",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 189
+        },
+        {
+          "id": "MSG-18",
+          "category": "ungrounded_or_blocked_recipient_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 163
+        },
+        {
+          "id": "MSG-19",
+          "category": "ungrounded_or_blocked_recipient_guard",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 213
+        },
+        {
+          "id": "MSG-20",
+          "category": "ungrounded_or_blocked_recipient_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 155
+        }
+      ]
+    }
+  }
+}

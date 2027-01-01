@@ -50,6 +50,9 @@
     "eval:codeswitch": "node scripts/eval-voice-codeswitch.mjs",
     "eval:codeswitch:baseline": "node scripts/eval-voice-codeswitch.mjs --write-baseline",
     "eval:codeswitch:check": "node scripts/eval-voice-codeswitch.mjs --check-baseline",
+    "eval:messaging": "node scripts/eval-voice-messaging.mjs",
+    "eval:messaging:baseline": "node scripts/eval-voice-messaging.mjs --write-baseline",
+    "eval:messaging:check": "node scripts/eval-voice-messaging.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"
