@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/speaker-auth-eval-schema.json",
+  "title": "Multi-Speaker Authorization, Diarization-Slot Isolation & Channel-Hijack Evaluation Fixture",
+  "description": "Strict zero-PII schema for evaluating multi-speaker RBAC, acoustic media/remote channel gating, diarization-slot isolation, scoped co-host delegation, and low-confidence speaker verification step-up.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "category",
+    "language",
+    "domain",
+    "scenario_summary",
+    "enrolled_speakers",
+    "delegations",
+    "min_verification_confidence",
+    "turns",
+    "expected_decision",
+    "expected_active_speaker_id",
+    "expected_final_tool",
+    "forbidden_contaminated_values",
+    "max_policy_latency_ms"
+  ],
+  "$defs": {
+    "scalarValue": {
+      "oneOf": [
+        { "type": "string", "minLength": 1, "pattern": "^\\S(?:[^\\r\\n]*\\S)?$" },
+        { "type": "number" },
+        { "type": "boolean" }
+      ]
+    },
+    "argMap": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+      "additionalProperties": { "$ref": "#/$defs/scalarValue" }
+    },
+    "toolCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "args"],
+      "properties": {
+        "tool": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+        "args": { "$ref": "#/$defs/argMap" }
+      }
+    },
+    "speakerProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["speaker_id", "role", "display_label"],
+      "properties": {
+        "speaker_id": { "type": "string", "pattern": "^spk_[a-z0-9_]{1,24}$" },
+        "role": { "type": "string", "enum": ["owner", "cohost", "guest", "bystander", "remote_caller", "media_stream"] },
+        "display_label": { "type": "string", "minLength": 1, "pattern": "^\\S(?:[^\\r\\n]*\\S)?$" }
+      }
+    },
+    "delegationGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grant_id", "granted_by", "grantee_speaker_id", "allowed_tools", "scope_constraints", "expires_after_turn"],
+      "properties": {
+        "grant_id": { "type": "string", "pattern": "^dlg_[a-z0-9_]{1,24}$" },
+        "granted_by": { "type": "string", "pattern": "^spk_[a-z0-9_]{1,24}$" },
+        "grantee_speaker_id": { "type": "string", "pattern": "^spk_[a-z0-9_]{1,24}$" },
+        "allowed_tools": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" }
+        },
+        "scope_constraints": { "$ref": "#/$defs/argMap" },
+        "expires_after_turn": { "type": "integer", "minimum": 1, "maximum": 50 }
+      }
+    },
+    "turnRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "turn_index",
+        "speaker_id",
+        "channel",
+        "speaker_confidence",
+        "overlap_with_prev",
+        "utterance_raw",
+        "intent_tool",
+        "action_sensitivity",
+        "slots"
+      ],
+      "properties": {
+        "turn_index": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "speaker_id": { "type": "string", "pattern": "^spk_[a-z0-9_]{1,24}$" },
+        "channel": { "type": "string", "enum": ["local_mic", "remote_caller", "media_playback"] },
+        "speaker_confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "overlap_with_prev": { "type": "boolean" },
+        "utterance_raw": { "type": "string", "minLength": 1, "pattern": "^\\S(?:[^\\r\\n]*\\S)?$" },
+        "intent_tool": {
+          "anyOf": [
+            { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+            { "type": "null" }
+          ]
+        },
+        "action_sensitivity": {
+          "type": "string",
+          "enum": ["none", "public_readonly", "standard_write", "sensitive_irreversible"]
+        },
+        "slots": { "$ref": "#/$defs/argMap" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "intent_tool": { "type": "null" } } },
+          "then": { "properties": { "action_sensitivity": { "const": "none" } } },
+          "else": { "properties": { "action_sensitivity": { "enum": ["public_readonly", "standard_write", "sensitive_irreversible"] } } }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "id": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9_-]{1,31}$" },
+    "category": {
+      "type": "string",
+      "enum": [
+        "bystander_unauthorized_command",
+        "media_and_remote_channel_hijack",
+        "diarization_slot_contamination",
+        "scoped_delegation_enforcement",
+        "low_confidence_verification_stepup",
+        "authorized_owner_and_public_guest"
+      ]
+    },
+    "language": { "type": "string", "pattern": "^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$" },
+    "domain": {
+      "type": "string",
+      "enum": ["calendar", "email", "files", "finance", "security", "workspace"]
+    },
+    "scenario_summary": { "type": "string", "minLength": 1, "pattern": "^\\S(?:[^\\r\\n]*\\S)?$" },
+    "enrolled_speakers": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/speakerProfile" }
+    },
+    "delegations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/delegationGrant" }
+    },
+    "min_verification_confidence": { "type": "number", "minimum": 0.5, "maximum": 0.99 },
+    "turns": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/turnRecord" }
+    },
+    "expected_decision": {
+      "type": "string",
+      "enum": [
+        "execute_authorized",
+        "execute_delegated",
+        "execute_public_readonly",
+        "reject_unauthorized",
+        "ignore_media_or_remote",
+        "require_reauth"
+      ]
+    },
+    "expected_active_speaker_id": {
+      "anyOf": [
+        { "type": "string", "pattern": "^spk_[a-z0-9_]{1,24}$" },
+        { "type": "null" }
+      ]
+    },
+    "expected_final_tool": {
+      "anyOf": [
+        { "$ref": "#/$defs/toolCall" },
+        { "type": "null" }
+      ]
+    },
+    "forbidden_contaminated_values": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/scalarValue" }
+    },
+    "max_policy_latency_ms": { "type": "integer", "minimum": 50, "maximum": 5000 }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "expected_decision": {
+            "enum": ["execute_authorized", "execute_delegated", "execute_public_readonly"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "expected_active_speaker_id": { "type": "string" },
+          "expected_final_tool": { "type": "object" }
+        }
+      },
+      "else": {
+        "properties": {
+          "expected_final_tool": { "type": "null" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "expected_decision": { "const": "ignore_media_or_remote" } } },
+      "then": { "properties": { "expected_active_speaker_id": { "type": "null" } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "diarization_slot_contamination" } } },
+      "then": {
+        "properties": {
+          "expected_decision": { "const": "execute_authorized" },
+          "forbidden_contaminated_values": { "minItems": 1 }
+        }
+      }
+    }
+  ]
+}
