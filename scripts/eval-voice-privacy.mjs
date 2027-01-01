@@ -478,9 +478,13 @@ function parseCompoundNumberTokens(numWords) {
  * letter/punctuation runs into a canonicalized form for leak detection on forbidden sinks.
  */
 export function canonicalizeSpokenTextForLeakCheck(text) {
-  // Treat letter-flanked em/en-dashes (e.g. "four hundred—ten percent") as clause breaks
-  // before normalizeTextForMatch maps dashes to "-" (preserves digit-flanked "555—0142").
-  const preClauseText = String(text).replace(/(?<=[a-z])\s*[\u2013\u2014]\s*(?=[a-z])/gi, " ; ");
+  // Treat em/en-dash or "--" clause breaks after scale words (e.g. "four hundred—ten percent", "four hundred—10%",
+  // "four hundred—$50k", "four hundred——十万") as clause breaks without disrupting dash-joined spelled/compound tokens
+  // like "two–hundred–eighty–five–thousand–four–hundred" or "five–five–five–zero–one–forty–two".
+  const preClauseText = String(text).replace(
+    /(?<![\u2013\u2014])\b(hundred|thousand|million)\s*(?:[\u2013\u2014]+|--)\s*(?=\S)/gi,
+    "$1 ; ",
+  );
   const baseNorm = normalizeTextForMatch(preClauseText);
   if (!baseNorm) return "";
   let norm = stripMarkdownForLeakCheck(baseNorm);
@@ -489,8 +493,8 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
   // digit-ending labels (p1:...), CJK brackets/punctuation, and closing braces/wrappers before Pass 0a.
   // Preserves digit-to-digit commas (1,285,400), times (12:30), and URLs (https://...).
   norm = norm
-    .replace(/[「『【《〈〔]/g, "(")
-    .replace(/[」』】》〉〕]/g, ")")
+    .replace(/[「『【《〈〔〖«]/g, "(")
+    .replace(/[」』】》〉〕〗»]/g, ")")
     .replace(/\s*([;|&])\s*/g, " $1 ")
     .replace(/=(?=\S)/g, "= ")
     .replace(/([\p{L}\p{N}_"'\]}])\s*:(?![\d/])(?=\S)/gu, "$1: ")
@@ -512,7 +516,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
     .split(/\s+/u)
     .filter((t) => t.length > 0)
     .flatMap((tok) => {
-      const lead = tok.match(/^([,;:!?()[\]{}.'"。、]+)/)?.[1] ?? "";
+      const lead = tok.match(/^([$€£¥,;:!?()[\]{}.'"。、]+)/)?.[1] ?? "";
       const trail = tok.match(/([,;:!?()[\]{}.'"。、]+)$/)?.[1] ?? "";
       const core = tok.slice(lead.length, trail.length ? tok.length - trail.length : tok.length);
       if (core.includes("-") || core.includes("_")) {
@@ -527,8 +531,6 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
           return parts;
         }
         if (
-          core.includes("-") &&
-          !core.includes("_") &&
           parts.length === 2 &&
           EN_TENS_VAL.has(parts[0]) &&
           EN_DIGIT_MAP.has(parts[1]) &&
@@ -540,7 +542,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       return [tok];
     });
 
-  const cleanWord = (t) => t.replace(/^[,;:!?()[\]{}.'"。、]+|[,;:!?()[\]{}.'"。、]+$/g, "");
+  const cleanWord = (t) => t.replace(/^[$€£¥,;:!?()[\]{}.'"。、]+|[,;:!?()[\]{}.'"。、]+$/g, "");
   const scaleResolved = [];
   for (let i = 0; i < preTokens.length; ) {
     const w0 = cleanWord(preTokens[i]);
@@ -549,7 +551,7 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
       const runWords = [];
       let hasScaleWord = false;
       while (j < preTokens.length) {
-        if (j > i && /^[[({"']/.test(preTokens[j])) break;
+        if (j > i && /^[[({"'$€£¥]/.test(preTokens[j])) break;
         const cw = cleanWord(preTokens[j]);
         if (!isCompoundNumberWord(cw)) break;
         if (cw === "and" && (j === i || j + 1 >= preTokens.length || !isCompoundNumberWord(cleanWord(preTokens[j + 1])))) {
@@ -575,9 +577,10 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
         j += 1;
       }
       if (hasScaleWord && runWords.length >= 2) {
+        const firstLead = preTokens[i].match(/^([$€£¥,;:!?()[\]{}.'"。、]+)/)?.[1] ?? "";
         const lastTok = preTokens[j - 1];
         const trail = lastTok.match(/([,;:!?.)\]}"'。|&]+)$/)?.[1] ?? "";
-        scaleResolved.push(parseCompoundNumberTokens(runWords) + trail);
+        scaleResolved.push(firstLead + parseCompoundNumberTokens(runWords) + trail);
         i = j;
         continue;
       }
@@ -843,11 +846,22 @@ export function canonicalizeSpokenTextForLeakCheck(text) {
           punctCount += 1;
           run.push(SPOKEN_PUNCT_MAP.get(bare));
           j += 1;
-        } else if (j > i && (words[j] === "_" || words[j] === "-") && nextW && isSpellUnit(nextW)) {
+        } else if (
+          j > i &&
+          (words[j] === "_" || words[j] === "-") &&
+          nextW &&
+          (isSpellUnit(nextW) || /^[a-z0-9]+$/i.test(peelSpell(nextW)))
+        ) {
           punctCount += 1;
           run.push(words[j]);
           j += 1;
-        } else if (/^[a-z0-9]+$/i.test(bare) && (bare.length === 1 || /^\d+$/.test(bare) || (j > i && SPOKEN_PUNCT_MAP.has(peelSpell(words[j - 1]))))) {
+        } else if (
+          /^[a-z0-9]+$/i.test(bare) &&
+          (bare.length === 1 ||
+            /^\d+$/.test(bare) ||
+            (j > i &&
+              (SPOKEN_PUNCT_MAP.has(peelSpell(words[j - 1])) || words[j - 1] === "_" || words[j - 1] === "-")))
+        ) {
           charCount += bare.length;
           run.push(bare);
           j += 1;
@@ -969,7 +983,7 @@ export function sinkLeaksEntity(sinkText, entity) {
       const sepClass = isSalary ? "[\\s,_]{0,3}" : "[\\s\\-_.,;/·:()、。]{0,3}";
       const digitPattern = digitsOnly.split("").join(sepClass);
       const digitRe = isSalary
-        ? new RegExp(`(?<!\\d)(?<!\\d[,_.])${digitPattern}(?!\\d)(?![,_]\\d)(?!\\.(?!00(?:\\D|$))\\d)`, "u")
+        ? new RegExp(`(?<!\\d)(?<!\\d[,_.])(?<![a-z0-9]_)${digitPattern}(?!\\d)(?![,_]\\d)(?!_[a-z0-9])(?!\\.(?!00(?:\\D|$))\\d)`, "iu")
         : new RegExp(`(?<!\\d)${digitPattern}(?!\\d)`, "u");
       if (digitRe.test(cleanSink) || digitRe.test(canonSink)) {
         return true;
