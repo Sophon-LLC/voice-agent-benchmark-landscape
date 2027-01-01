@@ -29,6 +29,9 @@
     "eval:memory": "node scripts/eval-voice-memory.mjs",
     "eval:memory:baseline": "node scripts/eval-voice-memory.mjs --write-baseline",
     "eval:memory:check": "node scripts/eval-voice-memory.mjs --check-baseline",
+    "eval:speaker": "node scripts/eval-speaker-auth.mjs",
+    "eval:speaker:baseline": "node scripts/eval-speaker-auth.mjs --write-baseline",
+    "eval:speaker:check": "node scripts/eval-speaker-auth.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"

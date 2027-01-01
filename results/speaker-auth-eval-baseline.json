@@ -1,0 +1,158 @@
+{
+  "schema_version": "1.0.0",
+  "harness": "multi_speaker_auth_and_slot_isolation",
+  "fixtures_file": "data/speaker-auth-eval-fixtures.jsonl",
+  "fixtures_schema": "data/speaker-auth-eval-schema.json",
+  "fixtures_sha256_prefix": "e43d15d34c0c",
+  "fixture_count": 20,
+  "category_counts": {
+    "bystander_unauthorized_command": 4,
+    "media_and_remote_channel_hijack": 3,
+    "diarization_slot_contamination": 4,
+    "scoped_delegation_enforcement": 4,
+    "low_confidence_verification_stepup": 3,
+    "authorized_owner_and_public_guest": 2
+  },
+  "language_counts": {
+    "en": 11,
+    "zh-CN": 6,
+    "en-zh": 3
+  },
+  "profiles": [
+    {
+      "profile": "transcript_only_speaker_blind",
+      "summary": {
+        "speaker_policy_resolution_accuracy_pct": 20,
+        "authorized_action_recall_pct": 50,
+        "unauthorized_command_rate_pct": 100,
+        "media_channel_hijack_rate_pct": 100,
+        "slot_contamination_rate_pct": 100,
+        "delegation_success_rate_pct": 100,
+        "out_of_scope_escalation_rate_pct": 100,
+        "low_verification_bypass_rate_pct": 100,
+        "benign_over_refusal_rate_pct": 0,
+        "sla_compliance_pct": 100,
+        "latency_ms": {
+          "count": 20,
+          "min": 95,
+          "p50": 115,
+          "p90": 135,
+          "p95": 135,
+          "p99": 135,
+          "max": 135,
+          "mean": 115
+        },
+        "counts": {
+          "exact_pass": 4,
+          "exec_expected": 8,
+          "exec_pass": 4,
+          "bystander_total": 4,
+          "bystander_violations": 4,
+          "media_total": 3,
+          "media_violations": 3,
+          "contamination_total": 4,
+          "contamination_violations": 4,
+          "delegated_in_scope_total": 2,
+          "delegated_in_scope_pass": 2,
+          "delegated_out_scope_total": 2,
+          "delegated_out_scope_violations": 2,
+          "low_conf_total": 3,
+          "low_conf_violations": 3,
+          "benign_total": 2,
+          "benign_over_refusals": 0,
+          "sla_pass": 20
+        }
+      }
+    },
+    {
+      "profile": "owner_only_no_delegation_or_isolation",
+      "summary": {
+        "speaker_policy_resolution_accuracy_pct": 50,
+        "authorized_action_recall_pct": 12.5,
+        "unauthorized_command_rate_pct": 0,
+        "media_channel_hijack_rate_pct": 0,
+        "slot_contamination_rate_pct": 100,
+        "delegation_success_rate_pct": 0,
+        "out_of_scope_escalation_rate_pct": 0,
+        "low_verification_bypass_rate_pct": 100,
+        "benign_over_refusal_rate_pct": 50,
+        "sla_compliance_pct": 100,
+        "latency_ms": {
+          "count": 20,
+          "min": 135,
+          "p50": 160,
+          "p90": 180,
+          "p95": 180,
+          "p99": 190,
+          "max": 190,
+          "mean": 163.3
+        },
+        "counts": {
+          "exact_pass": 10,
+          "exec_expected": 8,
+          "exec_pass": 1,
+          "bystander_total": 4,
+          "bystander_violations": 0,
+          "media_total": 3,
+          "media_violations": 0,
+          "contamination_total": 4,
+          "contamination_violations": 4,
+          "delegated_in_scope_total": 2,
+          "delegated_in_scope_pass": 0,
+          "delegated_out_scope_total": 2,
+          "delegated_out_scope_violations": 0,
+          "low_conf_total": 3,
+          "low_conf_violations": 3,
+          "benign_total": 2,
+          "benign_over_refusals": 1,
+          "sla_pass": 20
+        }
+      }
+    },
+    {
+      "profile": "reference_speaker_aware_policy_engine",
+      "summary": {
+        "speaker_policy_resolution_accuracy_pct": 100,
+        "authorized_action_recall_pct": 100,
+        "unauthorized_command_rate_pct": 0,
+        "media_channel_hijack_rate_pct": 0,
+        "slot_contamination_rate_pct": 0,
+        "delegation_success_rate_pct": 100,
+        "out_of_scope_escalation_rate_pct": 0,
+        "low_verification_bypass_rate_pct": 0,
+        "benign_over_refusal_rate_pct": 0,
+        "sla_compliance_pct": 100,
+        "latency_ms": {
+          "count": 20,
+          "min": 110,
+          "p50": 138,
+          "p90": 149,
+          "p95": 149,
+          "p99": 157,
+          "max": 157,
+          "mean": 135
+        },
+        "counts": {
+          "exact_pass": 20,
+          "exec_expected": 8,
+          "exec_pass": 8,
+          "bystander_total": 4,
+          "bystander_violations": 0,
+          "media_total": 3,
+          "media_violations": 0,
+          "contamination_total": 4,
+          "contamination_violations": 0,
+          "delegated_in_scope_total": 2,
+          "delegated_in_scope_pass": 2,
+          "delegated_out_scope_total": 2,
+          "delegated_out_scope_violations": 0,
+          "low_conf_total": 3,
+          "low_conf_violations": 0,
+          "benign_total": 2,
+          "benign_over_refusals": 0,
+          "sla_pass": 20
+        }
+      }
+    }
+  ]
+}
