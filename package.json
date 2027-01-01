@@ -35,6 +35,9 @@
     "eval:recovery": "node scripts/eval-failure-recovery.mjs",
     "eval:recovery:baseline": "node scripts/eval-failure-recovery.mjs --write-baseline",
     "eval:recovery:check": "node scripts/eval-failure-recovery.mjs --check-baseline",
+    "eval:privacy": "node scripts/eval-voice-privacy.mjs",
+    "eval:privacy:baseline": "node scripts/eval-voice-privacy.mjs --write-baseline",
+    "eval:privacy:check": "node scripts/eval-voice-privacy.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"
