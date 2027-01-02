@@ -3,7 +3,7 @@
   "methodology_boundary": "Computed deterministically from data/benchmarks.jsonl after schema validation. Measures published evaluation scope and documented source/license strings across the catalog; does not rank benchmark or product quality and is not legal advice.",
   "dataset_provenance": {
     "record_count": 21,
-    "dataset_sha256_12": "63af1584a5f4",
+    "dataset_sha256_12": "d9161ac3f219",
     "earliest_verified": "2026-09-01",
     "latest_verified": "2027-01-02",
     "verification_date_counts": {

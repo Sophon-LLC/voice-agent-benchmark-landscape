@@ -1,6 +1,6 @@
 # Voice Agent Benchmark Landscape — Coverage Gap & Open-Access Audit
 
-> **Reproducible Provenance**: Generated deterministically from [`data/benchmarks.jsonl`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/benchmarks.jsonl) (`21` schema-validated records · SHA-256 prefix `63af1584a5f4` · verified dates `2026-09-01` to `2027-01-02`) · Machine-readable output: [`landscape-coverage-report.json`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/landscape-coverage-report.json).
+> **Reproducible Provenance**: Generated deterministically from [`data/benchmarks.jsonl`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/benchmarks.jsonl) (`21` schema-validated records · SHA-256 prefix `d9161ac3f219` · verified dates `2026-09-01` to `2027-01-02`) · Machine-readable output: [`landscape-coverage-report.json`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/landscape-coverage-report.json).
 
 ![Voice Agent Benchmark Coverage Matrix (21 Source-Audited Benchmarks)](voice-benchmark-coverage-matrix.svg)
 

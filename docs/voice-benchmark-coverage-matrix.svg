@@ -4,7 +4,7 @@
   <rect width="1020" height="472" rx="14" fill="#0f172a"/>
 
   <text x="32" y="38" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="18" font-weight="700">Voice Agent Benchmark Landscape — Coverage &amp; Evaluation Gaps</text>
-  <text x="32" y="58" fill="#94a3b8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">21 source-audited public voice-agent benchmarks (data/benchmarks.jsonl · SHA-256 63af1584a5f4)</text>
+  <text x="32" y="58" fill="#94a3b8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">21 source-audited public voice-agent benchmarks (data/benchmarks.jsonl · SHA-256 d9161ac3f219)</text>
 
   <!-- Left Panel: Per-Dimension Coverage -->
   <rect x="24" y="76" width="474" height="372" rx="10" fill="#1e293b" stroke="#334155"/>
