@@ -9,7 +9,7 @@ const DEFAULT_FIELDS = [
 ];
 const FORMATS = new Set(["markdown", "json", "jsonl", "csv"]);
 const CODE_LICENSE_BUCKETS = ["permissive_osi", "custom_or_restricted", "not_stated"];
-const DATA_LICENSE_BUCKETS = ["permissive_open", "non_commercial_or_restricted", "varies_or_other", "not_stated"];
+const DATA_LICENSE_BUCKETS = ["permissive_open", "non_commercial_or_restricted", "varies_or_other"];
 const CODE_LICENSE_SET = new Set(CODE_LICENSE_BUCKETS);
 const DATA_LICENSE_SET = new Set(DATA_LICENSE_BUCKETS);
 const SEARCH_FIELDS = ["id", "name", "primary_focus", "evidence_notes", "code_license", "data_license", "languages"];
@@ -24,7 +24,7 @@ function nextValue(argv, index, flag) {
 }
 
 function parseLimit(raw) {
-  const value = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  const value = typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
   if (!Number.isSafeInteger(value) || value < 1 || value > MAX_LIMIT) {
     throw new Error(`--limit must be an integer between 1 and ${MAX_LIMIT}`);
   }
@@ -68,26 +68,29 @@ export function parseArgs(argv) {
     else if (argument === "--where-in") options.whereIn.push(nextValue(argv, index++, argument));
     else if (argument === "--where-not") options.whereNot.push(nextValue(argv, index++, argument));
     else if (argument === "--search") options.search.push(nextValue(argv, index++, argument));
-    else if (argument === "--code-license") {
-      options.codeLicense = parseAllowlisted(nextValue(argv, index++, argument), CODE_LICENSE_SET, CODE_LICENSE_BUCKETS, argument);
-    } else if (argument === "--data-license") {
-      options.dataLicense = parseAllowlisted(nextValue(argv, index++, argument), DATA_LICENSE_SET, DATA_LICENSE_BUCKETS, argument);
-    } else if (argument === "--sort") options.sort = nextValue(argv, index++, argument);
+    else if (argument === "--code-license") options.codeLicense = nextValue(argv, index++, argument);
+    else if (argument === "--data-license") options.dataLicense = nextValue(argv, index++, argument);
+    else if (argument === "--sort") options.sort = nextValue(argv, index++, argument);
     else if (argument === "--desc") options.desc = true;
-    else if (argument === "--limit") options.limit = parseLimit(nextValue(argv, index++, argument));
+    else if (argument === "--limit") options.limit = nextValue(argv, index++, argument);
     else if (argument === "--count") options.count = true;
     else throw new Error(`Unknown argument: ${argument}`);
   }
 
-  if (!options.help && !FORMATS.has(options.format)) {
-    throw new Error("--format must be markdown, json, jsonl, or csv");
-  }
-  if (!options.help && (!Array.isArray(options.fields) || options.fields.length === 0)) {
-    throw new Error("--fields must contain at least one field");
-  }
-  if (!options.help && !options.sort) throw new Error("--sort must be a non-empty field name");
   if (!options.help) {
+    if (!FORMATS.has(options.format)) throw new Error("--format must be markdown, json, jsonl, or csv");
+    if (!Array.isArray(options.fields) || options.fields.length === 0) {
+      throw new Error("--fields must contain at least one field");
+    }
+    if (!options.sort) throw new Error("--sort must be a non-empty field name");
     for (const term of options.search) parseSearch(term);
+    if (options.codeLicense !== null) {
+      options.codeLicense = parseAllowlisted(options.codeLicense, CODE_LICENSE_SET, CODE_LICENSE_BUCKETS, "--code-license");
+    }
+    if (options.dataLicense !== null) {
+      options.dataLicense = parseAllowlisted(options.dataLicense, DATA_LICENSE_SET, DATA_LICENSE_BUCKETS, "--data-license");
+    }
+    if (options.limit !== null) options.limit = parseLimit(options.limit);
   }
   return options;
 }
@@ -125,11 +128,6 @@ function ownValue(row, field) {
   return row !== null && typeof row === "object" && Object.hasOwn(row, field) ? row[field] : undefined;
 }
 
-function dataLicenseBucket(license) {
-  if (String(license ?? "").trim().toLowerCase() === "not stated") return "not_stated";
-  return classifyDataLicense(license);
-}
-
 function display(value) {
   return value === null || value === undefined ? "" : String(value);
 }
@@ -156,7 +154,7 @@ function buildCountSummary(filtered, total) {
   for (const row of filtered) {
     const codeBucket = classifyCodeLicense(ownValue(row, "code_license"));
     byCode[codeBucket] = (Object.hasOwn(byCode, codeBucket) ? byCode[codeBucket] : 0) + 1;
-    const dataBucket = dataLicenseBucket(ownValue(row, "data_license"));
+    const dataBucket = classifyDataLicense(ownValue(row, "data_license"));
     byData[dataBucket] = (Object.hasOwn(byData, dataBucket) ? byData[dataBucket] : 0) + 1;
   }
   return { matched: filtered.length, total, by_code_license: byCode, by_data_license: byData };
@@ -220,7 +218,7 @@ export function runQuery(rows, options, schema) {
       whereNotFilters.every(({ field, expected }) => ownValue(row, field) !== expected) &&
       searchTerms.every((term) => rowMatchesSearch(row, term)) &&
       (codeLicense === null || classifyCodeLicense(ownValue(row, "code_license")) === codeLicense) &&
-      (dataLicense === null || dataLicenseBucket(ownValue(row, "data_license")) === dataLicense),
+      (dataLicense === null || classifyDataLicense(ownValue(row, "data_license")) === dataLicense),
   );
 
   const dir = options.desc ? -1 : 1;
@@ -258,7 +256,7 @@ Options:
   --where-not field=value       Exclude matching rows; repeatable
   --search text                 Case-insensitive substring search across text fields; repeatable
   --code-license bucket         permissive_osi, custom_or_restricted, or not_stated
-  --data-license bucket         permissive_open, non_commercial_or_restricted, varies_or_other, or not_stated
+  --data-license bucket         permissive_open, non_commercial_or_restricted, or varies_or_other
   --fields a,b,c                Output fields
   --sort field                  Sort field (default: name; ties broken by id)
   --desc                        Reverse sort order

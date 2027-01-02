@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
+import { loadRows, loadSchema } from "../scripts/data.mjs";
 import { help, parseArgs, runQuery } from "../scripts/query.mjs";
 
 const rows = [
@@ -227,8 +229,7 @@ test("filters by --code-license and --data-license buckets and rejects invalid b
   for (const [bucket, expectedIds] of [
     ["permissive_open", ["alpha-bench"]],
     ["non_commercial_or_restricted", ["beta-bench"]],
-    ["varies_or_other", ["delta-bench"]],
-    ["not_stated", ["gamma-bench"]],
+    ["varies_or_other", ["delta-bench", "gamma-bench"]],
   ]) {
     const opts = parseArgs(["--data-license", bucket, "--fields", "id", "--format", "json"]);
     assert.deepEqual(
@@ -239,6 +240,7 @@ test("filters by --code-license and --data-license buckets and rejects invalid b
 
   assert.throws(() => parseArgs(["--code-license", "mit"]), /--code-license must be one of/);
   assert.throws(() => parseArgs(["--data-license", "open"]), /--data-license must be one of/);
+  assert.throws(() => parseArgs(["--data-license", "not_stated"]), /--data-license must be one of/);
 });
 
 test("supports --desc sorting with deterministic id tie-breaker and strict --limit", () => {
@@ -267,7 +269,7 @@ test("supports --desc sorting with deterministic id tie-breaker and strict --lim
     ["a-item", "z-item"],
   );
 
-  for (const badLimit of ["0", "-1", "1.5", "NaN", "abc", "10001", "1e2", ""]) {
+  for (const badLimit of ["0", "01", "-1", "1.5", "NaN", "abc", "10001", "1e2", ""]) {
     assert.throws(() => parseArgs(["--limit", badLimit]), /--limit must be an integer between 1 and 10000/);
   }
   assert.throws(() => runQuery(tiedRows, { format: "json", fields: ["id"], where: [], sort: "name", limit: 0 }, tieSchema), /--limit/);
@@ -278,7 +280,7 @@ test("supports --count across json, jsonl, markdown, and csv formats", () => {
     matched: 3,
     total: 4,
     by_code_license: { permissive_osi: 1, custom_or_restricted: 1, not_stated: 1 },
-    by_data_license: { permissive_open: 1, non_commercial_or_restricted: 1, varies_or_other: 0, not_stated: 1 },
+    by_data_license: { permissive_open: 1, non_commercial_or_restricted: 1, varies_or_other: 1 },
   };
 
   const jsonOut = runQuery(
@@ -305,7 +307,7 @@ test("supports --count across json, jsonl, markdown, and csv formats", () => {
   assert.match(mdOut, /\| matched \| 3 \|/);
   assert.match(mdOut, /\| total \| 4 \|/);
   assert.match(mdOut, /\| code_license:permissive_osi \| 1 \|/);
-  assert.match(mdOut, /\| data_license:not_stated \| 1 \|/);
+  assert.match(mdOut, /\| data_license:varies_or_other \| 1 \|/);
 
   const csvOut = runQuery(
     richRows,
@@ -314,7 +316,41 @@ test("supports --count across json, jsonl, markdown, and csv formats", () => {
   );
   assert.match(csvOut, /^metric,count\nmatched,3\ntotal,4\n/);
   assert.match(csvOut, /code_license:not_stated,1/);
-  assert.match(csvOut, /data_license:varies_or_other,0/);
+  assert.match(csvOut, /data_license:varies_or_other,1/);
+});
+
+test("--count license counts match results/landscape-coverage-report.json 100%", async () => {
+  const root = new URL("../", import.meta.url);
+  const [liveRows, liveSchema, reportRaw] = await Promise.all([
+    loadRows(),
+    loadSchema(),
+    readFile(new URL("results/landscape-coverage-report.json", root), "utf8"),
+  ]);
+  const report = JSON.parse(reportRaw);
+  const summary = JSON.parse(runQuery(liveRows, parseArgs(["--count", "--format", "json"]), liveSchema));
+
+  assert.equal(summary.matched, report.dataset_provenance.record_count);
+  assert.equal(summary.total, report.dataset_provenance.record_count);
+  assert.deepEqual(summary.by_code_license, {
+    permissive_osi: report.license_overview.code_license.permissive_osi_count,
+    custom_or_restricted: report.license_overview.code_license.custom_or_restricted_count,
+    not_stated: report.license_overview.code_license.not_stated_count,
+  });
+  assert.deepEqual(summary.by_data_license, {
+    permissive_open: report.license_overview.data_license.permissive_open_count,
+    non_commercial_or_restricted: report.license_overview.data_license.non_commercial_or_restricted_count,
+    varies_or_other: report.license_overview.data_license.varies_or_other_count,
+  });
+  assert.deepEqual(summary.by_data_license, {
+    permissive_open: 11,
+    non_commercial_or_restricted: 6,
+    varies_or_other: 8,
+  });
+});
+
+test("--help short-circuits consistently even with invalid trailing flag values", () => {
+  assert.equal(parseArgs(["--help", "--code-license", "invalid", "--data-license", "invalid", "--limit", "0"]).help, true);
+  assert.equal(parseArgs(["--limit", "0", "-h"]).help, true);
 });
 
 test("rejects missing flag values and prototype-polluting field names", () => {
