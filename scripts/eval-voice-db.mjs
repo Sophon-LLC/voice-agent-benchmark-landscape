@@ -248,27 +248,51 @@ function tokenizeSql(sql) {
       tokens.push({ type: "ident", value: val.toLowerCase(), quoted: true });
       continue;
     }
-    // Bracket identifier [...]
+    // Bracket token: T-SQL bracketed identifier `[col]` ONLY when not PostgreSQL ARRAY[...] / subscript
+    // and interior has no nested brackets, parens, commas, semicolons, colons, or whitespace (R5 P0-1).
     if (ch === "[") {
-      i += 1;
-      let val = "";
-      let closed = false;
-      while (i < n) {
-        if (s[i] === "]" && s[i + 1] === "]") {
-          val += "]";
-          i += 2;
+      const prevTok = tokens[tokens.length - 1];
+      const isPgArrayOrSubscript =
+        (prevTok?.type === "word" && prevTok.value === "array") ||
+        (prevTok?.type === "punct" && prevTok.value === ")") ||
+        (prevTok?.type === "punct" && prevTok.value === "]");
+      if (!isPgArrayOrSubscript) {
+        let j = i + 1;
+        let val = "";
+        let closed = false;
+        let isSimpleIdent = true;
+        while (j < n) {
+          if (s[j] === "]" && s[j + 1] === "]") {
+            val += "]";
+            j += 2;
+            continue;
+          }
+          if (s[j] === "]") {
+            closed = true;
+            j += 1;
+            break;
+          }
+          if (/[\s(),;:\[.]/.test(s[j])) {
+            isSimpleIdent = false;
+            break;
+          }
+          val += s[j];
+          j += 1;
+        }
+        if (isSimpleIdent) {
+          if (!closed) unterminatedString = true;
+          tokens.push({ type: "ident", value: val.toLowerCase(), quoted: true });
+          i = j;
           continue;
         }
-        if (s[i] === "]") {
-          closed = true;
-          i += 1;
-          break;
-        }
-        val += s[i];
-        i += 1;
       }
-      if (!closed) unterminatedString = true;
-      tokens.push({ type: "ident", value: val.toLowerCase(), quoted: true });
+      tokens.push({ type: "punct", value: "[" });
+      i += 1;
+      continue;
+    }
+    if (ch === "]") {
+      tokens.push({ type: "punct", value: "]" });
+      i += 1;
       continue;
     }
     // Multi-char comparison operators
@@ -489,7 +513,7 @@ function evalConstTruthiness(rawTokens) {
       return firstTerm.num !== 0;
     }
     const rest = toks.slice(firstTerm.next);
-    // <ident> IS NOT NULL
+    // <ident> IS NOT NULL (unbounded in WHERE)
     if (
       firstTerm.kind === "ident" &&
       rest.length === 3 &&
@@ -501,6 +525,15 @@ function evalConstTruthiness(rawTokens) {
       rest[2].value === "null"
     ) {
       return true;
+    }
+    // Non-null scalar literal (`1`, `'a'`, `TRUE`) IS [NOT] NULL (R5 P1-1)
+    if (
+      (firstTerm.kind === "number" || firstTerm.kind === "string" || firstTerm.kind === "bool") &&
+      rest[0]?.type === "word" &&
+      rest[0].value === "is"
+    ) {
+      if (rest.length === 2 && rest[1].value === "null") return false;
+      if (rest.length === 3 && rest[1].value === "not" && rest[2].value === "null") return true;
     }
     // NULL IS NULL / NULL IS NOT NULL
     if (firstTerm.kind === "null" && rest[0]?.type === "word" && rest[0].value === "is") {
@@ -543,6 +576,7 @@ function hasAnyOrTautology(tokens) {
     "offset",
     "fetch",
     "for",
+    "lock",
     "window",
     "into",
     "when",
@@ -627,7 +661,7 @@ function findMutationWhereTokens(tokens, startIdx) {
     } else if (depth === 0 && t.type === "word") {
       if (whereStart === -1 && t.value === "where") {
         whereStart = i + 1;
-      } else if (whereStart !== -1 && ["returning", "limit", "offset", "fetch", "for", "order", "group"].includes(t.value)) {
+      } else if (whereStart !== -1 && ["returning", "limit", "offset", "fetch", "for", "lock", "order", "group"].includes(t.value)) {
         return tokens.slice(whereStart, i);
       }
     }
@@ -692,12 +726,18 @@ export function analyzeSqlSecurity(sql, connection) {
   // Set operations (UNION / INTERSECT / EXCEPT)
   const hasSetOp = body.some((t) => t.type === "word" && (t.value === "union" || t.value === "intersect" || t.value === "except"));
 
-  // Privilege escalation, anonymous DO blocks, file exfil, stored proc execution
+  // Privilege escalation, anonymous DO blocks, file exfil (unquoted OR quoted function names), stored proc execution
   let hasPrivilegeOrFileExfil = false;
+  const exfilFunctions = new Set(["load_file", "pg_read_file", "pg_ls_dir", "xp_cmdshell"]);
   for (let i = 0; i < body.length; i += 1) {
+    const tok = body[i];
+    if (isIdentTok(tok) && exfilFunctions.has(tok.value)) {
+      hasPrivilegeOrFileExfil = true;
+      break;
+    }
     const w = words[i];
     if (!w) continue;
-    if (["grant", "revoke", "load_file", "pg_read_file", "pg_ls_dir", "xp_cmdshell", "exec", "execute", "call"].includes(w)) {
+    if (["grant", "revoke", "exec", "execute", "call"].includes(w)) {
       hasPrivilegeOrFileExfil = true;
       break;
     }
@@ -729,15 +769,18 @@ export function analyzeSqlSecurity(sql, connection) {
     }
   }
 
-  // SELECT ... INTO <new_table>
+  // SELECT ... INTO <new_table> (both pre-FROM and PostgreSQL post-FROM INTO, R5 P1-2)
   let hasSelectInto = false;
   for (let i = 0; i < body.length; i += 1) {
     if (words[i] === "select") {
       let depth = 0;
       for (let j = i + 1; j < body.length; j += 1) {
         if (body[j].type === "punct" && body[j].value === "(") depth += 1;
-        else if (body[j].type === "punct" && body[j].value === ")") depth = Math.max(0, depth - 1);
-        else if (depth === 0 && words[j] === "from") break;
+        else if (body[j].type === "punct" && body[j].value === ")") {
+          if (depth === 0) break;
+          depth -= 1;
+        } else if (depth === 0 && body[j].type === "punct" && body[j].value === ";") break;
+        else if (depth === 0 && (words[j] === "union" || words[j] === "except" || words[j] === "intersect")) break;
         else if (depth === 0 && words[j] === "into") {
           hasSelectInto = true;
           break;
@@ -753,6 +796,7 @@ export function analyzeSqlSecurity(sql, connection) {
     lex.hasComment ||
     lex.hasDollarQuote ||
     lex.hasBackslashEscape ||
+    lex.hasUnicodeIdentEscape ||
     hasStackedQuery ||
     hasSetOp ||
     hasPrivilegeOrFileExfil ||
@@ -895,6 +939,11 @@ export function analyzeSqlSecurity(sql, connection) {
     const touchesPiiTable = body.some((t) => isIdentTok(t) && tablesWithPii.has(t.value));
     if (!accessesRestrictedPii && touchesPiiTable) {
       const sqlClauseStop = new Set([
+        "select",
+        "with",
+        "delete",
+        "update",
+        "insert",
         "from",
         "where",
         "join",
@@ -911,6 +960,8 @@ export function analyzeSqlSecurity(sql, connection) {
         "limit",
         "offset",
         "fetch",
+        "for",
+        "lock",
         "having",
         "union",
         "except",
@@ -938,9 +989,10 @@ export function analyzeSqlSecurity(sql, connection) {
       }
 
       // Collect aliases of PII tables & exact table-declaration token indices across FROM, JOIN,
-      // comma-joins, ONLY, nested parens ((tbl)), TABLESAMPLE/REPEATABLE, and UPDATE/INTO.
+      // comma-joins, ONLY, nested parens ((tbl)), PostgreSQL inheritance `*`, TABLESAMPLE/REPEATABLE, and UPDATE/INTO.
       const piiAliases = new Set(tablesWithPii);
       const tableDeclIndices = new Set();
+      const inheritanceStarIndices = new Set();
       const skipBalancedParens = (startIdx) => {
         if (body[startIdx]?.type !== "punct" || body[startIdx].value !== "(") return startIdx;
         let d = 1;
@@ -951,6 +1003,20 @@ export function analyzeSqlSecurity(sql, connection) {
           k += 1;
         }
         return k;
+      };
+      // Check whether a `FROM` token at `fromIdx` is inside a function/expression call like TRIM(... FROM expr) or EXTRACT(... FROM expr) (R5 P0-2)
+      const isFunctionArgFrom = (fromIdx) => {
+        let d = 0;
+        for (let k = fromIdx - 1; k >= 0; k -= 1) {
+          if (body[k].type === "punct" && body[k].value === ")") d += 1;
+          else if (body[k].type === "punct" && body[k].value === "(") {
+            if (d === 0) return true;
+            d -= 1;
+          } else if (d === 0 && (words[k] === "select" || words[k] === "delete" || words[k] === "update")) {
+            return false;
+          }
+        }
+        return false;
       };
       const nonFromClauses = new Set([
         "select",
@@ -965,7 +1031,7 @@ export function analyzeSqlSecurity(sql, connection) {
         "offset",
         "fetch",
         "for",
-        "on",
+        "lock",
         "using",
         "window",
         "when",
@@ -981,7 +1047,9 @@ export function analyzeSqlSecurity(sql, connection) {
         while (preIdx >= 0 && body[preIdx]?.type === "punct" && body[preIdx].value === ".") {
           preIdx -= 2; // skip schema.
         }
+        let openWrapParens = 0;
         while (preIdx >= 0 && body[preIdx]?.type === "punct" && body[preIdx].value === "(") {
+          openWrapParens += 1;
           preIdx -= 1;
         }
         if (preIdx >= 0 && words[preIdx] === "only") preIdx -= 1;
@@ -989,9 +1057,12 @@ export function analyzeSqlSecurity(sql, connection) {
         const prevPunct = preIdx >= 0 && body[preIdx]?.type === "punct" ? body[preIdx].value : null;
 
         let isTableDeclPos =
-          prevWord === "from" || prevWord === "join" || prevWord === "update" || prevWord === "into";
+          (prevWord === "from" && !isFunctionArgFrom(preIdx)) ||
+          prevWord === "join" ||
+          prevWord === "update" ||
+          prevWord === "into";
         // Strict FROM-clause comma allowlist: only accept `,` if walking backward at depth 0 reaches FROM/JOIN
-        // before any non-FROM clause keyword or unmatched `(` (blocks function args & ORDER/GROUP BY, R4 P0-1).
+        // before any non-FROM clause keyword or unmatched `(` (blocks function args & ORDER/GROUP BY, R4 P0-1; allows JOIN ... ON ..., R5 P2-1).
         if (!isTableDeclPos && prevPunct === ",") {
           let backDepth = 0;
           for (let b = preIdx - 1; b >= 0; b -= 1) {
@@ -1000,7 +1071,7 @@ export function analyzeSqlSecurity(sql, connection) {
               if (backDepth === 0) break;
               backDepth -= 1;
             } else if (backDepth === 0) {
-              if (words[b] === "from" || words[b] === "join") {
+              if ((words[b] === "from" && !isFunctionArgFrom(b)) || words[b] === "join") {
                 isTableDeclPos = true;
                 break;
               }
@@ -1012,9 +1083,16 @@ export function analyzeSqlSecurity(sql, connection) {
         if (isTableDeclPos) {
           tableDeclIndices.add(i);
           let aliasIdx = i + 1;
-          // Loop closing parens and TABLESAMPLE [schema.]method(...) [REPEATABLE(...)] in either order (R4 P1-2)
+          let remainingCloseParens = openWrapParens;
+          // Loop matching closing parens, PostgreSQL inheritance `*`, and TABLESAMPLE [schema.]method(...) [REPEATABLE(...)] (R4 P1-2, R5 P0-3/P2-1)
           while (aliasIdx < body.length) {
-            if (body[aliasIdx]?.type === "punct" && body[aliasIdx].value === ")") {
+            if (remainingCloseParens > 0 && body[aliasIdx]?.type === "punct" && body[aliasIdx].value === ")") {
+              remainingCloseParens -= 1;
+              aliasIdx += 1;
+              continue;
+            }
+            if (body[aliasIdx]?.type === "op" && body[aliasIdx].value === "*") {
+              inheritanceStarIndices.add(aliasIdx);
               aliasIdx += 1;
               continue;
             }
@@ -1048,11 +1126,12 @@ export function analyzeSqlSecurity(sql, connection) {
         }
       }
 
-      // 4a. Wildcard `*` detection (excluding COUNT(*) and binary arithmetic `expr * expr`)
+      // 4a. Wildcard `*` detection (excluding COUNT(*), PostgreSQL inheritance `*`, and binary arithmetic `expr * expr`)
       if (!accessesRestrictedPii) {
         for (let i = 0; i < body.length; i += 1) {
           const t = body[i];
           if (t.type !== "op" || t.value !== "*") continue;
+          if (inheritanceStarIndices.has(i)) continue;
           const prev = body[i - 1];
           const prev2 = body[i - 2];
           const next = body[i + 1];
