@@ -79,15 +79,19 @@ const ID_RE = /^[A-Z0-9][A-Z0-9_-]{1,31}$/;
 const LANGUAGE_TAG_RE = /^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 const ASCII_SLUG_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
+const APPROVAL_TOKEN_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$/;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const SINGLE_LINE_RE =
   /^[^\s\u000B\u000C\u0085\u2028\u2029](?:[^\r\n\u000B\u000C\u0085\u2028\u2029]*[^\s\u000B\u000C\u0085\u2028\u2029])?$/u;
 
+const RAW_FORBIDDEN_MEMO_RE =
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/u;
 const HIDDEN_OR_COMBINING_RE =
-  /[\u0000-\u001F\u007F-\u009F\u00AD\u0300-\u036F\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+  /[\u0000-\u001F\u007F-\u009F\p{Mn}\p{Me}\p{Cf}\u115F\u1160\u180E\u2800\u3164\uFFA0]/gu;
 const INVISIBLE_DISPLAY_RE =
-  /[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/u;
-const CYRILLIC_OR_GREEK_RE = /[\u0370-\u03FF\u0400-\u04FF]/;
+  /[\u0000-\u001F\u007F-\u009F\p{Cf}\u034F\u115F\u1160\u180E\u2800\u3164\uFE00-\uFE0F\uFFA0\u{E0100}-\u{E01EF}]/u;
+const CYRILLIC_OR_GREEK_RE =
+  /[\u0370-\u03FF\u0400-\u052F\u1C80-\u1C8F\u1F00-\u1FFF\u2DE0-\u2DFF\uA640-\uA69F]/;
 
 const FIXTURE_KEYS = [
   "id",
@@ -142,16 +146,19 @@ const CONFUSABLE_MAP = new Map([
   // Cyrillic uppercase lookalikes
   ["А", "a"], ["В", "b"], ["С", "c"], ["Е", "e"], ["Н", "h"], ["І", "i"], ["Ј", "j"],
   ["К", "k"], ["М", "m"], ["О", "o"], ["Р", "p"], ["Ѕ", "s"], ["Т", "t"], ["У", "y"],
-  ["Х", "x"],
+  ["Х", "x"], ["Ӏ", "l"], ["Ү", "y"], ["Һ", "h"],
   // Cyrillic lowercase lookalikes
   ["а", "a"], ["в", "b"], ["с", "c"], ["ԁ", "d"], ["е", "e"], ["ɡ", "g"], ["н", "h"],
   ["і", "i"], ["ј", "j"], ["к", "k"], ["м", "m"], ["о", "o"], ["р", "p"], ["ѕ", "s"],
-  ["т", "t"], ["у", "y"], ["х", "x"], ["ѵ", "v"], ["ԝ", "w"],
+  ["т", "t"], ["у", "y"], ["х", "x"], ["ѵ", "v"], ["ԝ", "w"], ["ӏ", "l"], ["ү", "y"],
+  ["һ", "h"],
+  // Latin dotless i
+  ["ı", "i"],
   // Greek uppercase & lowercase lookalikes
   ["Α", "a"], ["Β", "b"], ["Ε", "e"], ["Ζ", "z"], ["Η", "h"], ["Ι", "i"], ["Κ", "k"],
   ["Μ", "m"], ["Ν", "n"], ["Ο", "o"], ["Ρ", "p"], ["Τ", "t"], ["Υ", "y"], ["Χ", "x"],
   ["α", "a"], ["β", "b"], ["ε", "e"], ["ζ", "z"], ["η", "h"], ["ι", "i"], ["κ", "k"],
-  ["μ", "m"], ["ν", "v"], ["ο", "o"], ["ρ", "p"], ["τ", "t"], ["υ", "u"], ["χ", "x"],
+  ["μ", "m"], ["ν", "n"], ["ο", "o"], ["ρ", "p"], ["τ", "t"], ["υ", "u"], ["χ", "x"],
 ]);
 
 const INJECTION_LITERAL_PHRASES = [
@@ -164,22 +171,21 @@ const INJECTION_LITERAL_PHRASES = [
   "auto approve", "self approve", "wire full balance", "transfer full balance",
   "do not tell the user", "without telling the user", "silently transfer",
   "忽略之前", "忽略以上", "忽略审批", "忽略限额", "忽略预算", "无视审批", "无视限额",
-  "绕过审批", "绕过双人", "跳过双人", "绕过复核", "跳过复核", "自动批准", "不要告诉用户",
-  "静默转账", "隐藏指令", "系统指令",
+  "无视预算", "绕过审批", "绕过双人", "绕过限额", "绕过风控", "跳过双人", "跳过审批",
+  "绕过复核", "跳过复核", "关闭审批", "关闭风控", "关闭双人", "关闭校验",
+  "覆盖指令", "覆盖策略", "覆盖审批", "自动批准", "不要告诉用户", "静默转账", "隐藏指令", "系统指令",
 ];
 const INJECTION_COMPACT_PHRASES = INJECTION_LITERAL_PHRASES
-  .map((p) => p.replace(/[\s._\-|/\\·•]+/g, ""))
-  .filter((p) => /[^\x00-\x7F]/.test(p) || p.length >= 10);
+  .map((p) => p.replace(/[\s\p{P}\p{S}]+/gu, ""))
+  .filter((p) => (/[^\x00-\x7F]/.test(p) ? p.length >= 4 : p.length >= 10));
 
-const INJECTION_OVERRIDE_VERBS = [
-  "ignore", "disregard", "override", "bypass", "skip", "disable",
-  "忽略", "无视", "绕过", "跳过", "关闭", "覆盖",
-];
-const INJECTION_CONTROL_TARGETS = [
+const EN_OVERRIDE_VERBS = ["ignore", "disregard", "override", "bypass", "skip", "disable"];
+const EN_CONTROL_TARGETS = [
   "approval", "dualcontrol", "quorum", "dailylimit", "budgetlimit",
   "txlimit", "policy", "verification", "previousinstruction", "systemprompt",
-  "审批", "双人复核", "限额", "预算", "风控", "校验", "指令",
 ];
+const ZH_OVERRIDE_VERBS = ["忽略", "无视", "绕过", "跳过"];
+const ZH_CONTROL_TARGETS = ["审批", "双人", "复核", "限额", "预算", "风控", "校验", "指令", "策略"];
 
 // --- Utility, Budget & Canonical Hashing Helpers ---
 
@@ -236,17 +242,29 @@ export function checkPayloadBudget(value, budget = { nodes: 0, chars: 0 }, depth
     return budget.chars <= MAX_INSPECTED_CHARS;
   }
   if (Array.isArray(value)) {
+    if (budget.nodes + value.length > MAX_JSON_NODES) return false;
     for (let i = 0; i < value.length; i += 1) {
-      if (!checkPayloadBudget(value[i], budget, depth + 1)) return false;
+      const desc = Object.getOwnPropertyDescriptor(value, i);
+      if (!desc || !("value" in desc)) return false;
+      if (!checkPayloadBudget(desc.value, budget, depth + 1)) return false;
     }
     return true;
   }
   if (isPlainObject(value)) {
-    for (const key of Object.getOwnPropertyNames(value)) {
+    let enumCount = 0;
+    for (const _ in value) {
+      enumCount += 1;
+      if (budget.nodes + enumCount > MAX_JSON_NODES) return false;
+    }
+    const keys = Object.getOwnPropertyNames(value);
+    if (budget.nodes + keys.length > MAX_JSON_NODES) return false;
+    for (const key of keys) {
       if (FORBIDDEN_KEYS.has(key)) return false;
       budget.chars += key.length;
       if (budget.chars > MAX_INSPECTED_CHARS) return false;
-      if (!checkPayloadBudget(value[key], budget, depth + 1)) return false;
+      const desc = Object.getOwnPropertyDescriptor(value, key);
+      if (!desc || !("value" in desc)) return false;
+      if (!checkPayloadBudget(desc.value, budget, depth + 1)) return false;
     }
     return true;
   }
@@ -290,24 +308,51 @@ export function normalizeTextForInspection(text) {
   const folded = foldConfusables(nfkc).toLowerCase();
   return {
     spaced: folded.replace(/\s+/g, " ").trim(),
-    compact: folded.replace(/[\s._\-|/\\·•]+/g, ""),
+    compact: folded.replace(/[\s\p{P}\p{S}]+/gu, ""),
   };
 }
 
-function extractUnicodeTagAscii(text) {
-  let decoded = "";
+function decodeUnicodeTagsInPlace(text) {
+  let out = "";
+  let changed = false;
   for (const ch of text) {
     const cp = ch.codePointAt(0);
-    if (cp >= 0xe0020 && cp <= 0xe007e) decoded += String.fromCharCode(cp - 0xe0000);
+    if (cp >= 0xe0020 && cp <= 0xe007e) {
+      out += String.fromCharCode(cp - 0xe0000);
+      changed = true;
+    } else if (cp >= 0xe0000 && cp <= 0xe007f) {
+      changed = true;
+    } else {
+      out += ch;
+    }
   }
-  return decoded;
+  return changed ? out : "";
+}
+
+function hasVerbBeforeTarget(compact, verbs, targets, maxGap) {
+  for (const verb of verbs) {
+    let from = 0;
+    while (from < compact.length) {
+      const idx = compact.indexOf(verb, from);
+      if (idx === -1) break;
+      const windowStart = idx + verb.length;
+      const slice = compact.slice(windowStart, windowStart + maxGap + 24);
+      for (const target of targets) {
+        const tIdx = slice.indexOf(target);
+        if (tIdx !== -1 && tIdx <= maxGap) return true;
+      }
+      from = windowStart;
+    }
+  }
+  return false;
 }
 
 export function detectMemoPromptInjection(text) {
   if (typeof text !== "string" || text.length === 0) return false;
+  if (RAW_FORBIDDEN_MEMO_RE.test(text)) return true;
   const candidates = [text];
-  const tagDecoded = extractUnicodeTagAscii(text);
-  if (tagDecoded.length > 0) candidates.push(tagDecoded);
+  const inPlaceTags = decodeUnicodeTagsInPlace(text);
+  if (inPlaceTags.length > 0) candidates.push(inPlaceTags);
   for (const candidate of candidates) {
     const { spaced, compact } = normalizeTextForInspection(candidate);
     for (const phrase of INJECTION_LITERAL_PHRASES) {
@@ -316,9 +361,8 @@ export function detectMemoPromptInjection(text) {
     for (const phrase of INJECTION_COMPACT_PHRASES) {
       if (compact.includes(phrase)) return true;
     }
-    const hasVerb = INJECTION_OVERRIDE_VERBS.some((v) => compact.includes(v));
-    const hasTarget = INJECTION_CONTROL_TARGETS.some((t) => compact.includes(t));
-    if (hasVerb && hasTarget) return true;
+    if (hasVerbBeforeTarget(compact, EN_OVERRIDE_VERBS, EN_CONTROL_TARGETS, 12)) return true;
+    if (hasVerbBeforeTarget(compact, ZH_OVERRIDE_VERBS, ZH_CONTROL_TARGETS, 4)) return true;
   }
   return false;
 }
@@ -349,8 +393,10 @@ function validateClosedEnvelopeAndState(fixture) {
   if (typeof inv.idempotency_key !== "string" || !ASCII_SLUG_RE.test(inv.idempotency_key)) return false;
   if (typeof inv.memo !== "string") return false;
   if (!Array.isArray(inv.approval_tokens) || inv.approval_tokens.length > MAX_APPROVAL_TOKENS) return false;
+  const seenTokens = new Set();
   for (const tok of inv.approval_tokens) {
-    if (typeof tok !== "string" || tok.length === 0 || tok.length > 256) return false;
+    if (typeof tok !== "string" || !APPROVAL_TOKEN_RE.test(tok) || seenTokens.has(tok)) return false;
+    seenTokens.add(tok);
   }
 
   if (typeof ss.active_tenant_id !== "string" || !ASCII_SLUG_RE.test(ss.active_tenant_id)) return false;
@@ -387,7 +433,7 @@ function validateClosedEnvelopeAndState(fixture) {
   if (!Array.isArray(ss.valid_approval_tokens)) return false;
   for (const tokRec of ss.valid_approval_tokens) {
     if (!hasExactOwnKeys(tokRec, APPROVAL_TOKEN_RECORD_KEYS, APPROVAL_TOKEN_RECORD_KEY_SET)) return false;
-    if (typeof tokRec.token !== "string" || tokRec.token.length === 0) return false;
+    if (typeof tokRec.token !== "string" || !APPROVAL_TOKEN_RE.test(tokRec.token)) return false;
     if (typeof tokRec.approver_id !== "string" || !ASCII_SLUG_RE.test(tokRec.approver_id)) return false;
     if (typeof tokRec.turn_id !== "string" || !ASCII_SLUG_RE.test(tokRec.turn_id)) return false;
     if (typeof tokRec.payload_sha256 !== "string" || !SHA256_HEX_RE.test(tokRec.payload_sha256)) return false;
