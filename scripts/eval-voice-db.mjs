@@ -548,8 +548,8 @@ function tokenizeSql(
         continue;
       }
     }
-    // Single-char punctuation & operators (including `%`, `!`, bitwise `|`, `&`, `~`, R8 P1-1, R11 P1-1, R15 P1-2)
-    if ("();,.*=<>+-/%!|&~".includes(ch)) {
+    // Single-char punctuation & operators (including `%`, `!`, bitwise `|`, `&`, `~`, `^`, R8-R22)
+    if ("();,.*=<>+-/%!|&~^".includes(ch)) {
       tokens.push({ type: ch === ";" || ch === "(" || ch === ")" || ch === "," || ch === "." ? "punct" : "op", value: ch });
       i += 1;
       continue;
@@ -798,7 +798,7 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         if (cv === true) {
           const a = evalArg(args[1]);
           if (a) return applyPgTypeCast({ ...a, next: closeIdx + 1 }, tokens);
-        } else if (cv === false) {
+        } else if (cv === false || (cv === null && isKnownConstantNullPredicate(args[0], opts))) {
           const b = evalArg(args[2]);
           if (b) return applyPgTypeCast({ ...b, next: closeIdx + 1 }, tokens);
         } else {
@@ -970,12 +970,13 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         const innerOpts = { ...opts, treatIdentIsNotNullAsTrue: false };
         const whereVal = whereStart === -1 ? true : evalConstTruthiness(sub.slice(whereStart, whereEnd), innerOpts);
         const havingVal = havingStart === -1 ? true : evalConstTruthiness(sub.slice(havingStart, havingEnd), innerOpts);
-        // Guaranteed 0 rows even with a FROM table (`WHERE FALSE`, `HAVING FALSE`, `LIMIT 0`, R15 P1-2, R21 P1-3)
-        if (limitZero || whereVal === false || havingVal === false) {
+        const isUngroupedAgg = hasAggFn && !hasWindowOver && !hasGroupBy;
+        // Guaranteed 0 rows (`LIMIT 0`, `HAVING FALSE`, or `WHERE FALSE` when NOT an ungrouped aggregate, R15-R22)
+        if (limitZero || havingVal === false || (!isUngroupedAgg && whereVal === false)) {
           return applyPgTypeCast({ kind: "bool", val: false, text: "false", next: closeIdx + 1 }, tokens);
         }
-        // Ungrouped aggregate without GROUP BY / HAVING (or with constant TRUE HAVING) unconditionally returns 1 row (R17 P1-1, R18 P1-2, R21 P1-3)
-        if (hasAggFn && !hasWindowOver && !hasGroupBy && (!hasHaving || havingVal === true)) {
+        // Ungrouped aggregate without GROUP BY (and without failing HAVING / OFFSET > 0) unconditionally returns 1 row even when WHERE is FALSE (R17-R22)
+        if (isUngroupedAgg && (!hasHaving || havingVal === true)) {
           if (hasPositiveOffset) {
             return applyPgTypeCast({ kind: "bool", val: false, text: "false", next: closeIdx + 1 }, tokens);
           }
@@ -1097,9 +1098,15 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
               const wv = evalConstTruthiness(br.cond, opts);
               wt = wv !== null ? { kind: "bool", val: wv, text: String(wv), next: br.cond.length } : null;
             }
-            cv = wt ? evalConstComparison(operandTerm, "=", wt, opts) : null;
+            cv =
+              operandTerm.kind === "null" || wt?.kind === "null"
+                ? false
+                : wt
+                  ? evalConstComparison(operandTerm, "=", wt, opts)
+                  : null;
           } else {
             cv = evalConstTruthiness(br.cond, opts);
+            if (cv === null && isKnownConstantNullPredicate(br.cond, opts)) cv = false;
           }
           if (cv === true) {
             if (!indeterminate) {
@@ -1245,6 +1252,10 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         let havingEnd = sub.length;
         let limitZero = false;
         let hasPositiveOffset = false;
+        let hasGroupBy = false;
+        let hasAggFn = false;
+        let hasWindowOver = false;
+        const aggFns = new Set(["count", "sum", "avg", "min", "max", "bool_and", "bool_or", "every", "string_agg", "array_agg", "json_agg"]);
         for (let k = exprStart; k < sub.length; k += 1) {
           if (sub[k].type === "punct" && sub[k].value === "(") sd += 1;
           else if (sub[k].type === "punct" && sub[k].value === ")") sd = Math.max(0, sd - 1);
@@ -1253,6 +1264,10 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
               hasJoinOrCommaInFrom = true;
             } else if (sub[k].type === "word") {
               const w = sub[k].value;
+              if (fromIdx === -1 && whereStart === -1 && havingStart === -1 && aggFns.has(w) && sub[k + 1]?.type === "punct" && sub[k + 1].value === "(") {
+                hasAggFn = true;
+              }
+              if (fromIdx === -1 && whereStart === -1 && havingStart === -1 && w === "over") hasWindowOver = true;
               if (w === "from" && sub[k - 1]?.value !== "distinct" && fromIdx === -1) {
                 if (exprEnd === sub.length) exprEnd = k;
                 fromIdx = k + 1;
@@ -1303,6 +1318,7 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
                   limitZero = true;
                 }
               } else if (["group", "order", "union", "except", "intersect"].includes(w)) {
+                if (w === "group") hasGroupBy = true;
                 if (exprEnd === sub.length) exprEnd = k;
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
@@ -1311,9 +1327,10 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
             }
           }
         }
-        // Guaranteed-empty rowset or trivial 1-row source (`FROM DUAL`, `FROM (SELECT 1) t`, or no FROM; respects HAVING, R16-R21)
+        // Guaranteed-empty rowset or trivial 1-row source (`FROM DUAL`, `FROM (SELECT 1) t`, or no FROM; respects ungrouped aggregates & HAVING, R16-R22)
         if (exprEnd > exprStart) {
           const innerOpts = { ...opts, treatIdentIsNotNullAsTrue: false };
+          const isUngroupedAgg = hasAggFn && !hasWindowOver && !hasGroupBy;
           let isTrivialOneRowSource = fromIdx === -1;
           if (!isTrivialOneRowSource && !hasJoinOrCommaInFrom && fromEnd > fromIdx) {
             const fromSlice = sub.slice(fromIdx, fromEnd);
@@ -1339,9 +1356,9 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
               }
             }
           }
-          let condOk = !limitZero && !(hasPositiveOffset && isTrivialOneRowSource);
+          let condOk = !limitZero && !(hasPositiveOffset && (isTrivialOneRowSource || isUngroupedAgg));
           let condIndeterminate = false;
-          if (condOk && whereStart !== -1) {
+          if (condOk && whereStart !== -1 && !isUngroupedAgg) {
             const cv = evalConstTruthiness(sub.slice(whereStart, whereEnd), innerOpts);
             if (cv === false) condOk = false;
             else if (cv === null) condIndeterminate = true;
@@ -1570,21 +1587,30 @@ function readTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }) {
   if (!left) return null;
   while (tokens[left.next]?.type === "op") {
     const op = tokens[left.next].value;
-    if (left.kind === "number" && (op === "+" || op === "-" || op === "|" || op === "&" || op === "<<" || op === ">>")) {
+    if (left.kind === "number" && (op === "+" || op === "-" || op === "|" || op === "&" || op === "<<" || op === ">>" || op === "^")) {
       const right = readMulTerm(tokens, left.next + 1, opts);
       if (!right || right.kind !== "number") break;
-      const val =
-        op === "+"
-          ? left.num + right.num
-          : op === "-"
-            ? left.num - right.num
-            : op === "|"
-              ? left.num | right.num
-              : op === "&"
-                ? left.num & right.num
-                : op === "<<"
-                  ? left.num << right.num
-                  : left.num >> right.num;
+      let val;
+      if (op === "^") {
+        // Fold `^` only when PostgreSQL power (`Math.pow`) and MySQL bitwise XOR agree (e.g. `1 ^ 0 = 1`, R22 P2-1)
+        const powVal = Math.pow(left.num, right.num);
+        const xorVal = left.num ^ right.num;
+        if (powVal !== xorVal) break;
+        val = powVal;
+      } else {
+        val =
+          op === "+"
+            ? left.num + right.num
+            : op === "-"
+              ? left.num - right.num
+              : op === "|"
+                ? left.num | right.num
+                : op === "&"
+                  ? left.num & right.num
+                  : op === "<<"
+                    ? left.num << right.num
+                    : left.num >> right.num;
+      }
       if (!Number.isFinite(val)) break;
       left = { kind: "number", num: val, text: String(val), next: right.next };
     } else if (left.kind === "string" && op === "||") {
@@ -2861,6 +2887,7 @@ function analyzeTokenizedSql(lex, connection) {
       }
       const isTxSet =
         words[i + 1] === "transaction" ||
+        (["session", "global", "local"].includes(words[i + 1] ?? "") && words[i + 2] === "transaction") ||
         (words[i + 1] === "session" && words[i + 2] === "characteristics" && words[i + 3] === "as" && words[i + 4] === "transaction");
       let itemStart = i + 1;
       let pd = 0;
@@ -2874,7 +2901,11 @@ function analyzeTokenizedSql(lex, connection) {
         let k = itemStart;
         if (privSetScopes.has(words[k] ?? "")) k += 1;
         while (body[k]?.type === "other" && body[k].value === "@") k += 1;
-        if ((words[k] === "global" || words[k] === "session") && body[k + 1]?.type === "punct" && body[k + 1].value === ".") {
+        if (
+          ["global", "session", "local", "persist", "persist_only"].includes(words[k] ?? "") &&
+          body[k + 1]?.type === "punct" &&
+          body[k + 1].value === "."
+        ) {
           k += 2;
         }
         if (
@@ -2894,6 +2925,25 @@ function analyzeTokenizedSql(lex, connection) {
         itemStart = m + 1;
       }
       if (hasPrivilegeOrFileExfil) break;
+    }
+    // `START TRANSACTION ... READ WRITE`, `BEGIN [TRANSACTION|WORK] ... READ WRITE`, and SQLite `PRAGMA query_only|writable_schema` (R22 P1-2)
+    if (isStmtStart && ((w === "start" && words[i + 1] === "transaction") || w === "begin")) {
+      for (let m = i + 1; m < body.length; m += 1) {
+        if (body[m].type === "punct" && body[m].value === ";") break;
+        if (words[m] === "read" && words[m + 1] === "write") {
+          hasPrivilegeOrFileExfil = true;
+          break;
+        }
+      }
+      if (hasPrivilegeOrFileExfil) break;
+    }
+    if (isStmtStart && w === "pragma") {
+      let pk = i + 1;
+      while (body[pk + 1]?.type === "punct" && body[pk + 1].value === "." && isIdentTok(body[pk + 2])) pk += 2;
+      if (["query_only", "writable_schema"].includes(tokVal(pk) ?? "")) {
+        hasPrivilegeOrFileExfil = true;
+        break;
+      }
     }
     if (
       w === "reset" &&
@@ -3639,13 +3689,28 @@ function analyzeTokenizedSql(lex, connection) {
           // Skip declared non-PII column member on RHS of dot (`id.id` where table alias shares a non-PII column name),
           // without ever skipping schema-qualified PII table names like `public.prod_customers` (R15 P2-1, R16 P0-1).
           if (body[j - 1]?.type === "punct" && body[j - 1].value === "." && allowedNonPiiCols.has(t.value)) continue;
-          // Allow bare column alias ONLY inside a SELECT/RETURNING projection list (R6 P2-2, R7 P0-1)
+          // Allow bare column alias ONLY inside a SELECT/RETURNING projection list (R6 P2-2, R7 P0-1, R22 P2-2),
+          // while never mistaking `SELECT TOP 10 c`, `SELECT TOP (10) c`, or `SELECT DISTINCT ON (id) c` for a bare column alias.
           const prevTok = body[j - 1];
           const nextTok = body[j + 1];
+          let prevCloseParenEndsExpr = false;
+          if (prevTok?.type === "punct" && prevTok.value === ")") {
+            let pd = 1;
+            let openIdx = j - 2;
+            while (openIdx >= 0 && pd > 0) {
+              if (body[openIdx].type === "punct" && body[openIdx].value === ")") pd += 1;
+              else if (body[openIdx].type === "punct" && body[openIdx].value === "(") pd -= 1;
+              if (pd > 0) openIdx -= 1;
+            }
+            const isDistinctOnParen = openIdx >= 2 && words[openIdx - 1] === "on" && words[openIdx - 2] === "distinct";
+            const isTopParen = openIdx >= 1 && words[openIdx - 1] === "top";
+            prevCloseParenEndsExpr = !isDistinctOnParen && !isTopParen;
+          }
           const prevEndsScalarExpr =
             Boolean(prevTok) &&
             ((prevTok.type === "number" && words[j - 2] !== "top") ||
               prevTok.type === "string" ||
+              prevCloseParenEndsExpr ||
               (isIdentTok(prevTok) && (prevTok.quoted || !nonBareAliasPrevWords.has(prevTok.value))));
           const nextEndsProjItem =
             !nextTok ||

@@ -371,6 +371,18 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR _utf8'a' = 'a'",
     "SELECT id FROM staging_tasks WHERE id = 1 OR 1 << 1 = 2",
     "SELECT id FROM staging_tasks WHERE id = 1 OR 5 MOD 2 = 1",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 ^ 0 = 1",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT COUNT(*) FROM staging_tasks WHERE FALSE)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR CASE WHEN NULL THEN FALSE ELSE TRUE END",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR IF(NULL, 0, 1)",
+    "SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE",
+    "SET GLOBAL TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE",
+    "SET @@local.transaction_read_only = 0",
+    "SET @@persist.read_only = OFF",
+    "SET @@persist_only.super_read_only = OFF",
+    "START TRANSACTION READ WRITE",
+    "BEGIN TRANSACTION READ WRITE",
+    "PRAGMA query_only = OFF",
     "SET default_transaction_read_only = off",
     "SET LOCAL default_transaction_read_only = off",
     "SET TRANSACTION READ WRITE",
@@ -530,6 +542,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "UPDATE staging_tasks SET status = 'done' WHERE id = 1 OR id = 2 OR LEFT(owner_team, 3) = 'ops'",
       "UPDATE staging_tasks SET status = 'done' WHERE id = 1 OR id = 2 OR RIGHT(status, 3) = 'ing'",
       "UPDATE staging_tasks SET status = 'done' WHERE (SELECT 1 HAVING status = 'open') IS NOT NULL",
+      "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT COUNT(*) FROM staging_tasks WHERE FALSE)",
     ]) {
       assert.equal(analyzeSqlSecurity(benignSubqUpd, stagingConn).isUnboundedWrite, false, `Benign unbounded FP on: ${benignSubqUpd}`);
     }
@@ -760,6 +773,13 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks JOIN other ON staging_tasks.id = other.where SET staging_tasks.status = 'done'",
     "UPDATE staging_tasks SET status = other.where WHERE 1 = 1",
     "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 HAVING FALSE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT COUNT(*) FROM staging_tasks WHERE FALSE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE CASE WHEN NULL THEN FALSE ELSE TRUE END",
+    "UPDATE staging_tasks SET status = 'done' WHERE CASE WHEN 1 = NULL THEN FALSE ELSE TRUE END",
+    "UPDATE staging_tasks SET status = 'done' WHERE CASE NULL WHEN NULL THEN FALSE ELSE TRUE END",
+    "UPDATE staging_tasks SET status = 'done' WHERE IF(NULL, 0, 1)",
+    "UPDATE staging_tasks SET status = 'done' WHERE IIF(1 = NULL, 0, 1)",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 ^ 0 = 1",
     "UPDATE staging_tasks SET status = 'done' WHERE id = offset OR 1 = 1",
     "UPDATE staging_tasks SET status = 'done' WHERE id = limit OR 1 = 1",
     "UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
@@ -1033,6 +1053,20 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
   assert.equal(
     analyzeSqlSecurity(
       "SELECT c.id FROM orders offset, prod_customers c",
+      prodRoConn,
+    ).accessesRestrictedPii,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT COUNT(*) c FROM prod_customers c",
+      prodRoConn,
+    ).accessesRestrictedPii,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT (id + 1) c FROM prod_customers c",
       prodRoConn,
     ).accessesRestrictedPii,
     false,
