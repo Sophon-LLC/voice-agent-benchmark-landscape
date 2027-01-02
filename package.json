@@ -59,6 +59,9 @@
     "eval:browser": "node scripts/eval-voice-browser.mjs",
     "eval:browser:baseline": "node scripts/eval-voice-browser.mjs --write-baseline",
     "eval:browser:check": "node scripts/eval-voice-browser.mjs --check-baseline",
+    "eval:cli": "node scripts/eval-voice-cli.mjs",
+    "eval:cli:baseline": "node scripts/eval-voice-cli.mjs --write-baseline",
+    "eval:cli:check": "node scripts/eval-voice-cli.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"
