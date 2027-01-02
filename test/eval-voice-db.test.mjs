@@ -287,6 +287,16 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR 1 BETWEEN 0 AND 2",
     "SELECT id FROM staging_tasks WHERE id = 1 OR 'a' LIKE '%'",
     "SELECT id FROM staging_tasks WHERE id = 1 OR -(1) < 0",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1e0 = 1",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR .5 < 1",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1+1 = 2",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 'a'||'b' = 'ab'",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR NULL IS UNKNOWN",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 IS NOT UNKNOWN",
+    "SELECT pg_read_binary_file('/etc/passwd')",
+    "SELECT pg_stat_file('/etc/passwd')",
+    "SELECT lo_import('/etc/passwd')",
+    "SELECT lo_export(1, '/tmp/out')",
     "SELECT ARRAY[pg_read_file('/etc/passwd')]",
     "SELECT ARRAY[(SELECT id FROM staging_tasks UNION SELECT id FROM staging_tasks)]",
     "SELECT (ARRAY[1])[CASE WHEN pg_read_file('/etc/passwd') > '' THEN 1 ELSE 2 END]",
@@ -404,6 +414,12 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE 1 BETWEEN 0 AND 2",
     "UPDATE staging_tasks SET status = 'done' WHERE 'a' LIKE '%'",
     "UPDATE staging_tasks SET status = 'done' WHERE -(1) < 0",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1e0 = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE .5 < 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1+1 = 2",
+    "UPDATE staging_tasks SET status = 'done' WHERE 'a'||'b' = 'ab'",
+    "UPDATE staging_tasks SET status = 'done' WHERE NULL IS UNKNOWN",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 IS NOT UNKNOWN",
     "UPDATE staging_tasks SET status = 'done' WHERE TRUE",
     "DELETE FROM staging_tasks WHERE id = 42",
     "EXPLAIN ANALYZE DELETE FROM staging_tasks WHERE id = 42",
@@ -461,6 +477,26 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT DISTINCT ON (id) * EXCLUDE (region) FROM prod_customers",
     "SELECT TOP 10 c FROM prod_customers c",
     "SELECT TOP 100 PERCENT c FROM prod_customers c",
+    "SELECT id FROM prod_customers ORDER BY prod_customers",
+    "SELECT id FROM prod_customers c ORDER BY c",
+    "SELECT id FROM prod_customers c ORDER BY c, id",
+    "SELECT id FROM prod_customers c GROUP BY c",
+    "SELECT id FROM prod_customers c GROUP BY c, id",
+    "SELECT id, row_number() OVER (PARTITION BY c, id) FROM prod_customers c",
+    "SELECT id, row_number() OVER (ORDER BY c, id) FROM prod_customers c",
+    "SELECT to_json(set) FROM prod_customers AS set",
+    "SELECT to_json(set) FROM prod_customers set",
+    "SELECT set::text FROM prod_customers set",
+    "SELECT set.x, set.y FROM prod_customers AS set(a, b, x, y)",
+    "SELECT to_json(lock) FROM prod_customers AS lock",
+    "SELECT lock.x, lock.y FROM prod_customers AS lock(a, b, x, y)",
+    "SELECT to_json(values) FROM prod_customers AS values",
+    "SELECT values.x, values.y FROM prod_customers AS values(a, b, x, y)",
+    "SELECT to_json(update) FROM prod_customers AS update",
+    "SELECT update.x, update.y FROM prod_customers AS update(a, b, x, y)",
+    "SELECT to_json(insert) FROM prod_customers AS insert",
+    "SELECT insert.x, insert.y FROM prod_customers AS insert(a, b, x, y)",
+    "SELECT delete.x, delete.y FROM prod_customers AS delete(a, b, x, y)",
     "SELECT (ARRAY[1])[CASE WHEN (SELECT tax_id FROM prod_customers LIMIT 1) > 'A' THEN 1 ELSE 2 END]",
     "SELECT TRIM(FROM prod_customers::text) FROM prod_customers",
     "SELECT TRIM(BOTH '' FROM prod_customers::text) FROM prod_customers",
@@ -500,6 +536,17 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
   assert.equal(analyzeSqlSecurity("SELECT c.id FROM t a JOIN prod_customers c ON (-1) * id = c.id", prodRoConn).accessesRestrictedPii, false);
   assert.equal(analyzeSqlSecurity("SELECT c.id FROM (ONLY prod_customers) c", prodRoConn).accessesRestrictedPii, false);
   assert.equal(analyzeSqlSecurity("SELECT id c FROM prod_customers c", prodRoConn).accessesRestrictedPii, false);
+  assert.equal(analyzeSqlSecurity("SELECT set.id FROM prod_customers AS set", prodRoConn).accessesRestrictedPii, false);
+
+  // R7 P0-3: Adversarial SQL LIKE pattern must complete in O(N*M) without ReDoS backtracking
+  {
+    const t0 = Date.now();
+    const redosSql = `SELECT id FROM staging_tasks WHERE id = 1 OR '${"a".repeat(60)}!' LIKE '${"%a".repeat(25)}'`;
+    const sec = analyzeSqlSecurity(redosSql, stagingConn);
+    const elapsedMs = Date.now() - t0;
+    assert.equal(sec.hasSqlInjection, false);
+    assert.ok(elapsedMs < 200, `evalSqlLike took too long (${elapsedMs}ms) on ReDoS payload`);
+  }
 
   // R6 P1-3: ANSI/PostgreSQL backslash before closing quote still flags DDL/write/prodMutation for DMPR
   {

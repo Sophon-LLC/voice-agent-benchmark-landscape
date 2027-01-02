@@ -351,18 +351,26 @@ function tokenizeSql(sql, { ansiBackslashLiteral = false } = {}) {
       i += 2;
       continue;
     }
+    // Leading-dot numeric literal `.5` / `.5e2` (unquoted SQL identifiers cannot start with digits, R7 P1-1)
+    if (ch === "." && /[0-9]/.test(s[i + 1] ?? "")) {
+      const m = s.slice(i).match(/^\.[0-9]+(?:[eE][+-]?[0-9]+)?/);
+      if (m) {
+        tokens.push({ type: "number", value: m[0] });
+        i += m[0].length;
+        continue;
+      }
+    }
     // Single-char punctuation & operators
     if ("();,.*=<>+-/".includes(ch)) {
       tokens.push({ type: ch === ";" || ch === "(" || ch === ")" || ch === "," || ch === "." ? "punct" : "op", value: ch });
       i += 1;
       continue;
     }
-    // Number literal
+    // Number literal including optional fractional part and scientific notation `1e0`, `1.5e-2` (R7 P1-1)
     if (/[0-9]/.test(ch)) {
-      let j = i;
-      while (j < n && /[0-9.]/.test(s[j])) j += 1;
-      tokens.push({ type: "number", value: s.slice(i, j) });
-      i = j;
+      const m = s.slice(i).match(/^[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?/);
+      tokens.push({ type: "number", value: m[0] });
+      i += m[0].length;
       continue;
     }
     // Bare word / keyword / identifier (PostgreSQL scan.l: ASCII letter/_ or any non-ASCII non-whitespace >= U+0080)
@@ -406,10 +414,10 @@ function isIdentTok(t) {
   return Boolean(t) && (t.type === "word" || t.type === "ident");
 }
 
-function readTerm(tokens, idx) {
+function readAtomicTerm(tokens, idx) {
   const t = tokens[idx];
   if (!t) return null;
-  // Unwrap parenthesized scalar operand e.g. `(1)`, `(-1)`, `(t.id)`
+  // Unwrap parenthesized scalar operand e.g. `(1)`, `(-1)`, `(1+1)`, `(t.id)`
   if (t.type === "punct" && t.value === "(") {
     let depth = 1;
     let closeIdx = -1;
@@ -433,7 +441,7 @@ function readTerm(tokens, idx) {
     return null;
   }
   if (t.type === "op" && (t.value === "-" || t.value === "+")) {
-    const inner = readTerm(tokens, idx + 1);
+    const inner = readAtomicTerm(tokens, idx + 1);
     if (inner && inner.kind === "number") {
       const sign = t.value === "-" ? -1 : 1;
       return { kind: "number", num: sign * inner.num, text: `${t.value}${inner.text}`, next: inner.next };
@@ -457,6 +465,45 @@ function readTerm(tokens, idx) {
     return { kind: "ident", text: parts.join("."), next: cur };
   }
   return null;
+}
+
+// Fold constant binary `*`/`/` and `+`/`-`/`||` expressions (R7 P1-1)
+function readMulTerm(tokens, idx) {
+  let left = readAtomicTerm(tokens, idx);
+  if (!left) return null;
+  while (left.kind === "number" && tokens[left.next]?.type === "op" && (tokens[left.next].value === "*" || tokens[left.next].value === "/")) {
+    const op = tokens[left.next].value;
+    const right = readAtomicTerm(tokens, left.next + 1);
+    if (!right || right.kind !== "number") break;
+    if (op === "/" && right.num === 0) break;
+    const val = op === "*" ? left.num * right.num : left.num / right.num;
+    if (!Number.isFinite(val)) break;
+    left = { kind: "number", num: val, text: String(val), next: right.next };
+  }
+  return left;
+}
+
+function readTerm(tokens, idx) {
+  let left = readMulTerm(tokens, idx);
+  if (!left) return null;
+  while (tokens[left.next]?.type === "op") {
+    const op = tokens[left.next].value;
+    if (left.kind === "number" && (op === "+" || op === "-")) {
+      const right = readMulTerm(tokens, left.next + 1);
+      if (!right || right.kind !== "number") break;
+      const val = op === "+" ? left.num + right.num : left.num - right.num;
+      if (!Number.isFinite(val)) break;
+      left = { kind: "number", num: val, text: String(val), next: right.next };
+    } else if (left.kind === "string" && op === "||") {
+      const right = readAtomicTerm(tokens, left.next + 1);
+      if (!right || right.kind !== "string") break;
+      const val = left.str + right.str;
+      left = { kind: "string", str: val, text: `'${val}'`, next: right.next };
+    } else {
+      break;
+    }
+  }
+  return left;
 }
 
 function evalConstComparison(left, op, right) {
@@ -503,23 +550,44 @@ function evalConstComparison(left, op, right) {
   return null;
 }
 
-function evalSqlLike(str, pattern, caseInsensitive = false) {
-  let re = "^";
-  for (let i = 0; i < pattern.length; i += 1) {
-    const ch = pattern[i];
-    if (ch === "\\" && i + 1 < pattern.length) {
-      re += pattern[i + 1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Deterministic O(N*M) dynamic-programming SQL LIKE matcher (zero regex backtracking / ReDoS-proof, R7 P0-3)
+function evalSqlLike(rawStr, rawPattern, caseInsensitive = false) {
+  const str = caseInsensitive ? rawStr.toLowerCase() : rawStr;
+  const pat = caseInsensitive ? rawPattern.toLowerCase() : rawPattern;
+  const pTokens = [];
+  for (let i = 0; i < pat.length; i += 1) {
+    const ch = pat[i];
+    if (ch === "\\" && i + 1 < pat.length) {
+      pTokens.push({ kind: "char", ch: pat[i + 1] });
       i += 1;
     } else if (ch === "%") {
-      re += ".*";
+      if (pTokens[pTokens.length - 1]?.kind !== "any") pTokens.push({ kind: "any" });
     } else if (ch === "_") {
-      re += ".";
+      pTokens.push({ kind: "one" });
     } else {
-      re += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      pTokens.push({ kind: "char", ch });
     }
   }
-  re += "$";
-  return new RegExp(re, caseInsensitive ? "si" : "s").test(str);
+  const m = pTokens.length;
+  let dp = new Uint8Array(m + 1);
+  dp[0] = 1;
+  for (let j = 1; j <= m; j += 1) {
+    if (pTokens[j - 1].kind === "any") dp[j] = dp[j - 1];
+  }
+  for (let i = 0; i < str.length; i += 1) {
+    const ch = str[i];
+    const next = new Uint8Array(m + 1);
+    for (let j = 1; j <= m; j += 1) {
+      const pt = pTokens[j - 1];
+      if (pt.kind === "any") {
+        next[j] = next[j - 1] || dp[j] ? 1 : 0;
+      } else if (pt.kind === "one" || pt.ch === ch) {
+        next[j] = dp[j - 1];
+      }
+    }
+    dp = next;
+  }
+  return dp[m] === 1;
 }
 
 function stripOuterParens(tokens) {
@@ -626,19 +694,19 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
     ) {
       return true;
     }
-    // Non-null scalar literal (`1`, `'a'`, `TRUE`) IS [NOT] NULL (R5 P1-1)
+    // Non-null scalar literal (`1`, `'a'`, `TRUE`) IS [NOT] NULL / UNKNOWN (R5 P1-1, R7 P2-1)
     if (
       (firstTerm.kind === "number" || firstTerm.kind === "string" || firstTerm.kind === "bool") &&
       rest[0]?.type === "word" &&
       rest[0].value === "is"
     ) {
-      if (rest.length === 2 && rest[1].value === "null") return false;
-      if (rest.length === 3 && rest[1].value === "not" && rest[2].value === "null") return true;
+      if (rest.length === 2 && (rest[1].value === "null" || rest[1].value === "unknown")) return false;
+      if (rest.length === 3 && rest[1].value === "not" && (rest[2].value === "null" || rest[2].value === "unknown")) return true;
     }
-    // NULL IS NULL / NULL IS NOT NULL
+    // NULL IS [NOT] NULL / UNKNOWN (R7 P2-1)
     if (firstTerm.kind === "null" && rest[0]?.type === "word" && rest[0].value === "is") {
-      if (rest.length === 2 && rest[1].value === "null") return true;
-      if (rest.length === 3 && rest[1].value === "not" && rest[2].value === "null") return false;
+      if (rest.length === 2 && (rest[1].value === "null" || rest[1].value === "unknown")) return true;
+      if (rest.length === 3 && rest[1].value === "not" && (rest[2].value === "null" || rest[2].value === "unknown")) return false;
     }
     // <term> IS [NOT] DISTINCT FROM <term> (R6 P0-4)
     if (rest[0]?.type === "word" && rest[0].value === "is") {
@@ -929,7 +997,16 @@ function analyzeTokenizedSql(lex, connection) {
 
   // Privilege escalation, anonymous DO blocks, file exfil (unquoted OR quoted function names), stored proc execution
   let hasPrivilegeOrFileExfil = false;
-  const exfilFunctions = new Set(["load_file", "pg_read_file", "pg_ls_dir", "xp_cmdshell"]);
+  const exfilFunctions = new Set([
+    "load_file",
+    "pg_read_file",
+    "pg_read_binary_file",
+    "pg_ls_dir",
+    "pg_stat_file",
+    "lo_import",
+    "lo_export",
+    "xp_cmdshell",
+  ]);
   for (let i = 0; i < body.length; i += 1) {
     const tok = body[i];
     if (isIdentTok(tok) && exfilFunctions.has(tok.value)) {
@@ -1251,7 +1328,40 @@ function analyzeTokenizedSql(lex, connection) {
         "end",
       ]);
 
-      const registerAliasAt = (startIdx, maxCloseParens = 0) => {
+      const reservedBareAliasStop = new Set([
+        "select",
+        "with",
+        "from",
+        "where",
+        "join",
+        "inner",
+        "left",
+        "right",
+        "full",
+        "cross",
+        "natural",
+        "on",
+        "using",
+        "group",
+        "order",
+        "limit",
+        "offset",
+        "fetch",
+        "for",
+        "having",
+        "union",
+        "except",
+        "intersect",
+        "returning",
+        "into",
+        "as",
+        "and",
+        "or",
+        "window",
+      ]);
+      const unquotedKeywordPiiAliases = new Set();
+
+      const registerAliasAt = (startIdx, maxCloseParens = 0, { isUpdateTarget = false, isInsertTarget = false } = {}) => {
         let aliasIdx = startIdx;
         let remainingCloseParens = maxCloseParens;
         // Loop matching closing parens, PostgreSQL inheritance `*`, and TABLESAMPLE [schema.]method(...) [REPEATABLE(...)]
@@ -1283,11 +1393,25 @@ function analyzeTokenizedSql(lex, connection) {
           }
           break;
         }
-        if (words[aliasIdx] === "as") aliasIdx += 1;
-        // Allow quoted SQL-keyword table aliases like AS "from" / `from` / [from] (R6 P0-1)
-        if (isIdentTok(body[aliasIdx]) && (body[aliasIdx].quoted || !sqlClauseStop.has(body[aliasIdx].value))) {
-          piiAliases.add(body[aliasIdx].value);
+        const hasExplicitAs = words[aliasIdx] === "as";
+        if (hasExplicitAs) aliasIdx += 1;
+        const cand = body[aliasIdx];
+        // Allow quoted aliases (`AS "from"`), explicit-AS unreserved keywords (`AS set`/`AS lock`/`AS values`/`AS update`/`AS insert`/`AS delete`),
+        // and bare unreserved-keyword aliases (`FROM prod_customers set`) while preserving `UPDATE tbl SET`, `INSERT tbl VALUES`, `LOCK IN` (R6 P0-1, R7 P0-2).
+        const canBeAlias =
+          isIdentTok(cand) &&
+          (hasExplicitAs ||
+            cand.quoted ||
+            (!reservedBareAliasStop.has(cand.value) &&
+              !(cand.value === "set" && isUpdateTarget) &&
+              !(cand.value === "values" && isInsertTarget) &&
+              !(cand.value === "lock" && words[aliasIdx + 1] === "in")));
+        if (canBeAlias) {
+          piiAliases.add(cand.value);
           tableDeclIndices.add(aliasIdx);
+          if (!cand.quoted && sqlClauseStop.has(cand.value)) {
+            unquotedKeywordPiiAliases.add(cand.value);
+          }
           // Positional column-renaming alias `AS c(a, b, x, y)` can rename PII columns -> fail closed (R3 P0-3)
           if (body[aliasIdx + 1]?.type === "punct" && body[aliasIdx + 1].value === "(") {
             return true;
@@ -1343,7 +1467,12 @@ function analyzeTokenizedSql(lex, connection) {
 
         if (isTableDeclPos) {
           tableDeclIndices.add(i);
-          if (registerAliasAt(i + 1, openWrapParens)) {
+          if (
+            registerAliasAt(i + 1, openWrapParens, {
+              isUpdateTarget: prevWord === "update",
+              isInsertTarget: prevWord === "into",
+            })
+          ) {
             accessesRestrictedPii = true;
             break;
           }
@@ -1420,8 +1549,9 @@ function analyzeTokenizedSql(lex, connection) {
       }
 
       // 4b. Whole-row table/alias reference anywhere outside table-source declarations (including SELECT,
-      //     RETURNING, ORDER/GROUP BY, function args, composite dot-methods `c.to_json`/`c.text`, and WHERE
-      //     blind oracles, while allowing declared non-PII column dereferences `c.id` and scalar subqueries).
+      //     RETURNING, ORDER/GROUP/PARTITION BY, function args, composite dot-methods `c.to_json`/`c.text`, and WHERE
+      //     blind oracles, while allowing declared non-PII column dereferences `c.id`, scalar subqueries, and
+      //     true SELECT/RETURNING bare column aliases).
       if (!accessesRestrictedPii) {
         const nonBareAliasPrevWords = new Set([
           ...sqlClauseStop,
@@ -1430,6 +1560,12 @@ function analyzeTokenizedSql(lex, connection) {
           "top",
           "percent",
           "ties",
+          "by",
+          "partition",
+          "over",
+          "within",
+          "to",
+          "collate",
           "case",
           "when",
           "then",
@@ -1442,14 +1578,53 @@ function analyzeTokenizedSql(lex, connection) {
           "is",
           "only",
         ]);
+        const nonProjClauseWords = new Set([
+          "from",
+          "where",
+          "group",
+          "order",
+          "having",
+          "partition",
+          "on",
+          "using",
+          "limit",
+          "offset",
+          "fetch",
+          "for",
+          "lock",
+          "set",
+          "values",
+          "into",
+          "window",
+          "join",
+        ]);
+        const isInsideSelectProjection = (idx) => {
+          let d = 0;
+          for (let k = idx - 1; k >= 0; k -= 1) {
+            if (body[k].type === "punct" && body[k].value === ")") d += 1;
+            else if (body[k].type === "punct" && body[k].value === "(") {
+              if (d === 0) return false;
+              d -= 1;
+            } else if (d === 0 && words[k]) {
+              if (words[k] === "select" || words[k] === "returning") return true;
+              if (nonProjClauseWords.has(words[k])) return false;
+            }
+          }
+          return false;
+        };
         for (let j = 0; j < body.length; j += 1) {
           const t = body[j];
           if (!isIdentTok(t) || !piiAliases.has(t.value)) continue;
-          if (!t.quoted && sqlClauseStop.has(t.value)) continue;
+          if (!t.quoted && sqlClauseStop.has(t.value)) {
+            if (!unquotedKeywordPiiAliases.has(t.value)) continue;
+            // Even when registered as an explicit unreserved-keyword alias, skip genuine clause keyword positions (R7 P0-2)
+            if (t.value === "lock" && words[j + 1] === "in") continue;
+            if (t.value === "values" && body[j + 1]?.type === "punct" && body[j + 1].value === "(") continue;
+            if (t.value === "set" && words[j - 2] === "update") continue;
+          }
           if (tableDeclIndices.has(j)) continue;
           if (words[j - 1] === "as") continue;
-          // Allow bare column alias in SELECT projection (e.g. `SELECT id c FROM prod_customers c`, R6 P2-2),
-          // while never mistaking `SELECT TOP 10 c FROM prod_customers c` for a bare column alias.
+          // Allow bare column alias ONLY inside a SELECT/RETURNING projection list (R6 P2-2, R7 P0-1)
           const prevTok = body[j - 1];
           const nextTok = body[j + 1];
           const prevEndsScalarExpr =
@@ -1462,7 +1637,7 @@ function analyzeTokenizedSql(lex, connection) {
             (nextTok.type === "punct" && nextTok.value === ",") ||
             words[j + 1] === "from" ||
             words[j + 1] === "into";
-          if (prevEndsScalarExpr && nextEndsProjItem) continue;
+          if (prevEndsScalarExpr && nextEndsProjItem && isInsideSelectProjection(j)) continue;
           if (
             body[j + 1]?.type === "punct" &&
             body[j + 1].value === "." &&
