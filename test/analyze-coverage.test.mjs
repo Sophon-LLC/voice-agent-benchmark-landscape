@@ -285,6 +285,10 @@ test("README, docs/index, SOURCE_AUDIT, and CHOOSING guide stay synchronized wit
     "dynamic-superb",
     "speech-ifeval",
     "voxeval",
+    "mmau-pro",
+    "salmon",
+    "slue",
+    "adu-bench",
   ]) {
     const row = rows.find((r) => r.id === id);
     assert.ok(row);

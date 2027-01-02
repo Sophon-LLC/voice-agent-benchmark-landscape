@@ -54,6 +54,10 @@ Word error rate is necessary but not sufficient. Users experience the complete e
 | Broad zero-shot speech instruction tuning | [Dynamic-SUPERB](https://github.com/dynamic-superb/dynamic-superb) | 180 community-contributed Phase-2 tasks across classification, regression, and sequence generation over speech, music, and environmental audio |
 | Verifiable spoken instruction following and forgetting | [Speech-IFEval](https://github.com/kehanlu/Speech-IFEval) | Quantifies constraint-following (`IFrate`) and catastrophic forgetting (`Delta`) vs. text-only backbones across closed-ended, creative-writing, and CoT splits |
 | End-to-end speech-to-speech knowledge and math QA | [VoxEval](https://github.com/dreamtheater123/VoxEval) | Pure speech-in, speech-out MMLU and spoken math QA across varied speaker timbres, speaking styles, and acoustic perturbations |
+| Holistic multi-hop audio reasoning and long-form QA | [MMAU-Pro](https://github.com/sonalkum/MMAUPro) | 5,305 in-the-wild QA instances across 49 skills spanning speech, sound, music, spatial audio, verifiable instruction following, and long-form clips up to 10 minutes |
+| Acoustic consistency and semantic-acoustic alignment | [SALMon](https://github.com/slp-rl/salmon) | Pairwise SLM log-likelihood evaluation across 8 subsets measuring speaker, gender, sentiment, background, and room-impulse-response consistency and alignment |
+| Natural-speech SLU, spoken QA, and summarization | [SLUE](https://github.com/asappresearch/slue-toolkit) | Phase-1 and Phase-2 natural-speech suite covering ASR, NER, sentiment analysis, dialog acts, named entity localization, Spoken Wikipedia QA, and TED Talk summarization |
+| Open-ended audio dialogue and phonetic ambiguity | [ADU-Bench](https://github.com/KuofengGao/ADU-Bench) | 20,000+ open-ended audio dialogue prompts spanning general queries, 12 skills, 9 languages, and phonetic ambiguity (intonation, pause, homophones, repetition) |
 
 A practical voice-typing scorecard should include:
 

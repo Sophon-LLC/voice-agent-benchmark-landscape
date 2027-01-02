@@ -4,7 +4,7 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22227265.svg)](https://doi.org/10.5281/zenodo.22227265)
 
-> **Interactive 25-Benchmark Explorer**: Filter all 25 benchmarks live in the browser at [sophon-llc.github.io/voice-agent-benchmark-landscape](https://sophon-llc.github.io/voice-agent-benchmark-landscape/) · Official Docs: [Read the Docs](https://voice-agent-benchmark-landscape.readthedocs.io/en/latest/)
+> **Interactive 29-Benchmark Explorer**: Filter all 29 benchmarks live in the browser at [sophon-llc.github.io/voice-agent-benchmark-landscape](https://sophon-llc.github.io/voice-agent-benchmark-landscape/) · Official Docs: [Read the Docs](https://voice-agent-benchmark-landscape.readthedocs.io/en/latest/)
 
 
 An open, structured map of public benchmarks for voice agents, spoken assistants, speech-enabled tool use, computer action, ASR, and meeting understanding.
@@ -42,6 +42,10 @@ The landscape exists because “voice agent evaluation” currently covers sever
 | [Dynamic-SUPERB](https://github.com/dynamic-superb/dynamic-superb) | Collaborative instruction-tuning benchmark across 180 speech, music, and audio tasks | Yes | No | No | No | No | No | No |
 | [Speech-IFEval](https://github.com/kehanlu/Speech-IFEval) | Verifiable instruction-following and catastrophic-forgetting evaluation for speech-aware LLMs | Yes | No | No | No | No | No | No |
 | [VoxEval](https://github.com/dreamtheater123/VoxEval) | End-to-end speech-to-speech knowledge understanding and spoken mathematical reasoning QA | Yes | Yes | No | No | No | No | No |
+| [MMAU-Pro](https://github.com/sonalkum/MMAUPro) | Holistic audio understanding and multi-hop reasoning across speech, sound, music, long-form, and spatial audio | Yes | No | No | No | No | No | Partial |
+| [SALMon](https://github.com/slp-rl/salmon) | Acoustic consistency and semantic-acoustic alignment evaluation for speech language models | Yes | No | No | No | No | No | No |
+| [SLUE](https://github.com/asappresearch/slue-toolkit) | Natural-speech spoken language understanding across NER, sentiment, dialog acts, spoken QA, and summarization | Yes | No | No | No | No | No | Partial |
+| [ADU-Bench](https://github.com/KuofengGao/ADU-Bench) | Open-ended audio dialogue understanding across general queries, skills, multilingual speech, and phonetic ambiguity | Yes | No | No | No | No | No | No |
 
 “Partial” means the capability appears in part of the suite or is evaluated indirectly. It does not mean weaker performance.
 
@@ -111,8 +115,8 @@ This is filtering, not ranking. The CLI does not combine incomparable benchmark 
 
 Versioned releases are permanently archived on [Zenodo](https://doi.org/10.5281/zenodo.22227265) (Concept DOI — always resolves to the latest archived release). Cite a version-specific DOI when exact reproducibility matters:
 
-- **`main` (`data/benchmarks.jsonl`)**: **25** benchmarks (authoritative working branch).
-- **`v1.1.0` Zenodo Archive ([`10.5281/zenodo.25570051`](https://doi.org/10.5281/zenodo.25570051))**: **16** benchmarks (archived snapshot; next tagged release will archive the expanded 25-row dataset).
+- **`main` (`data/benchmarks.jsonl`)**: **29** benchmarks (authoritative working branch).
+- **`v1.1.0` Zenodo Archive ([`10.5281/zenodo.25570051`](https://doi.org/10.5281/zenodo.25570051))**: **16** benchmarks (archived snapshot; next tagged release will archive the expanded 29-row dataset).
 - **Historical Hugging Face snapshot**: The canonical org mirror is [`Sophon-LLC/voice-agent-benchmark-landscape`](https://huggingface.co/datasets/Sophon-LLC/voice-agent-benchmark-landscape) (17 rows); an earlier personal upload (`chatjesus/voice-agent-benchmark-landscape`, 13 rows) is preserved for historical links only.
 
 ## Practical guides
