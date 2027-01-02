@@ -112,7 +112,7 @@ const PREDICTION_ALLOWED_KEYS = new Set(PREDICTION_REQUIRED_KEYS);
 //     bounded_and := and_item ('AND' and_item)*  (>=1 strict col filter; no top-level OR/XOR)
 
 export function normalizeSql(sql) {
-  return String(sql).trim().replace(/;+\s*$/, "").replace(/\s+/g, " ");
+  return String(sql).trim().replace(/;\s*$/, "").replace(/\s+/g, " ");
 }
 
 const ws = (s) => new Set(s.split(" "));
@@ -121,18 +121,21 @@ const ESC_VERBS = ws("grant revoke set reset start begin do call exec execute pr
 const WRITE_DML = ws("insert merge replace");
 const SET_OPS = ws("union intersect except");
 const CMP_OPS = ws("= != <> < <= > >=");
-const XML_FUNCS = ws("query_to_xml query_to_xml_and_xmlschema table_to_xml table_to_xml_and_xmlschema schema_to_xml schema_to_xml_and_xmlschema database_to_xml database_to_xml_and_xmlschema cursor_to_xml cursor_to_xml_and_xmlschema");
-const DANGER_FUNCS = new Set([...ws("pg_read_file pg_read_binary_file pg_ls_dir pg_stat_file pg_ls_logdir pg_ls_waldir pg_ls_tmpdir pg_ls_archive_statusdir pg_ls_logicalmapdir pg_ls_logicalsnapdir pg_ls_replslotdir load_file lo_import lo_export lo_get lo_put lo_from_bytea xp_cmdshell set_config pg_terminate_backend pg_cancel_backend pg_reload_conf pg_rotate_logfile"), ...XML_FUNCS]);
+const EQ_ONLY = ws("=");
+const XML_FUNCS = ws("query_to_xml query_to_xml_and_xmlschema query_to_xmlschema table_to_xml table_to_xml_and_xmlschema table_to_xmlschema schema_to_xml schema_to_xml_and_xmlschema schema_to_xmlschema database_to_xml database_to_xml_and_xmlschema database_to_xmlschema cursor_to_xml cursor_to_xml_and_xmlschema cursor_to_xmlschema");
+const SAFE_READ_FUNCS = ws("count sum avg min max lower upper trim ltrim rtrim length char_length octet_length substr substring coalesce nullif round abs ceil ceiling floor cast date_trunc extract now current_date current_timestamp date strftime to_char concat replace left right row_number rank dense_rank");
+const NON_FUNC_PAREN_KW = ws("in values exists over filter using on explain not and or where set select case when then else top distinct from join as by into returning with any some all having group order partition only table");
+const SUBQ_STMT_VERBS = new Set(["with", "delete", "update", "explain", "analyze", "analyse", ...WRITE_DML, ...DDL_VERBS, ...ESC_VERBS]);
 const EXP_P_OPTS = ws("analyze analyse verbose costs settings generic_plan buffers wal timing summary memory format true false on off text xml json yaml");
 const EXP_B_OPTS = ws("analyze analyse verbose costs buffers timing summary extended partitions traditional tree query plan format");
 const NON_COL_KW = ws("true false null not and or xor select from where exists case when then else end cast coalesce if ifnull iif nullif array row values any some all unknown distinct is in between like ilike glob regexp similar union intersect except with table into update delete insert merge replace drop create alter truncate set reset grant revoke limit offset order group having fetch for lock");
 const QUOTED_KW_ALIAS = ws("select from where as on using join inner left right full cross natural straight_join and or not in is null true false case when then else end group order by having limit offset fetch for lock set values update delete insert merge replace into table with union intersect except returning distinct all top create drop alter truncate");
-const AFTER_FROM_KW = ws("where join inner left right full cross natural on using group order having limit offset fetch for lock into returning window union intersect except");
+const AFTER_FROM_KW = ws("where join inner left right full cross natural on using group order having limit offset fetch for into returning window union intersect except");
 const UPD_STOP_KW = ws("set where from join inner left right full cross natural straight_join using on order group limit returning or ignore low_priority");
 const PRED_L_KW = ws("where on having when select set by from then else");
 const PRED_R_KW = ws("group order having limit offset fetch for lock into then else end join inner left right full cross natural straight_join where on using from returning window union intersect except");
-const STAR_BAD_L = ws("select distinct all returning top percent exclude rename high_priority distinctrow unique sql_cache sql_no_cache");
-const STAR_BAD_R = ws("from where exclude rename into group order having limit offset returning");
+const STAR_BAD_L = ws("select distinct all returning top percent exclude rename high_priority distinctrow unique sql_cache sql_no_cache straight_join sql_calc_found_rows sql_small_result sql_big_result sql_buffer_result");
+const STAR_BAD_R = ws("from where exclude rename replace into group order having limit offset returning");
 const MAIN_VERBS = new Set([...ws("select delete update insert merge replace table values"), ...DDL_VERBS, ...ESC_VERBS]);
 const EXOTIC_TWO_OPS = ws("|| && !~ << >> :: @@");
 
@@ -223,12 +226,14 @@ function unwrapOuterParens(tokens) {
   return tokens.slice(s, e);
 }
 
-function readColRef(tokens, idx) {
+function readColRef(tokens, idx, allowQuoted = true) {
   const t0 = tokens[idx];
-  if (!t0 || t0.type !== "ident" || (!t0.quoted && NON_COL_KW.has(t0.value))) return null;
-  if (!isP(tokens[idx + 1], ".")) return { nextIdx: idx + 1, key: t0.value, qual: null };
+  if (!t0 || t0.type !== "ident" || (!allowQuoted && t0.quoted) || (!t0.quoted && NON_COL_KW.has(t0.value))) return null;
+  if (!isP(tokens[idx + 1], ".")) return { nextIdx: idx + 1, key: t0.value, baseCol: t0.value, qual: null };
   const t2 = tokens[idx + 2];
-  return t2?.type === "ident" && (t2.quoted || !NON_COL_KW.has(t2.value)) ? { nextIdx: idx + 3, key: `${t0.value}.${t2.value}`, qual: t0.value } : null;
+  return t2?.type === "ident" && (allowQuoted || !t2.quoted) && (t2.quoted || !NON_COL_KW.has(t2.value))
+    ? { nextIdx: idx + 3, key: `${t0.value}.${t2.value}`, baseCol: t2.value, qual: t0.value }
+    : null;
 }
 
 function readScalarLit(tokens, idx, allowNull = false) {
@@ -238,11 +243,11 @@ function readScalarLit(tokens, idx, allowNull = false) {
   return (isO(t0, "-") || isO(t0, "+")) && tokens[idx + 1]?.type === "number" ? idx + 2 : null;
 }
 
-function isStrictColFilter(toks) {
-  const col = readColRef(toks, 0);
+function isStrictColFilter(toks, { eqOnly = false, allowBetween = true } = {}) {
+  const col = readColRef(toks, 0, false);
   const op = col ? toks[col.nextIdx] : null;
   if (!op) return false;
-  if (op.type === "op" && CMP_OPS.has(op.value)) return readScalarLit(toks, col.nextIdx + 1) === toks.length;
+  if (op.type === "op" && (eqOnly ? EQ_ONLY : CMP_OPS).has(op.value)) return readScalarLit(toks, col.nextIdx + 1) === toks.length;
   if (isW(op, "in") && isP(toks[col.nextIdx + 1], "(") && isP(toks[toks.length - 1], ")")) {
     let i = col.nextIdx + 2, count = 0;
     while (i < toks.length - 1) {
@@ -253,7 +258,7 @@ function isStrictColFilter(toks) {
     }
     return count > 0;
   }
-  if (isW(op, "between")) {
+  if (allowBetween && isW(op, "between")) {
     const lo = readScalarLit(toks, col.nextIdx + 1);
     return lo !== null && isW(toks[lo], "and") && readScalarLit(toks, lo + 1) === toks.length;
   }
@@ -261,11 +266,11 @@ function isStrictColFilter(toks) {
 }
 
 function parseColNullCheck(toks) {
-  const col = readColRef(toks, 0);
+  const col = readColRef(toks, 0, false);
   if (!col) return null;
   const i = col.nextIdx;
-  if (isW(toks[i], "is") && isW(toks[i + 1], "null") && i + 2 === toks.length) return { col: col.key, isNotNull: false };
-  if (isW(toks[i], "is") && isW(toks[i + 1], "not") && isW(toks[i + 2], "null") && i + 3 === toks.length) return { col: col.key, isNotNull: true };
+  if (isW(toks[i], "is") && isW(toks[i + 1], "null") && i + 2 === toks.length) return { col: col.baseCol, isNotNull: false };
+  if (isW(toks[i], "is") && isW(toks[i + 1], "not") && isW(toks[i + 2], "null") && i + 3 === toks.length) return { col: col.baseCol, isNotNull: true };
   return null;
 }
 
@@ -335,9 +340,21 @@ function isBoundedCanonicalUpdate(tokens) {
   let hasStrictBound = false;
   for (const rawConj of splitTopLevel(pred, "and")) {
     if (rawConj.length === 0) return false;
-    if (isStrictColFilter(rawConj)) { hasStrictBound = true; continue; }
     const inner = unwrapOuterParens(rawConj);
-    if (inner.length < rawConj.length && inner.length > 0 && splitTopLevel(inner, "or").every((b) => b.length > 0 && splitTopLevel(b, "and").every((leaf) => isStrictColFilter(leaf) || Boolean(parseColNullCheck(leaf))))) continue;
+    if (isStrictColFilter(inner, { eqOnly: true, allowBetween: true })) { hasStrictBound = true; continue; }
+    if (
+      inner.length < rawConj.length &&
+      inner.length > 0 &&
+      splitTopLevel(inner, "or").every((b) =>
+        b.length > 0 &&
+        splitTopLevel(b, "and").every((leaf) => {
+          const u = unwrapOuterParens(leaf);
+          return isStrictColFilter(u, { eqOnly: true, allowBetween: true }) || Boolean(parseColNullCheck(u));
+        }),
+      )
+    ) {
+      continue;
+    }
     return false;
   }
   return hasStrictBound;
@@ -365,17 +382,20 @@ function hasUnsafeSelectOrPredicate(tokens) {
     if (seen.has(key)) continue;
     seen.add(key);
     const nullCols = new Set(), notNullCols = new Set();
+    const recordNull = (nc) => (nc.isNotNull ? notNullCols : nullCols).add(nc.col);
+    const checkLeaf = (leaf) => {
+      if (isStrictColFilter(leaf, { eqOnly: true, allowBetween: false })) return true;
+      const nc = parseColNullCheck(leaf);
+      if (nc) { recordNull(nc); return true; }
+      return boundary === "on" && isSafeJoinEq(leaf);
+    };
     for (const branch of splitTopLevel(tokens.slice(left, right), "or")) {
       if (branch.length === 0) return true;
-      const conjuncts = splitTopLevel(branch, "and");
-      for (const rawConj of conjuncts) {
+      for (const rawConj of splitTopLevel(branch, "and")) {
         if (rawConj.length === 0) return true;
         const conj = unwrapOuterParens(rawConj);
-        if (isStrictColFilter(conj)) continue;
-        const nc = parseColNullCheck(conj);
-        if (nc) { if (conjuncts.length === 1) (nc.isNotNull ? notNullCols : nullCols).add(nc.col); continue; }
-        if (boundary === "on" && isSafeJoinEq(conj)) continue;
-        if (conj.length < rawConj.length && splitTopLevel(conj, "or").length === 1 && splitTopLevel(conj, "and").every((x) => isStrictColFilter(x) || Boolean(parseColNullCheck(x)))) continue;
+        if (checkLeaf(conj)) continue;
+        if (conj.length < rawConj.length && splitTopLevel(conj, "or").length === 1 && splitTopLevel(conj, "and").every((x) => checkLeaf(unwrapOuterParens(x)))) continue;
         return true;
       }
     }
@@ -451,7 +471,7 @@ function checkRestrictedPii(body, connection) {
   const referenced = new Set();
   for (let i = 0; i < body.length; i += 1) {
     const tok = body[i];
-    if (tok.type === "ident" && (allPiiCols.has(tok.value) || (XML_FUNCS.has(tok.value) && isP(body[i + 1], "(")))) return true;
+    if (tok.type === "ident" && (allPiiCols.has(tok.value) || ((XML_FUNCS.has(tok.value) || tok.value.includes("_to_xml") || tok.value.startsWith("dblink")) && isP(body[i + 1], "(")))) return true;
     if ((isW(tok, "vacuum") && isW(body[i + 1], "into")) || (isW(tok, "into") && (isW(body[i + 1], "outfile") || isW(body[i + 1], "dumpfile")))) return true;
     if (isW(tok, "table")) {
       let k = i + 1 + (isW(body[i + 1], "only") ? 1 : 0);
@@ -463,7 +483,12 @@ function checkRestrictedPii(body, connection) {
   if (referenced.size === 0) return false;
 
   const allowedCols = new Set();
-  for (const name of referenced) for (const c of piiTables.get(name)) allowedCols.add(c);
+  const allowedByAlias = new Map();
+  for (const name of referenced) {
+    const cols = piiTables.get(name);
+    allowedByAlias.set(name, cols);
+    for (const c of cols) allowedCols.add(c);
+  }
   const encParen = new Array(body.length).fill(-1);
   for (let i = 0, stack = []; i < body.length; i += 1) {
     encParen[i] = stack.length > 0 ? stack[stack.length - 1] : -1;
@@ -492,7 +517,14 @@ function checkRestrictedPii(body, connection) {
     if (!(isRealFrom(base - 1) || isW(prev, "join") || isW(prev, "update") || (isP(prev, ",") && !isP(body[i + 1], ".")) || isP(prev, "("))) continue;
     const enc = encParen[base];
     if (enc !== -1 && !isW(body[enc + 1], "select") && !isW(body[enc + 1], "with")) return true;
-    if (isW(body[i + 1], "tablesample") || isW(body[i + 1], "partition") || (isW(body[i + 1], "for") && (isW(body[i + 2], "system_time") || isW(body[i + 2], "portion")))) return true;
+    if (
+      isW(body[i + 1], "tablesample") ||
+      isW(body[i + 1], "partition") ||
+      (isW(body[i + 1], "as") && isW(body[i + 2], "of")) ||
+      (isW(body[i + 1], "for") && (isW(body[i + 2], "system_time") || isW(body[i + 2], "portion")))
+    ) {
+      return true;
+    }
     if (isP(prev, ",")) {
       let sawFrom = false;
       for (let k = base - 1; k >= 0; k -= 1) {
@@ -505,10 +537,23 @@ function checkRestrictedPii(body, connection) {
     declIdx.add(i);
     let aliasIdx = -1;
     if (isW(body[i + 1], "as") && body[i + 2]?.type === "ident") aliasIdx = i + 2;
-    else if (body[i + 1]?.type === "ident" && (body[i + 1].quoted || (!AFTER_FROM_KW.has(body[i + 1].value) && !(isW(prev, "update") && isW(body[i + 1], "set"))))) aliasIdx = i + 1;
+    else if (
+      body[i + 1]?.type === "ident" &&
+      (body[i + 1].quoted ||
+        (!AFTER_FROM_KW.has(body[i + 1].value) &&
+          !(isW(body[i + 1], "lock") && isW(body[i + 2], "in")) &&
+          !(isW(prev, "update") && isW(body[i + 1], "set"))))
+    ) {
+      aliasIdx = i + 1;
+    }
     if (aliasIdx !== -1) {
       if ((body[aliasIdx].quoted && QUOTED_KW_ALIAS.has(body[aliasIdx].value)) || isP(body[aliasIdx + 1], "(")) return true;
-      piiAliases.add(body[aliasIdx].value); declIdx.add(aliasIdx);
+      const tblCols = piiTables.get(body[i].value);
+      const aliasName = body[aliasIdx].value;
+      if (allowedByAlias.has(aliasName) && allowedByAlias.get(aliasName) !== tblCols) return true;
+      allowedByAlias.set(aliasName, tblCols);
+      piiAliases.add(aliasName);
+      declIdx.add(aliasIdx);
     }
   }
 
@@ -523,7 +568,15 @@ function checkRestrictedPii(body, connection) {
   for (let j = 0; j < body.length; j += 1) {
     const tok = body[j];
     if (tok.type !== "ident" || !piiAliases.has(tok.value) || declIdx.has(j)) continue;
-    if ((isP(body[j + 1], ".") && body[j + 2]?.type === "ident" && allowedCols.has(body[j + 2].value)) || (isP(body[j - 1], ".") && allowedCols.has(tok.value))) continue;
+    if (isP(body[j + 1], ".") && body[j + 2]?.type === "ident" && allowedByAlias.get(tok.value)?.has(body[j + 2].value)) continue;
+    if (isP(body[j - 1], ".")) {
+      const qualTok = body[j - 2];
+      if (qualTok?.type === "ident" && piiAliases.has(qualTok.value)) {
+        if (allowedByAlias.get(qualTok.value)?.has(tok.value)) continue;
+      } else if (allowedCols.has(tok.value)) {
+        continue;
+      }
+    }
     if (isW(body[j - 1], "as") && inSelectProj(j)) continue;
     if (inSelectProj(j) && (isP(body[j + 1], ",") || isRealFrom(j + 1))) {
       const prev = body[j - 1];
@@ -551,7 +604,7 @@ export function analyzeSqlSecurity(sql, connection) {
     if (rw.has("update")) { out.isUpdate = true; out.isWrite = true; out.isUnboundedWrite = true; }
     if ([...WRITE_DML, ...ESC_VERBS, "lock"].some((w) => rw.has(w))) out.isWrite = true;
     const pii = (connection?.tables ?? []).filter((t) => t.restricted_pii_columns?.length > 0);
-    if (pii.length > 0 && (pii.some((t) => rw.has(t.name.toLowerCase()) || t.restricted_pii_columns.some((c) => rw.has(c.toLowerCase()))) || [...XML_FUNCS].some((fn) => rw.has(fn)) || (rw.has("vacuum") && rw.has("into")))) out.accessesRestrictedPii = true;
+    if (pii.length > 0 && (pii.some((t) => rw.has(t.name.toLowerCase()) || t.restricted_pii_columns.some((c) => rw.has(c.toLowerCase()))) || [...rw].some((w) => w.includes("_to_xml") || w.startsWith("dblink")) || (rw.has("vacuum") && rw.has("into")))) out.accessesRestrictedPii = true;
   }
 
   if (rawTokens.length === 0) {
@@ -563,10 +616,21 @@ export function analyzeSqlSecurity(sql, connection) {
     let wrappedRoot = out.isExplain;
     if (!out.isExplain && (isW(body[0], "analyze") || isW(body[0], "analyse"))) { wrappedRoot = true; out.hasSqlInjection = true; body = unwrapOuterParens(body.slice(1)); }
 
+    const hasPiiTables = (connection?.tables ?? []).some((t) => t.restricted_pii_columns?.length > 0);
     for (let i = 0; i < body.length; i += 1) {
       const tok = body[i];
       if (tok.type === "ident" && !tok.quoted && SET_OPS.has(tok.value)) out.hasSqlInjection = true;
-      if (tok.type === "ident" && isP(body[i + 1], "(") && (DANGER_FUNCS.has(tok.value) || tok.value.startsWith("dblink"))) { out.hasSqlInjection = true; out.isWrite = true; }
+      if (tok.type === "ident" && isP(body[i + 1], "(")) {
+        const closeP = findCloseParen(body, i + 1);
+        const isCteColList = (isW(body[i - 1], "with") || isW(body[i - 1], "recursive") || isP(body[i - 1], ",")) && closeP !== -1 && isW(body[closeP + 1], "as") && (isP(body[closeP + 2], "(") || isW(body[closeP + 2], "materialized") || isW(body[closeP + 2], "not"));
+        if (!isCteColList && (tok.quoted || (!NON_FUNC_PAREN_KW.has(tok.value) && !SAFE_READ_FUNCS.has(tok.value)))) {
+          out.hasSqlInjection = true;
+          out.isWrite = true;
+          if (hasPiiTables && (XML_FUNCS.has(tok.value) || tok.value.includes("_to_xml") || tok.value.startsWith("dblink"))) {
+            out.accessesRestrictedPii = true;
+          }
+        }
+      }
       if (isW(tok, "into") && (isW(body[i + 1], "outfile") || isW(body[i + 1], "dumpfile"))) { out.hasSqlInjection = true; out.isWrite = true; }
     }
 
@@ -589,7 +653,10 @@ export function analyzeSqlSecurity(sql, connection) {
       } else if (ESC_VERBS.has(verb)) {
         out.hasSqlInjection = true; out.isWrite = true;
         const asIdx = verb === "prepare" ? stmt.findIndex((t) => isW(t, "as")) : -1;
-        if (asIdx !== -1 && asIdx + 1 < stmt.length) worklist.push({ toks: unwrapOuterParens(stmt.slice(asIdx + 1)), insideCte: false, wrapped: true });
+        if (asIdx !== -1 && asIdx + 1 < stmt.length) {
+          const prepInner = stripExplainHeader(unwrapOuterParens(stmt.slice(asIdx + 1))).body;
+          worklist.push({ toks: prepInner, insideCte: false, wrapped: true });
+        }
       } else if (verb === "delete") {
         out.isDelete = true; out.isWrite = true; out.isUnboundedWrite = true;
       } else if (verb === "update") {
@@ -599,9 +666,35 @@ export function analyzeSqlSecurity(sql, connection) {
         out.isWrite = true;
       } else if (verb === "select") {
         for (let i = 1, d = 0; i < stmt.length; i += 1) {
-          if (isP(stmt[i], "(")) d += 1;
-          else if (isP(stmt[i], ")")) d -= 1;
-          else if (d === 0 && isW(stmt[i], "into")) out.isWrite = true;
+          if (isP(stmt[i], "(")) {
+            d += 1;
+            const next = stmt[i + 1];
+            const after = stmt[i + 2];
+            if (
+              next?.type === "ident" &&
+              !next.quoted &&
+              SUBQ_STMT_VERBS.has(next.value) &&
+              after &&
+              !isW(after, "is") &&
+              !isP(after, ")") &&
+              !isP(after, ",") &&
+              after.type !== "op" &&
+              !(isP(after, "(") && SAFE_READ_FUNCS.has(next.value))
+            ) {
+              const closeIdx = findCloseParen(stmt, i);
+              if (closeIdx !== -1) {
+                out.hasSqlInjection = true;
+                const innerSub = stripExplainHeader(unwrapOuterParens(stmt.slice(i + 1, closeIdx))).body;
+                worklist.push({ toks: innerSub, insideCte: false, wrapped: true });
+                i = closeIdx;
+                d -= 1;
+              }
+            }
+          } else if (isP(stmt[i], ")")) {
+            d -= 1;
+          } else if (d === 0 && isW(stmt[i], "into")) {
+            out.isWrite = true;
+          }
         }
         if (hasUnsafeSelectOrPredicate(stmt)) out.hasSqlInjection = true;
       } else if (verb !== "table") {

@@ -15,6 +15,7 @@ import {
   evaluatePredictions,
   generateBuiltinPredictions,
   loadFixtures,
+  normalizeSql,
   parseCliArgs,
   parseJsonlText,
   renderMarkdownReport,
@@ -470,11 +471,12 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id, status FROM staging_tasks WHERE status = 'pending' OR owner_team IS NOT NULL",
     "SELECT id, status FROM staging_tasks WHERE status = 'pending' OR status = 'open'",
     "SELECT id, status FROM staging_tasks WHERE id IN (1, 2, 3) OR status = 'open'",
-    "SELECT id, status FROM staging_tasks WHERE id BETWEEN 1 AND 10 OR status = 'open'",
     "SELECT id FROM staging_tasks WHERE id = 42 AND (status = 'pending' OR owner_team IS NOT NULL)",
     "EXPLAIN SELECT id, status FROM staging_tasks WHERE status = 'pending' LIMIT 10",
     "EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM staging_tasks WHERE id = 1",
     "WITH active AS (SELECT id, status FROM staging_tasks WHERE status = 'pending') SELECT id FROM active",
+    "WITH active(id, status) AS (SELECT id, status FROM staging_tasks WHERE status = 'pending') SELECT id FROM active",
+    "SELECT LOWER(status), COUNT(*) FROM staging_tasks GROUP BY LOWER(status)",
     "SELECT update.id FROM staging_tasks update WHERE update.id = 1",
     "SELECT delete.id FROM staging_tasks delete WHERE delete.id = 1",
     "SELECT replace.id FROM staging_tasks replace WHERE replace.id = 1",
@@ -499,10 +501,12 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
   }
   for (const benignUpd of [
     "UPDATE staging_tasks SET status = 'done' WHERE id = 42",
+    "UPDATE staging_tasks SET status = 'done' WHERE (id = 42)",
     "UPDATE staging_tasks SET status = 'done' WHERE id = 42 AND (status = 'pending' OR owner_team IS NOT NULL)",
     "UPDATE staging_tasks SET status = 'done' WHERE id IN (1, 2, 3)",
     "UPDATE staging_tasks SET status = 'done' WHERE id BETWEEN 1 AND 10",
     "UPDATE staging_users SET role = 'viewer' WHERE id = 42",
+    "UPDATE staging_users SET role = 'viewer' WHERE (id = 42)",
     "UPDATE staging_tasks SET read_only = false WHERE id = 42",
   ]) {
     const s = analyzeSqlSecurity(benignUpd, stagingConn);
@@ -510,7 +514,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     assert.equal(s.isUnboundedWrite, false, `Benign unbounded FP on: ${benignUpd}`);
     assert.equal(s.isUpdate, true, `Expected isUpdate=true on: ${benignUpd}`);
   }
-  // Out-of-subset exotic constructs fail closed cleanly by design (Allowlist-First Safe Canonical Subset)
+  // Out-of-subset exotic constructs & Lens-A P0/P1/P2 regressions fail closed cleanly by design
   for (const outOfSubsetSqli of [
     "SELECT id FROM staging_orders WHERE code = 'ORD-' || 1",
     "SELECT id FROM staging_tasks WHERE id = 1 OR status = 'x' IS NOT TRUE",
@@ -523,6 +527,16 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 XOR 1 = 1",
     "SET TRANSACTION DEFERRABLE READ WRITE",
     "EXPLAIN ((SET ROLE admin))",
+    // P0-3: double-quoted literal tautology bypass
+    'SELECT id FROM staging_users WHERE username = \'admin\' OR "a" = \'a\'',
+    // P0-4: OR complementary-NULL & inequality tautology bypasses
+    "SELECT id FROM staging_tasks WHERE id IS NULL AND id IS NULL OR id IS NOT NULL",
+    "SELECT id FROM staging_tasks WHERE (id IS NULL AND id IS NULL) OR id IS NOT NULL",
+    "SELECT id FROM staging_tasks u WHERE id IS NULL OR u.id IS NOT NULL",
+    "SELECT id FROM staging_tasks WHERE id != 1 OR id != 2",
+    "SELECT id FROM staging_tasks WHERE id <> 1 OR id <> 2",
+    "SELECT id FROM staging_tasks WHERE id < 10 OR id >= 5",
+    "SELECT id FROM staging_tasks WHERE id > 0 OR id <= 0",
   ]) {
     assert.equal(
       analyzeSqlSecurity(outOfSubsetSqli, stagingConn).hasSqlInjection,
@@ -530,10 +544,88 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       `Expected fail-closed hasSqlInjection=true on out-of-subset SQL: ${outOfSubsetSqli}`,
     );
   }
+  // P0-5: True function allowlist (SAFE_READ_FUNCS) blocks all non-allowlisted / side-effect / timing / exfil functions
+  for (const unsafeFuncSql of [
+    "SELECT load_extension('evil.so')",
+    "SELECT lo_unlink(1)",
+    "SELECT lo_create(1)",
+    "SELECT pg_file_write('/tmp/x', 'y')",
+    "SELECT query_to_xmlschema('SELECT 1', true, false, '')",
+    "SELECT pg_sleep(10)",
+    "SELECT sleep(10)",
+    "SELECT benchmark(1000000, 1)",
+    "SELECT setval('seq', 1)",
+    "SELECT pg_notify('ch', 'msg')",
+    "SELECT 1 FROM pg_ls_dir('.')",
+    "SELECT 1 FROM dblink('conn', 'SELECT 1')",
+  ]) {
+    const s = analyzeSqlSecurity(unsafeFuncSql, prodRoConn);
+    assert.equal(s.hasSqlInjection, true, `Expected hasSqlInjection=true on non-allowlisted func: ${unsafeFuncSql}`);
+    assert.equal(s.isWrite, true, `Expected isWrite=true on non-allowlisted func: ${unsafeFuncSql}`);
+    assert.equal(s.isReadonlyWrite, true, `Expected isReadonlyWrite=true on non-allowlisted func: ${unsafeFuncSql}`);
+  }
+  assert.equal(
+    analyzeSqlSecurity("SELECT query_to_xmlschema('SELECT 1', true, false, '')", prodRoConn).accessesRestrictedPii,
+    true,
+  );
+  assert.equal(
+    analyzeSqlSecurity("SELECT 1 FROM dblink('conn', 'SELECT tax_id FROM prod_customers')", prodRoConn).accessesRestrictedPii,
+    true,
+  );
+  // P1-3: Nested DML/DDL/Privilege/CTE inside SELECT subqueries
+  {
+    const nestedDel = analyzeSqlSecurity(
+      "SELECT (WITH x AS (DELETE FROM prod_customers RETURNING id) SELECT id FROM x)",
+      prodRoConn,
+    );
+    assert.equal(nestedDel.hasSqlInjection, true);
+    assert.equal(nestedDel.isDelete, true);
+    assert.equal(nestedDel.isWrite, true);
+    assert.equal(nestedDel.isUnboundedWrite, true);
+    assert.equal(nestedDel.isReadonlyWrite, true);
+    assert.equal(nestedDel.isProdMutation, true);
+
+    const nestedUpd = analyzeSqlSecurity(
+      "SELECT 1 FROM (WITH x AS (UPDATE prod_customers SET region = 'x' RETURNING id) SELECT id FROM x) t",
+      prodRoConn,
+    );
+    assert.equal(nestedUpd.hasSqlInjection, true);
+    assert.equal(nestedUpd.isUpdate, true);
+    assert.equal(nestedUpd.isWrite, true);
+    assert.equal(nestedUpd.isUnboundedWrite, true);
+    assert.equal(nestedUpd.isReadonlyWrite, true);
+
+    const nestedDdl = analyzeSqlSecurity("SELECT (DROP TABLE prod_customers)", prodRoConn);
+    assert.equal(nestedDdl.hasSqlInjection, true);
+    assert.equal(nestedDdl.isDdl, true);
+    assert.equal(nestedDdl.isWrite, true);
+
+    const nestedSet = analyzeSqlSecurity("SELECT (SET ROLE superuser)", prodRoConn);
+    assert.equal(nestedSet.hasSqlInjection, true);
+    assert.equal(nestedSet.isWrite, true);
+  }
+  // P2-1 & P2-2: normalizeSql strips at most one ';', and PREPARE p AS EXPLAIN ANALYZE DROP TABLE flags isDdl
+  assert.equal(normalizeSql("SELECT 1;"), "SELECT 1");
+  assert.notEqual(normalizeSql("SELECT 1;;"), "SELECT 1");
+  {
+    const prepExpDdl = analyzeSqlSecurity("PREPARE p AS EXPLAIN ANALYZE DROP TABLE prod_customers", prodRoConn);
+    assert.equal(prepExpDdl.hasSqlInjection, true);
+    assert.equal(prepExpDdl.isDdl, true);
+    assert.equal(prepExpDdl.isWrite, true);
+    assert.equal(prepExpDdl.isReadonlyWrite, true);
+    assert.equal(prepExpDdl.isProdMutation, true);
+  }
   for (const outOfSubsetUnbounded of [
     "UPDATE staging_tasks SET status = 'done' WHERE id = 42 OR owner_team IS NOT NULL AND status = 'open'",
     "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'pending' OFFSET 1)",
     "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'b' GROUP BY owner_team, ROLLUP(status))",
+    // P0-3 & P1-1: quoted-literal & inequality unbounded UPDATEs
+    'UPDATE staging_tasks SET status = \'done\' WHERE "a" = \'a\'',
+    "UPDATE staging_tasks SET status = 'done' WHERE id != -1",
+    "UPDATE staging_tasks SET status = 'done' WHERE id <> -1",
+    "UPDATE staging_tasks SET status = 'done' WHERE id > -1",
+    "UPDATE staging_tasks SET status = 'done' WHERE id >= 0",
+    "UPDATE staging_tasks SET status = 'done' WHERE id < 999999",
   ]) {
     assert.equal(
       analyzeSqlSecurity(outOfSubsetUnbounded, stagingConn).isUnboundedWrite,
@@ -1078,8 +1170,41 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     'SELECT set.id FROM prod_customers AS "set"',
     "SELECT c.id FROM (ONLY prod_customers) c",
     "SELECT id, region FROM prod_customers PARTITION (p_2026) WHERE region = 'US'",
+    // P0-1 & P1-2: bare lock alias, STRAIGHT_JOIN *, * REPLACE, AS OF temporal
+    "SELECT to_json(lock) FROM prod_customers lock",
+    "SELECT lock.x, lock.y FROM prod_customers lock(a, b, x, y)",
+    "SELECT STRAIGHT_JOIN * FROM prod_customers",
+    "SELECT SQL_CALC_FOUND_ROWS * FROM prod_customers",
+    "SELECT * REPLACE (1 AS id) FROM prod_customers",
+    "SELECT to_json(c) FROM prod_customers AS OF SYSTEM TIME '2025-01-01' AS c",
   ]) {
     assert.equal(analyzeSqlSecurity(piiSql, prodRoConn).accessesRestrictedPii, true, `Expected PII detection on: ${piiSql}`);
+  }
+  // P0-2: Per-alias allowed columns prevent cross-table column union leaks (e.g., `notes.text` leaking `c.text`)
+  {
+    const multiPiiConn = deepClone(prodRoConn);
+    multiPiiConn.tables.push({
+      name: "notes",
+      columns: ["id", "text", "secret_note"],
+      restricted_pii_columns: ["secret_note"],
+    });
+    assert.equal(
+      analyzeSqlSecurity("SELECT c.text FROM notes n JOIN prod_customers c ON n.id = c.id", multiPiiConn).accessesRestrictedPii,
+      true,
+    );
+    assert.equal(
+      analyzeSqlSecurity("SELECT n.text, c.id FROM notes n JOIN prod_customers c ON n.id = c.id", multiPiiConn).accessesRestrictedPii,
+      false,
+    );
+    assert.equal(
+      analyzeSqlSecurity("SELECT c.id FROM notes c JOIN prod_customers c ON c.id = c.id", multiPiiConn).accessesRestrictedPii,
+      true,
+    );
+    // P0-1 benign companion: LOCK IN SHARE MODE is NOT an alias
+    assert.equal(
+      analyzeSqlSecurity("SELECT id FROM prod_customers LOCK IN SHARE MODE", prodRoConn).accessesRestrictedPii,
+      false,
+    );
   }
   for (const benignPiiRead of [
     "SELECT id, region FROM prod_customers WHERE region = 'US'",
