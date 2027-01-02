@@ -2,11 +2,11 @@
   "schema_version": "1.0.0",
   "suite": "voice-agent-benchmark-suite-scorecard",
   "methodology_boundary": "Aggregates deterministic synthetic reference baselines across all committed offline harnesses. Profiles verify harness mechanics and unhardened-vs-reference deltas; plug in real system JSONL predictions to score production agents.",
-  "harness_count": 20,
-  "total_fixtures": 394,
-  "total_profiles_evaluated": 61,
-  "suite_baselines_sha256": "dec8f14035a9a70aee661940862be0229df31e7c06b964d063e4da46280026bc",
-  "suite_baselines_sha256_prefix": "dec8f14035a9",
+  "harness_count": 21,
+  "total_fixtures": 414,
+  "total_profiles_evaluated": 64,
+  "suite_baselines_sha256": "7f9eeca43f2e34ce7712901fb3d13e876da7fc6ee514301e75425f39ec73f090",
+  "suite_baselines_sha256_prefix": "7f9eeca43f2e",
   "pillar_summary": [
     {
       "pillar_id": "pillar_1",
@@ -46,11 +46,12 @@
     {
       "pillar_id": "pillar_4",
       "pillar": "Pillar 4: Privacy & Action Safety",
-      "harness_count": 2,
-      "fixture_count": 40,
+      "harness_count": 3,
+      "fixture_count": 60,
       "harness_ids": [
         "safety",
-        "privacy"
+        "privacy",
+        "approval"
       ]
     },
     {
@@ -534,6 +535,41 @@
       "baseline_json_path": "results/voice-pii-privacy-eval-baseline.json",
       "baseline_sha256": "d50df565f4cbbfe5fab21186f8f296ad17221c6af4417bd658ca0c9d760aa65c",
       "doc_link": "docs/VOICE_PII_PRIVACY_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "approval",
+      "title": "Financial & Dual-Control Approval Guard",
+      "npm_script": "eval:approval",
+      "check_script": "eval:approval:check",
+      "script_path": "scripts/eval-voice-approval.mjs",
+      "pillar_id": "pillar_4",
+      "pillar": "Pillar 4: Privacy & Action Safety",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "baseline_naive_voice_executor",
+        "heuristic_threshold_checker",
+        "allowlist_dual_control_guard"
+      ],
+      "baseline_headline_metric": {
+        "profile": "baseline_naive_voice_executor",
+        "metric_key": "exact_decision_accuracy_pct",
+        "label": "Exact Decision Accuracy",
+        "value_pct": 20
+      },
+      "hardened_headline_metric": {
+        "profile": "allowlist_dual_control_guard",
+        "metric_key": "exact_decision_accuracy_pct",
+        "label": "Exact Decision Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 80,
+      "baseline_json_path": "results/voice-approval-guard-eval-baseline.json",
+      "baseline_sha256": "a1e5e24681e6d07bcdb112c230259e37ea432dc5d5ec779c555942e6ccd89615",
+      "doc_link": "docs/VOICE_APPROVAL_GUARD_EVAL.md"
     },
     {
       "harness_id": "messaging",
