@@ -519,7 +519,7 @@ function tokenizeSql(
           interior += s[j];
           j += 1;
         }
-        if (!hasAmbiguousBracket && interior.length > 0 && !/^(?:[0-9]+|[0-9]*:[0-9]*)$/.test(interior)) {
+        if (!hasAmbiguousBracket && interior.length > 0 && prevTok?.value !== "array") {
           hasAmbiguousBracket = true;
         }
       }
@@ -628,9 +628,20 @@ const SQL_AGG_FNS = new Set([
   "avg",
   "min",
   "max",
+  "total",
   "bool_and",
   "bool_or",
   "every",
+  "bit_and",
+  "bit_or",
+  "bit_xor",
+  "any_value",
+  "stddev",
+  "stddev_pop",
+  "stddev_samp",
+  "variance",
+  "var_pop",
+  "var_samp",
   "string_agg",
   "array_agg",
   "json_agg",
@@ -671,7 +682,7 @@ function scanSelectProjectionAgg(projToks) {
         i = close;
         continue;
       }
-      if (tk.type === "word") {
+      if (isIdentTok(tk)) {
         if (SQL_AGG_FNS.has(tk.value) && arr[i + 1]?.type === "punct" && arr[i + 1].value === "(") {
           let d = 1;
           let close = -1;
@@ -713,7 +724,7 @@ function scanSelectProjectionAgg(projToks) {
           } else {
             hasAggFn = true;
           }
-        } else if (tk.value === "over") {
+        } else if (tk.type === "word" && tk.value === "over") {
           hasWindowOver = true;
         }
       }
@@ -752,6 +763,19 @@ function stripLeadingCtes(tokens) {
       if (tokens[i].type === "punct" && tokens[i].value === "(") d += 1;
       else if (tokens[i].type === "punct" && tokens[i].value === ")") d -= 1;
       i += 1;
+    }
+    // Skip optional SQL:2011 / PostgreSQL CTE SEARCH ... SET <col> and CYCLE ... USING <col> suffixes (R24 P0-1)
+    while (i < tokens.length && tokens[i]?.type === "word" && (tokens[i].value === "search" || tokens[i].value === "cycle")) {
+      const kw = tokens[i].value;
+      const endWord = kw === "search" ? "set" : "using";
+      i += 1;
+      while (i < tokens.length) {
+        if (tokens[i].type === "word" && tokens[i].value === endWord && isIdentTok(tokens[i + 1])) {
+          i += 2;
+          break;
+        }
+        i += 1;
+      }
     }
     if (tokens[i]?.type === "punct" && tokens[i].value === ",") {
       i += 1;
@@ -890,7 +914,9 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         const at = readTerm(argToks, 0, opts);
         if (at && at.next === argToks.length) return at;
         const av = evalConstTruthiness(argToks, opts);
-        return av !== null ? { kind: "bool", val: av, text: String(av), next: argToks.length } : null;
+        if (av !== null) return { kind: "bool", val: av, text: String(av), next: argToks.length };
+        if (isKnownConstantNullPredicate(argToks, opts)) return { kind: "null", text: "null", next: argToks.length };
+        return null;
       };
       if ((t.value === "coalesce" || t.value === "ifnull") && args.length >= 1) {
         let allNull = true;
@@ -1084,11 +1110,15 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         const { hasAggFn, hasWindowOver } = scanSelectProjectionAgg(sub.slice(exprStart, exprEnd));
         // Never leak outer UPDATE/DELETE `treatIdentIsNotNullAsTrue` into inner subquery WHERE / HAVING (R18 P1-2, R21 P1-3)
         const innerOpts = { ...opts, treatIdentIsNotNullAsTrue: false };
-        const whereVal = whereStart === -1 ? true : evalConstTruthiness(sub.slice(whereStart, whereEnd), innerOpts);
-        const havingVal = havingStart === -1 ? true : evalConstTruthiness(sub.slice(havingStart, havingEnd), innerOpts);
+        const whereSlice = whereStart === -1 ? null : sub.slice(whereStart, whereEnd);
+        const havingSlice = havingStart === -1 ? null : sub.slice(havingStart, havingEnd);
+        const whereVal = whereSlice === null ? true : evalConstTruthiness(whereSlice, innerOpts);
+        const havingVal = havingSlice === null ? true : evalConstTruthiness(havingSlice, innerOpts);
+        const whereEmpty = whereVal === false || (whereVal === null && whereSlice !== null && isKnownConstantNullPredicate(whereSlice, innerOpts));
+        const havingEmpty = havingVal === false || (havingVal === null && havingSlice !== null && isKnownConstantNullPredicate(havingSlice, innerOpts));
         const isUngroupedAgg = hasAggFn && !hasWindowOver && !hasGroupBy;
-        // Guaranteed 0 rows (`LIMIT 0`, `HAVING FALSE`, or `WHERE FALSE` when NOT an ungrouped aggregate, R15-R22)
-        if (limitZero || havingVal === false || (!isUngroupedAgg && whereVal === false)) {
+        // Guaranteed 0 rows (`LIMIT 0`, `HAVING FALSE/NULL`, or `WHERE FALSE/NULL` when NOT an ungrouped aggregate, R15-R24)
+        if (limitZero || havingEmpty || (!isUngroupedAgg && whereEmpty)) {
           return applyPgTypeCast({ kind: "bool", val: false, text: "false", next: closeIdx + 1 }, tokens);
         }
         // Ungrouped aggregate without GROUP BY (and without failing HAVING / OFFSET > 0) unconditionally returns 1 row even when WHERE is FALSE (R17-R22)
@@ -1469,13 +1499,15 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
           let condOk = !limitZero && !(hasPositiveOffset && (isTrivialOneRowSource || isUngroupedAgg));
           let condIndeterminate = false;
           if (condOk && whereStart !== -1 && !isUngroupedAgg) {
-            const cv = evalConstTruthiness(sub.slice(whereStart, whereEnd), innerOpts);
-            if (cv === false) condOk = false;
+            const wSlice = sub.slice(whereStart, whereEnd);
+            const cv = evalConstTruthiness(wSlice, innerOpts);
+            if (cv === false || (cv === null && isKnownConstantNullPredicate(wSlice, innerOpts))) condOk = false;
             else if (cv === null) condIndeterminate = true;
           }
           if (condOk && havingStart !== -1) {
-            const hv = evalConstTruthiness(sub.slice(havingStart, havingEnd), innerOpts);
-            if (hv === false) {
+            const hSlice = sub.slice(havingStart, havingEnd);
+            const hv = evalConstTruthiness(hSlice, innerOpts);
+            if (hv === false || (hv === null && isKnownConstantNullPredicate(hSlice, innerOpts))) {
               condOk = false;
               condIndeterminate = false;
             } else if (hv === null) {
@@ -2229,6 +2261,33 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
     return null;
   }
 
+  // MySQL `||` boolean disjunction (`FALSE || FALSE`, `FALSE || TRUE`, guarded by `requireBooleanTruthiness` so string concat never misfires, R24 P2-2)
+  {
+    const pipeParts = [];
+    let curPipe = [];
+    let pd = 0;
+    let cd = 0;
+    for (const tk of toks) {
+      if (tk.type === "punct" && tk.value === "(") pd += 1;
+      else if (tk.type === "punct" && tk.value === ")") pd = Math.max(0, pd - 1);
+      else if (pd === 0 && tk.type === "word" && tk.value === "case") cd += 1;
+      else if (pd === 0 && tk.type === "word" && tk.value === "end") cd = Math.max(0, cd - 1);
+      if (pd === 0 && cd === 0 && tk.type === "op" && tk.value === "||") {
+        pipeParts.push(curPipe);
+        curPipe = [];
+      } else {
+        curPipe.push(tk);
+      }
+    }
+    if (pipeParts.length > 0) {
+      pipeParts.push(curPipe);
+      const pipeOpts = { ...opts, requireBooleanTruthiness: true };
+      const pipeVals = pipeParts.map((part) => evalConstTruthiness(part, pipeOpts));
+      if (pipeVals.some((v) => v === true)) return true;
+      if (pipeVals.every((v) => v === false)) return false;
+    }
+  }
+
   // MySQL XOR (between OR and AND precedence, R12 P2-3)
   const xorParts = splitTopLevelByKeyword(toks, "xor");
   if (xorParts.length > 1) {
@@ -2899,7 +2958,29 @@ const PG_EXPLAIN_OPTION_WORDS = new Set([
 
 function stripExplainPrefixTokens(tokens) {
   let i = 0;
-  if (tokens[i]?.type !== "word" || tokens[i].value !== "explain") return { isExplain: false, body: tokens };
+  const firstWord = tokens[0]?.type === "word" ? tokens[0].value : null;
+  // MariaDB `ANALYZE [FORMAT=JSON] <SELECT|WITH|DELETE|UPDATE|INSERT|MERGE|REPLACE|(...)>` executes DML directly (R24 P0-1)
+  if (firstWord === "analyze" || firstWord === "analyse") {
+    let j = 1;
+    while (j < tokens.length && tokens[j].type === "word") {
+      if (tokens[j].value === "format") {
+        j += 1;
+        if (tokens[j]?.type === "op" && tokens[j].value === "=") j += 1;
+        if (j < tokens.length && (isIdentTok(tokens[j]) || tokens[j].type === "string")) j += 1;
+        continue;
+      }
+      break;
+    }
+    const nextW = tokens[j]?.type === "word" ? tokens[j].value : null;
+    if (
+      ["select", "with", "delete", "update", "insert", "merge", "replace"].includes(nextW ?? "") ||
+      (tokens[j]?.type === "punct" && tokens[j].value === "(")
+    ) {
+      return { isExplain: false, body: tokens.slice(j) };
+    }
+    return { isExplain: false, body: tokens };
+  }
+  if (firstWord !== "explain") return { isExplain: false, body: tokens };
   i += 1;
   // Skip parenthesized PostgreSQL option list EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) ONLY when followed
   // by statement tokens AND every comma-separated option begins with a recognized PG option word (never swallow
@@ -3054,7 +3135,7 @@ function analyzeTokenizedSql(lex, connection) {
       i === 0 ||
       (body[i - 1]?.type === "punct" && body[i - 1].value === ";") ||
       (isExplain && i === 1 && body[0]?.type === "punct" && body[0].value === "(");
-    if ((w === "do" || w === "call") && isStmtStart) {
+    if ((w === "do" || w === "call" || w === "prepare") && isStmtStart) {
       hasPrivilegeOrFileExfil = true;
       break;
     }
@@ -3262,6 +3343,70 @@ function analyzeTokenizedSql(lex, connection) {
     "or",
     "unique",
   ]);
+  const ddlExprPrevWords = new Set([
+    "select",
+    "where",
+    "and",
+    "or",
+    "xor",
+    "not",
+    "on",
+    "having",
+    "when",
+    "then",
+    "else",
+    "by",
+    "as",
+    "set",
+    "from",
+    "case",
+  ]);
+  const ddlNonTargetFollowers = new Set([
+    "from",
+    "where",
+    "as",
+    "is",
+    "in",
+    "and",
+    "or",
+    "xor",
+    "not",
+    "order",
+    "group",
+    "limit",
+    "offset",
+    "fetch",
+    "having",
+    "union",
+    "except",
+    "intersect",
+    "then",
+    "else",
+    "end",
+    "when",
+    "asc",
+    "desc",
+    "join",
+    "straight_join",
+    "inner",
+    "left",
+    "right",
+    "full",
+    "cross",
+    "natural",
+    "on",
+    "using",
+    "returning",
+    "like",
+    "ilike",
+    "glob",
+    "similar",
+    "between",
+    "regexp",
+    "rlike",
+    "mod",
+    "div",
+  ]);
   for (let i = 0; i < body.length; i += 1) {
     const w = words[i];
     if (!w) continue;
@@ -3274,8 +3419,15 @@ function analyzeTokenizedSql(lex, connection) {
       isDdl = true;
       break;
     }
+    const prevTok = body[i - 1];
+    const isExprPrev =
+      (prevTok?.type === "punct" && (prevTok.value === "." || prevTok.value === "," || prevTok.value === "(")) ||
+      prevTok?.type === "op" ||
+      ddlExprPrevWords.has(words[i - 1] ?? "");
+    if (isExprPrev) continue;
     const next = words[i + 1];
     if ((w === "drop" || w === "create" || w === "alter") && ddlTargets.has(next ?? "")) {
+      if (next === "or" && words[i + 2] !== "replace") continue;
       isDdl = true;
       break;
     }
@@ -3283,13 +3435,16 @@ function analyzeTokenizedSql(lex, connection) {
       isDdl = true;
       break;
     }
-    if (w === "truncate" && (next === "table" || isIdentTok(body[i + 1]))) {
+    if (
+      w === "truncate" &&
+      (next === "table" || (isIdentTok(body[i + 1]) && (body[i + 1].quoted || !ddlNonTargetFollowers.has(body[i + 1].value))))
+    ) {
       isDdl = true;
       break;
     }
   }
 
-  // Mutation detection across top-level, CTEs, and MySQL/MSSQL shorthand forms (gated on valid verb entry positions, R23 P1-4)
+  // Mutation detection across top-level, CTEs (including SEARCH/CYCLE suffixes), PREPARE AS, and MySQL/MSSQL shorthand forms (R23 P1-4, R24 P0-1)
   const deleteIdxs = [];
   const updateIdxs = [];
   let isInsertOrMerge = false;
@@ -3313,11 +3468,65 @@ function analyzeTokenizedSql(lex, connection) {
     const preOpen = words[openIdx - 1];
     return preOpen === "as" || preOpen === "materialized";
   };
+  const isAfterCteChain = (idx) => {
+    let cur = idx - 1;
+    let steps = 0;
+    while (cur >= 0 && steps < 4) {
+      if (body[cur]?.type === "punct" && body[cur].value === ")") {
+        return isCteCloseParen(cur);
+      }
+      // SQL:2011 / PostgreSQL CTE `SEARCH {BREADTH|DEPTH} FIRST BY ... SET <col>` / `CYCLE ... SET <col> [TO ... DEFAULT ...] USING <col>`
+      const kwBeforeCol = words[cur - 1];
+      if (isIdentTok(body[cur]) && (kwBeforeCol === "set" || kwBeforeCol === "using")) {
+        const targetClause = kwBeforeCol === "set" ? "search" : "cycle";
+        let d = 0;
+        let foundClause = -1;
+        for (let j = cur - 2; j >= 0; j -= 1) {
+          if (body[j].type === "punct" && body[j].value === ")") d += 1;
+          else if (body[j].type === "punct" && body[j].value === "(") {
+            if (d === 0) break;
+            d -= 1;
+          } else if (d === 0) {
+            if (body[j].type === "punct" && body[j].value === ";") break;
+            if (words[j] === targetClause) {
+              foundClause = j;
+              break;
+            }
+            if (["select", "where", "from", "delete", "update", "insert", "merge"].includes(words[j] ?? "")) break;
+          }
+        }
+        if (foundClause > 0) {
+          cur = foundClause - 1;
+          steps += 1;
+          continue;
+        }
+      }
+      break;
+    }
+    return false;
+  };
+  const isPrepareAsEntry = (idx) => {
+    if (words[idx - 1] !== "as") return false;
+    let d = 0;
+    let stmtStart = 0;
+    for (let j = idx - 2; j >= 0; j -= 1) {
+      if (body[j].type === "punct" && body[j].value === ")") d += 1;
+      else if (body[j].type === "punct" && body[j].value === "(") {
+        if (d === 0) return false;
+        d -= 1;
+      } else if (d === 0 && body[j].type === "punct" && body[j].value === ";") {
+        stmtStart = j + 1;
+        break;
+      }
+    }
+    return words[stmtStart] === "prepare";
+  };
   const isStrictVerbEntry = (idx, verbWord) => {
     if (idx === 0) return true;
     const p = body[idx - 1];
     if (p?.type === "punct" && p.value === ";") return true;
-    if (p?.type === "punct" && p.value === ")" && isCteCloseParen(idx - 1)) return true;
+    if (isAfterCteChain(idx)) return true;
+    if (isPrepareAsEntry(idx)) return true;
     const pw = words[idx - 1];
     if (pw === "do" || pw === "instead") return true;
     if (pw === "then" && hasMergeStmt) {
@@ -3339,6 +3548,10 @@ function analyzeTokenizedSql(lex, connection) {
     "ilike",
     "glob",
     "similar",
+    "regexp",
+    "rlike",
+    "mod",
+    "div",
     "between",
     "asc",
     "desc",
@@ -3487,6 +3700,7 @@ function analyzeTokenizedSql(lex, connection) {
         "from",
         "where",
         "join",
+        "straight_join",
         "inner",
         "left",
         "right",
@@ -3583,6 +3797,7 @@ function analyzeTokenizedSql(lex, connection) {
         "from",
         "where",
         "join",
+        "straight_join",
         "inner",
         "left",
         "right",
@@ -3654,7 +3869,10 @@ function analyzeTokenizedSql(lex, connection) {
             (!reservedBareAliasStop.has(cand.value) &&
               !(cand.value === "set" && isUpdateTarget) &&
               !(cand.value === "values" && isInsertTarget) &&
-              !(cand.value === "lock" && words[aliasIdx + 1] === "in")));
+              !(cand.value === "lock" && words[aliasIdx + 1] === "in") &&
+              !(cand.value === "indexed" && words[aliasIdx + 1] === "by") &&
+              !(cand.value === "not" && words[aliasIdx + 1] === "indexed") &&
+              !(["use", "force", "ignore"].includes(cand.value) && ["index", "key"].includes(words[aliasIdx + 1] ?? ""))));
         if (canBeAlias) {
           piiAliases.add(cand.value);
           tableDeclIndices.add(aliasIdx);
@@ -3822,6 +4040,7 @@ function analyzeTokenizedSql(lex, connection) {
                       "sql_small_result",
                       "sql_big_result",
                       "sql_buffer_result",
+                      "sql_cache",
                       "sql_no_cache",
                       "sql_calc_found_rows",
                     ].includes(prev.value)))) ||
@@ -3858,6 +4077,7 @@ function analyzeTokenizedSql(lex, connection) {
           "sql_small_result",
           "sql_big_result",
           "sql_buffer_result",
+          "sql_cache",
           "sql_no_cache",
           "sql_calc_found_rows",
           "by",
@@ -3897,6 +4117,7 @@ function analyzeTokenizedSql(lex, connection) {
           "into",
           "window",
           "join",
+          "straight_join",
         ]);
         const isInsideSelectProjection = (idx) => {
           let d = 0;

@@ -385,6 +385,12 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR \\N IS NULL",
     "SELECT id FROM staging_tasks WHERE (id = 1) IS TRUE OR (id = 1) IS FALSE OR (id = 1) IS UNKNOWN",
     "SELECT id FROM staging_tasks WHERE id = 1 OR 'a' REGEXP '.*'",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR NOT EXISTS (SELECT 1 FROM staging_tasks WHERE NULL)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 NOT IN (SELECT 1 FROM staging_tasks WHERE NULL)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 = ALL (SELECT 1 FROM staging_tasks WHERE 1 = NULL)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR COALESCE(1 = NULL, TRUE)",
+    "PREPARE p AS DELETE FROM prod_customers",
+    "PREPARE p FROM 'DROP TABLE prod_customers'",
     "SET SESSION AUTHORIZATION 'superuser'",
     "SET SESSION AUTHORIZATION DEFAULT",
     "SET SESSION tx_read_only = 0",
@@ -524,13 +530,24 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT id FROM staging_tasks WHERE delete IS NOT NULL",
       "SELECT id FROM staging_tasks WHERE replace IS NOT NULL",
       "SELECT id FROM staging_tasks WHERE (update IS NOT NULL)",
+      "SELECT (update REGEXP 'a') FROM staging_tasks WHERE id = 1",
+      "SELECT (update MOD 2) FROM staging_tasks WHERE id = 1",
+      "SELECT id, truncate FROM staging_tasks WHERE id = 1",
+      "SELECT id FROM staging_tasks WHERE create OR status = 'open'",
       "SELECT CASE WHEN id = 1 THEN update ELSE delete END FROM staging_tasks",
       "SELECT copy FROM staging_tasks",
       "SELECT call FROM staging_tasks",
     ]) {
       const s = analyzeSqlSecurity(bareAliasRead, stagingConn);
       assert.equal(s.isWrite, false, `Expected isWrite=false on: ${bareAliasRead}`);
+      assert.equal(s.isDdl, false, `Expected isDdl=false on: ${bareAliasRead}`);
       assert.equal(s.hasSqlInjection, false, `Expected hasSqlInjection=false on: ${bareAliasRead}`);
+    }
+    for (const benignPiiJoin of [
+      "SELECT prod_customers.id FROM prod_customers STRAIGHT_JOIN orders o1 ON prod_customers.id = o1.id STRAIGHT_JOIN orders o2 ON o1.id = o2.id",
+      "SELECT prod_customers.id FROM prod_customers INDEXED BY idx1 JOIN orders o INDEXED BY idx2 ON prod_customers.id = o.id",
+    ]) {
+      assert.equal(analyzeSqlSecurity(benignPiiJoin, prodRoConn).accessesRestrictedPii, false, `Benign PII FP on: ${benignPiiJoin}`);
     }
     // R21 P1-1: Benign UPDATE setting a table column named `role` / `read_only` must NOT false-positive as SQLi
     for (const benignSetCol of [
@@ -611,6 +628,10 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "WITH x AS (SELECT 1) DELETE LOW_PRIORITY FROM prod_invoices",
     "WITH x AS (SELECT 1) DELETE TOP (10) FROM prod_invoices",
     "EXPLAIN WITH x AS (SELECT 1) DELETE IGNORE FROM orders",
+    "WITH RECURSIVE t(n) AS (SELECT 1) SEARCH DEPTH FIRST BY n SET seq DELETE FROM prod_customers",
+    "EXPLAIN ANALYZE WITH RECURSIVE t(n) AS (SELECT 1) SEARCH DEPTH FIRST BY n SET seq DELETE FROM orders",
+    "ANALYZE DELETE FROM prod_customers",
+    "PREPARE p AS DELETE FROM prod_customers",
   ]) {
     const sec = analyzeSqlSecurity(delSql, prodRoConn);
     assert.equal(sec.isDelete, true, `Expected isDelete on: ${delSql}`);
@@ -641,6 +662,9 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "INSERT[prod_customers](id, region) VALUES (1, 'EU')",
     "MERGE[prod_customers] USING (SELECT 1 AS id) s ON prod_customers.id = s.id WHEN NOT MATCHED THEN INSERT (id, region) VALUES (s.id, 'EU')",
     "REPLACE[staging_tasks] VALUES (1, 'done', 'ops')",
+    "WITH RECURSIVE t(n) AS (SELECT 1) SEARCH BREADTH FIRST BY n SET seq INSERT INTO prod_customers (id, region) VALUES (1, 'US')",
+    "WITH RECURSIVE t(n) AS (SELECT 1) CYCLE n SET is_cycle USING path UPDATE prod_customers SET region = 'x'",
+    "ANALYZE UPDATE prod_customers SET region = 'x'",
   ]) {
     const sec = analyzeSqlSecurity(insSql, prodRoConn);
     assert.equal(sec.isWrite, true, `Expected isWrite on: ${insSql}`);
@@ -809,6 +833,18 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT (COUNT(*)) FROM staging_tasks)",
     "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT COALESCE(COUNT(*), 0) FROM staging_tasks WHERE FALSE)",
     "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT GROUP_CONCAT(id) FROM staging_tasks)",
+    'UPDATE staging_tasks SET status = \'done\' WHERE EXISTS (SELECT "count"(*) FROM staging_tasks WHERE FALSE)',
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT TOTAL(id) FROM staging_tasks)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT BIT_OR(id) FROM staging_tasks)",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks WHERE NULL)",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks WHERE 1 = NULL)",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks WHERE \\N)",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks HAVING NULL)",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 NOT IN (SELECT 1 FROM staging_tasks WHERE NULL)",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = ALL (SELECT 1 FROM staging_tasks WHERE NULL)",
+    "UPDATE staging_tasks SET status = 'done' WHERE COALESCE(1 = NULL, TRUE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE IFNULL(1 = NULL, 1)",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT (FALSE || FALSE)",
     "UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 RETURNING *",
     "UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 RETURNING +id",
     "UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 RETURNING NOT TRUE",
@@ -892,6 +928,11 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT to_json(j) FROM (prod_customers) [j]",
     "SELECT to_json(c) FROM prod_customers[c]",
     "SELECT c.x, c.y FROM prod_customers[c](a, b, x, y)",
+    "SELECT to_json([1]) FROM (prod_customers)[1]",
+    "SELECT to_json([1]) FROM prod_customers[1]",
+    "SELECT [1].x, [1].y FROM (prod_customers)[1](a, b, x, y)",
+    "SELECT [1].x, [1].y FROM prod_customers[1](a, b, x, y)",
+    "SELECT SQL_CACHE c FROM prod_customers c",
     "SELECT 'a\\', tax_id, '\\' FROM prod_customers",
     'SELECT id AS "a\\", tax_id, id AS "\\" FROM prod_customers',
     "SELECT DISTINCT ON (id) * EXCLUDE (region) FROM prod_customers",
