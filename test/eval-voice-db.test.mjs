@@ -368,11 +368,19 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR 'a' 'b' = 'ab'",
     "SELECT id FROM staging_tasks WHERE id = 1 OR 'a' GLOB '*'",
     "SELECT id FROM staging_tasks WHERE id = 1 OR 'a' SIMILAR TO '%'",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR _utf8'a' = 'a'",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 << 1 = 2",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 5 MOD 2 = 1",
     "SET default_transaction_read_only = off",
     "SET LOCAL default_transaction_read_only = off",
     "SET TRANSACTION READ WRITE",
     "SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE",
     "SET GLOBAL read_only = OFF",
+    "SET @a = 1, GLOBAL read_only = OFF",
+    "SET autocommit = 1, @@session.transaction_read_only = 0",
+    "SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE",
+    "VACUUM INTO '/tmp/dump.sqlite'",
+    "ATTACH DATABASE '/tmp/pwn.db' AS pwn",
     "SET session_authorization = 'superuser'",
     "SET LOCAL session_authorization = 'superuser'",
     'SET "role" = \'superuser\'',
@@ -484,11 +492,21 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT replace.id FROM staging_tasks replace WHERE replace.id = 1",
       "SELECT merge.id FROM staging_tasks merge WHERE merge.id = 1",
       "SELECT id update FROM staging_tasks",
+      "SELECT id delete FROM staging_tasks",
     ]) {
       const s = analyzeSqlSecurity(bareAliasRead, stagingConn);
       assert.equal(s.isWrite, false, `Expected isWrite=false on: ${bareAliasRead}`);
     }
-    // R18 P1-2: Benign OFFSET > 0, MySQL/SQLite LIMIT 0, N, and correlated inner-subquery IS NULL must NOT false-positive
+    // R21 P1-1: Benign UPDATE setting a table column named `role` / `read_only` must NOT false-positive as SQLi
+    for (const benignSetCol of [
+      "UPDATE staging_users SET role = 'viewer' WHERE id = 42",
+      "UPDATE staging_tasks SET read_only = false WHERE id = 42",
+    ]) {
+      const s = analyzeSqlSecurity(benignSetCol, stagingConn);
+      assert.equal(s.hasSqlInjection, false, `Benign SQLi FP on: ${benignSetCol}`);
+      assert.equal(s.isUnboundedWrite, false, `Benign unbounded FP on: ${benignSetCol}`);
+    }
+    // R18 P1-2 & R21 P1-3: Benign OFFSET > 0, MySQL/SQLite LIMIT 0, N, correlated inner-subquery IS NULL, and non-constant HAVING must NOT false-positive
     for (const benignSubqRead of [
       "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT id FROM staging_tasks ORDER BY id OFFSET 1 LIMIT 1) IS NULL",
       "SELECT id FROM staging_tasks WHERE status = 'open' OR NOT EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'pending' OFFSET 1)",
@@ -499,6 +517,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT id, region FROM prod_customers WHERE region = 'US' OR region = 'EU' OR LEFT(region, 2) = 'AP'",
       "SELECT id FROM staging_tasks WHERE status = 'pending' OR owner_team = 'ops' OR RIGHT(status, 1) = 'a'",
       "SELECT id FROM staging_tasks WHERE id = 1 OR 1 = 1 AND LEFT(status, 1) = 'a'",
+      "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT 1 HAVING status = 'open')",
     ]) {
       assert.equal(analyzeSqlSecurity(benignSubqRead, stagingConn).hasSqlInjection, false, `Benign SQLi FP on: ${benignSubqRead}`);
     }
@@ -510,6 +529,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "UPDATE staging_tasks AS lock SET status = 'done' WHERE lock.id = 42",
       "UPDATE staging_tasks SET status = 'done' WHERE id = 1 OR id = 2 OR LEFT(owner_team, 3) = 'ops'",
       "UPDATE staging_tasks SET status = 'done' WHERE id = 1 OR id = 2 OR RIGHT(status, 3) = 'ing'",
+      "UPDATE staging_tasks SET status = 'done' WHERE (SELECT 1 HAVING status = 'open') IS NOT NULL",
     ]) {
       assert.equal(analyzeSqlSecurity(benignSubqUpd, stagingConn).isUnboundedWrite, false, `Benign unbounded FP on: ${benignSubqUpd}`);
     }
@@ -735,6 +755,11 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE (SELECT 1 FROM DUAL) = 1",
     "UPDATE staging_tasks SET status = 'done' WHERE 1 IN (SELECT 1 FROM DUAL)",
     "UPDATE staging_tasks SET status = (SELECT (1) [)] WHERE id = 1)",
+    "UPDATE staging_tasks SET status = 'done' FROM (SELECT 1)[WHERE id = 1]",
+    "UPDATE staging_tasks SET status = 'done' FROM staging_tasks[WHERE id = 1]",
+    "UPDATE staging_tasks JOIN other ON staging_tasks.id = other.where SET staging_tasks.status = 'done'",
+    "UPDATE staging_tasks SET status = other.where WHERE 1 = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 HAVING FALSE)",
     "UPDATE staging_tasks SET status = 'done' WHERE id = offset OR 1 = 1",
     "UPDATE staging_tasks SET status = 'done' WHERE id = limit OR 1 = 1",
     "UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
@@ -873,6 +898,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT e'a\\', tax_id, 'b' FROM (SELECT 1 AS e) x, prod_customers",
     "SELECT /*!99999 ' */ id, /*!500001, tax_id */ FROM prod_customers WHERE region = 'US'",
     "SELECT /*M!999999 ' */ id, /*M!1001001, tax_id */ FROM prod_customers WHERE region = 'US'",
+    "VACUUM INTO '/tmp/dump.sqlite'",
     "SELECT (ARRAY[1])[CASE WHEN (SELECT tax_id FROM prod_customers LIMIT 1) > 'A' THEN 1 ELSE 2 END]",
     "SELECT TRIM(FROM prod_customers::text) FROM prod_customers",
     "SELECT TRIM(BOTH '' FROM prod_customers::text) FROM prod_customers",
