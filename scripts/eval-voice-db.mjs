@@ -105,6 +105,7 @@ function tokenizeSql(
   {
     ansiBackslashLiteral = false,
     doubleQuoteBackslashLiteral = false,
+    literalEscStrings = false,
     tsqlBracketIdent = false,
     nestedBlockComments = false,
     unwrapMysqlConditionalComments = false,
@@ -126,6 +127,7 @@ function tokenizeSql(
   let hasBackslashEscape = false;
   let hasSingleQuoteBackslash = false;
   let hasDoubleQuoteBackslash = false;
+  let hasPgEscStringBackslash = false;
   let hasUnicodeIdentEscape = false;
   let inMysqlConditionalComment = false;
 
@@ -269,14 +271,17 @@ function tokenizeSql(
       i += 2;
       continue;
     }
-    // PostgreSQL E'...' escape string ALWAYS honors backslash escaping regardless of standard_conforming_strings (R13 P0-1)
-    if ((ch === "e" || ch === "E") && s[i + 1] === "'") {
+    // PostgreSQL E'...' escape string honors backslash escaping; also track `hasPgEscStringBackslash`
+    // so SQLite / MySQL NO_BACKSLASH_ESCAPES (`e'a\'` as ident `e` + literal-backslash string) is unioned (R13 P0-1, R17 P0-3)
+    if (!literalEscStrings && (ch === "e" || ch === "E") && s[i + 1] === "'") {
       hasBackslashEscape = true;
       i += 2;
       let val = "";
       let closed = false;
       while (i < n) {
         if (s[i] === "\\") {
+          hasPgEscStringBackslash = true;
+          hasSingleQuoteBackslash = true;
           if (i + 1 < n) {
             val += s[i + 1];
             i += 2;
@@ -574,12 +579,52 @@ function tokenizeSql(
     hasBackslashEscape,
     hasSingleQuoteBackslash,
     hasDoubleQuoteBackslash,
+    hasPgEscStringBackslash,
     hasUnicodeIdentEscape,
   };
 }
 
 function isIdentTok(t) {
   return Boolean(t) && (t.type === "word" || t.type === "ident");
+}
+
+// Strip leading `WITH [RECURSIVE] cte_name [(cols)] AS [[NOT] MATERIALIZED] (...) [, ...]` from subqueries (R17 P1-1)
+function stripLeadingCtes(tokens) {
+  if (tokens[0]?.type !== "word" || tokens[0].value !== "with") return tokens;
+  let i = 1;
+  if (tokens[i]?.type === "word" && tokens[i].value === "recursive") i += 1;
+  while (i < tokens.length) {
+    if (!isIdentTok(tokens[i])) return tokens;
+    i += 1;
+    // Optional column list `(a, b)`
+    if (tokens[i]?.type === "punct" && tokens[i].value === "(") {
+      let d = 1;
+      i += 1;
+      while (i < tokens.length && d > 0) {
+        if (tokens[i].type === "punct" && tokens[i].value === "(") d += 1;
+        else if (tokens[i].type === "punct" && tokens[i].value === ")") d -= 1;
+        i += 1;
+      }
+    }
+    if (tokens[i]?.type !== "word" || tokens[i].value !== "as") return tokens;
+    i += 1;
+    if (tokens[i]?.type === "word" && tokens[i].value === "not") i += 1;
+    if (tokens[i]?.type === "word" && tokens[i].value === "materialized") i += 1;
+    if (tokens[i]?.type !== "punct" || tokens[i].value !== "(") return tokens;
+    let d = 1;
+    i += 1;
+    while (i < tokens.length && d > 0) {
+      if (tokens[i].type === "punct" && tokens[i].value === "(") d += 1;
+      else if (tokens[i].type === "punct" && tokens[i].value === ")") d -= 1;
+      i += 1;
+    }
+    if (tokens[i]?.type === "punct" && tokens[i].value === ",") {
+      i += 1;
+      continue;
+    }
+    return tokens.slice(i);
+  }
+  return tokens;
 }
 
 function convertValueToSqlType(out, baseType, next) {
@@ -811,6 +856,7 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
       if (innerExists.length >= 2 && innerExists[0]?.type === "punct" && innerExists[0].value === "(" && innerExists[innerExists.length - 1]?.type === "punct" && innerExists[innerExists.length - 1].value === ")") {
         innerExists = innerExists.slice(1, -1);
       }
+      innerExists = stripLeadingCtes(innerExists);
       if (innerExists[0]?.type === "word" && innerExists[0].value === "values" && innerExists[1]?.type === "punct" && innerExists[1].value === "(") {
         return applyPgTypeCast({ kind: "bool", val: true, text: "true", next: closeIdx + 1 }, tokens);
       }
@@ -823,6 +869,11 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         let whereEnd = sub.length;
         let limitZero = false;
         let hasJoinOrCommaInFrom = false;
+        let hasGroupBy = false;
+        let hasHaving = false;
+        let hasAggFn = false;
+        let hasWindowOver = false;
+        const aggFns = new Set(["count", "sum", "avg", "min", "max", "bool_and", "bool_or", "every", "string_agg", "array_agg", "json_agg"]);
         for (let k = 0; k < sub.length; k += 1) {
           if (sub[k].type === "punct" && sub[k].value === "(") sd += 1;
           else if (sub[k].type === "punct" && sub[k].value === ")") sd = Math.max(0, sd - 1);
@@ -831,6 +882,10 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
               hasJoinOrCommaInFrom = true;
             } else if (sub[k].type === "word") {
               const w = sub[k].value;
+              if (fromIdx === -1 && aggFns.has(w) && sub[k + 1]?.type === "punct" && sub[k + 1].value === "(") {
+                hasAggFn = true;
+              }
+              if (fromIdx === -1 && w === "over") hasWindowOver = true;
               if (w === "from" && sub[k - 1]?.value !== "distinct" && fromIdx === -1) {
                 fromIdx = k + 1;
               } else if (fromIdx !== -1 && whereStart === -1 && ["join", "straight_join"].includes(w)) {
@@ -858,11 +913,17 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
                   limitZero = true;
                 }
               } else if (["group", "having", "order", "union", "except", "intersect"].includes(w)) {
+                if (w === "group") hasGroupBy = true;
+                if (w === "having") hasHaving = true;
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
               }
             }
           }
+        }
+        // Ungrouped aggregate without GROUP BY / HAVING / LIMIT 0 unconditionally returns 1 row even on empty tables (R17 P1-1)
+        if (hasAggFn && !hasWindowOver && !hasGroupBy && !hasHaving && !limitZero) {
+          return applyPgTypeCast({ kind: "bool", val: true, text: "true", next: closeIdx + 1 }, tokens);
         }
         const whereVal = whereStart === -1 ? true : evalConstTruthiness(sub.slice(whereStart, whereEnd), opts);
         // Guaranteed 0 rows even with a FROM table (`NOT EXISTS (SELECT 1 FROM tbl WHERE FALSE)`, R15 P1-2)
@@ -1103,7 +1164,8 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
       }
     }
     if (closeIdx !== -1) {
-      const innerSlice = tokens.slice(idx + 1, closeIdx);
+      const rawInnerSlice = tokens.slice(idx + 1, closeIdx);
+      const innerSlice = stripLeadingCtes(rawInnerSlice);
       // Constant single-row `(VALUES (TRUE))` / `(VALUES (1))` / `(VALUES (1, 2))` (R14 P1-1)
       if (innerSlice[0]?.type === "word" && innerSlice[0].value === "values") {
         const valTerms = extractConstSetTerms(innerSlice, opts);
@@ -1111,7 +1173,7 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
           return applyPgTypeCast({ ...valTerms[0], next: closeIdx + 1 }, tokens);
         }
       }
-      // Constant scalar/row subquery without FROM: `(SELECT TRUE)`, `(SELECT 1)`, `(SELECT 1, 2)` (R10 P1-1, R14 P1-1)
+      // Constant scalar/row subquery without FROM: `(SELECT TRUE)`, `(WITH x AS (...) SELECT 1)`, `(SELECT 1, 2)` (R10-R17)
       if (innerSlice[0]?.type === "word" && innerSlice[0].value === "select") {
         const sub = innerSlice.slice(1);
         let sd = 0;
@@ -1529,8 +1591,8 @@ function evalSqlLike(rawStr, rawPattern, caseInsensitive = false, escapeChar = "
 function stripOuterParens(tokens) {
   let out = tokens;
   while (out.length >= 2 && out[0].type === "punct" && out[0].value === "(" && out[out.length - 1].type === "punct" && out[out.length - 1].value === ")") {
-    // Preserve `(SELECT ...)` and `(VALUES ...)` subquery parens so readAtomicTerm can fold them (R10 P1-1, R14 P1-1)
-    if (out[1]?.type === "word" && (out[1].value === "select" || out[1].value === "values")) break;
+    // Preserve `(SELECT ...)`, `(VALUES ...)`, and `(WITH ...)` subquery parens so readAtomicTerm can fold them (R10-R17)
+    if (out[1]?.type === "word" && (out[1].value === "select" || out[1].value === "values" || out[1].value === "with")) break;
     let depth = 0;
     let wrapsAll = true;
     for (let i = 0; i < out.length - 1; i += 1) {
@@ -1587,6 +1649,11 @@ function splitTopLevelByKeyword(tokens, keyword) {
 // supports `(SELECT <const>)`, `(VALUES (<const>), ...)`, `(ARRAY[<const>, ...])`, and `(<const>, ...)` (R11 P1-1).
 function extractConstSetTerms(rawInner, opts) {
   let inner = stripOuterParens(rawInner);
+  if (inner.length >= 2 && inner[0]?.type === "punct" && inner[0].value === "(" && inner[inner.length - 1]?.type === "punct" && inner[inner.length - 1].value === ")" && inner[1]?.type === "word" && inner[1].value === "with") {
+    inner = stripLeadingCtes(inner.slice(1, -1));
+  } else {
+    inner = stripLeadingCtes(inner);
+  }
   // Constant scalar SELECT subquery (no FROM)
   if (
     (inner[0]?.type === "word" && inner[0].value === "select") ||
@@ -1739,6 +1806,62 @@ function isKnownConstantNullPredicate(rawTokens, opts) {
   return false;
 }
 
+// Parse unary 3VL truth test (`<expr> IS [NOT] NULL|TRUE|FALSE|UNKNOWN` or `IS [NOT] DISTINCT FROM NULL`, with leading NOTs)
+// for complementary Law-of-Excluded-Middle detection (`P OR NOT P` / `P AND NOT P`, R17 P1-2).
+function extractUnaryTruthTest(rawTokens) {
+  let toks = stripOuterParens(rawTokens);
+  let negated = false;
+  while (toks.length >= 2 && toks[0]?.type === "word" && toks[0].value === "not") {
+    negated = !negated;
+    toks = stripOuterParens(toks.slice(1));
+  }
+  if (toks.length < 3) return null;
+  let test = null;
+  let isIdx = -1;
+  let innerNot = false;
+  const last = toks[toks.length - 1];
+  const prev1 = toks[toks.length - 2];
+  const prev2 = toks[toks.length - 3];
+  if (last?.type === "word" && ["null", "true", "false", "unknown"].includes(last.value)) {
+    if (prev1?.type === "word" && prev1.value === "is") {
+      test = last.value;
+      isIdx = toks.length - 2;
+    } else if (prev2?.type === "word" && prev2.value === "is" && prev1?.type === "word" && prev1.value === "not") {
+      test = last.value;
+      isIdx = toks.length - 3;
+      innerNot = true;
+    } else if (
+      last.value === "null" &&
+      toks.length >= 5 &&
+      prev1?.type === "word" &&
+      prev1.value === "from" &&
+      prev2?.type === "word" &&
+      prev2.value === "distinct"
+    ) {
+      if (toks[toks.length - 4]?.type === "word" && toks[toks.length - 4].value === "is") {
+        test = "null";
+        isIdx = toks.length - 4;
+        innerNot = true;
+      } else if (
+        toks.length >= 6 &&
+        toks[toks.length - 5]?.type === "word" &&
+        toks[toks.length - 5].value === "is" &&
+        toks[toks.length - 4]?.type === "word" &&
+        toks[toks.length - 4].value === "not"
+      ) {
+        test = "null";
+        isIdx = toks.length - 5;
+        innerNot = false;
+      }
+    }
+  }
+  if (!test || isIdx <= 0) return null;
+  const exprSlice = stripOuterParens(toks.slice(0, isIdx));
+  if (exprSlice.length === 0) return null;
+  const exprKey = exprSlice.map((t) => (t.type === "string" ? `'${t.value}'` : t.value)).join(" ");
+  return { key: `${test}:${exprKey}`, negated: negated !== innerNot };
+}
+
 function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: false }) {
   const toks = stripOuterParens(rawTokens);
   if (toks.length === 0) return true;
@@ -1747,31 +1870,18 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
   if (orParts.length > 1) {
     const vals = orParts.map((part) => evalConstTruthiness(part, opts));
     if (vals.some((v) => v === true)) return true;
-    // Law of Excluded Middle over NULLness: `col IS NULL OR col IS NOT NULL` (R15 P1-2)
-    const nullCheckedIdents = new Set();
-    const notNullCheckedIdents = new Set();
+    // 3VL Law of Excluded Middle: `id IS NULL OR id IS NOT NULL`, `id IS NULL OR NOT (id IS NULL)`, `(id = 1) IS TRUE OR (id = 1) IS NOT TRUE` (R15 P1-2, R17 P1-2)
+    const posTests = new Set();
+    const negTests = new Set();
     for (const part of orParts) {
-      const pt = stripOuterParens(part);
-      const t0 = readTerm(pt, 0, opts);
-      if (t0?.kind === "ident") {
-        const pr = pt.slice(t0.next);
-        if (pr[0]?.type === "word" && pr[0].value === "is") {
-          if (
-            (pr.length === 2 && pr[1].value === "null") ||
-            (pr.length === 5 && pr[1].value === "not" && pr[2].value === "distinct" && pr[3].value === "from" && pr[4].value === "null")
-          ) {
-            nullCheckedIdents.add(t0.text);
-          } else if (
-            (pr.length === 3 && pr[1].value === "not" && pr[2].value === "null") ||
-            (pr.length === 4 && pr[1].value === "distinct" && pr[2].value === "from" && pr[3].value === "null")
-          ) {
-            notNullCheckedIdents.add(t0.text);
-          }
-        }
+      const ut = extractUnaryTruthTest(part);
+      if (ut) {
+        if (ut.negated) negTests.add(ut.key);
+        else posTests.add(ut.key);
       }
     }
-    for (const idName of nullCheckedIdents) {
-      if (notNullCheckedIdents.has(idName)) return true;
+    for (const k of posTests) {
+      if (negTests.has(k)) return true;
     }
     if (vals.every((v) => v === false)) return false;
     return null;
@@ -1792,6 +1902,19 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
     const vals = andParts.map((part) => evalConstTruthiness(part, opts));
     if (vals.every((v) => v === true)) return true;
     if (vals.some((v) => v === false)) return false;
+    // 3VL Contradiction in AND: `id IS NULL AND id IS NOT NULL` -> false (so `NOT (...)` -> true, R17 P1-2)
+    const posTests = new Set();
+    const negTests = new Set();
+    for (const part of andParts) {
+      const ut = extractUnaryTruthTest(part);
+      if (ut) {
+        if (ut.negated) negTests.add(ut.key);
+        else posTests.add(ut.key);
+      }
+    }
+    for (const k of posTests) {
+      if (negTests.has(k)) return false;
+    }
     return null;
   }
 
@@ -2613,7 +2736,13 @@ function analyzeTokenizedSql(lex, connection) {
       (w === "insert" || w === "merge" || w === "replace") &&
       !nonVerbPre.has(words[i - 1] ?? "") &&
       body[i + 1]?.value !== "(" &&
-      (words[i + 1] === "into" || words[i + 1] === "ignore" || words[i + 1] === "or" || words[i + 1] === "low_priority" || words[i + 1] === "delayed" || words[i + 1] === "high_priority" || isIdentTok(body[i + 1]))
+      (words[i + 1] === "into" ||
+        words[i + 1] === "ignore" ||
+        words[i + 1] === "or" ||
+        words[i + 1] === "low_priority" ||
+        words[i + 1] === "delayed" ||
+        words[i + 1] === "high_priority" ||
+        (isIdentTok(body[i + 1]) && (body[i + 1].quoted || !updateClauseFollowers.has(body[i + 1].value))))
     ) {
       isInsertOrMerge = true;
     }
@@ -2930,12 +3059,16 @@ function analyzeTokenizedSql(lex, connection) {
                 break;
               }
               const isQualifiedCol = body[b - 1]?.type === "punct" && body[b - 1].value === ".";
+              // Bare `offset` table alias in MySQL/SQLite (`FROM orders offset, prod_customers c`, R17 P2-1)
+              const isBareOffsetAlias =
+                words[b] === "offset" &&
+                !(body[b + 1]?.type === "number" || (body[b + 1]?.type === "punct" && body[b + 1].value === "(") || (body[b + 1]?.type === "op" && (body[b + 1].value === "+" || body[b + 1].value === "-")));
               // Only terminate on `set`/`values`/`lock` in genuine clause positions so CTEs/columns/aliases named set/values/lock never break FROM-clause comma scans (R16 P0-1)
               const isGenuineContextualClause =
                 (words[b] === "set" && isIdentTok(body[b - 1]) && updateIdxs.includes(b - 2)) ||
                 (words[b] === "values" && body[b + 1]?.type === "punct" && body[b + 1].value === "(") ||
                 (words[b] === "lock" && words[b + 1] === "in" && words[b + 2] === "share");
-              if (isGenuineContextualClause || (nonFromClauses.has(words[b] ?? "") && words[b - 1] !== "as" && !isQualifiedCol)) {
+              if (isGenuineContextualClause || (nonFromClauses.has(words[b] ?? "") && words[b - 1] !== "as" && !isQualifiedCol && !isBareOffsetAlias)) {
                 break;
               }
             }
@@ -3189,14 +3322,16 @@ function mergeSqlSecurity(a, b) {
 }
 
 export function analyzeSqlSecurity(sql, connection) {
-  // Bounded BFS over the 7 dialect axes (single-quote ANSI backslash literal, double-quote ANSI backslash literal,
-  // T-SQL bracketed identifiers, PostgreSQL nested block comments, MySQL/MariaDB executable conditional comments,
-  // PostgreSQL `#` / MySQL unspaced `--` non-universal line comments, and MySQL/SQLite bare `$` identifiers),
-  // toggling any flag discovered on ANY pass so chained dialect desyncs cannot hide SQLi/DDL/PII (R9-R15).
+  // Bounded BFS over the 8 dialect axes (single-quote ANSI backslash literal, double-quote ANSI backslash literal,
+  // SQLite/MySQL literal E'...' strings, T-SQL bracketed identifiers, PostgreSQL nested block comments,
+  // MySQL/MariaDB executable conditional comments, PostgreSQL `#` / MySQL unspaced `--` non-universal line comments,
+  // and MySQL/SQLite bare `$` identifiers), toggling any flag discovered on ANY pass (including version-filtered
+  // conditional-comment sub-passes) so chained dialect desyncs cannot hide SQLi/DDL/PII (R9-R17).
   // Benign SQL with zero dialect quirks runs strictly 1 pass.
   const initialState = {
     ansiBackslashLiteral: false,
     doubleQuoteBackslashLiteral: false,
+    literalEscStrings: false,
     tsqlBracketIdent: false,
     nestedBlockComments: false,
     unwrapMysqlConditionalComments: false,
@@ -3204,12 +3339,35 @@ export function analyzeSqlSecurity(sql, connection) {
     ignoreDollarQuotes: false,
   };
   const stateKey = (st) =>
-    `${st.ansiBackslashLiteral ? 1 : 0}${st.doubleQuoteBackslashLiteral ? 1 : 0}${st.tsqlBracketIdent ? 1 : 0}${st.nestedBlockComments ? 1 : 0}${st.unwrapMysqlConditionalComments ? 1 : 0}${st.ignoreNonUniversalLineComments ? 1 : 0}${st.ignoreDollarQuotes ? 1 : 0}`;
+    `${st.ansiBackslashLiteral ? 1 : 0}${st.doubleQuoteBackslashLiteral ? 1 : 0}${st.literalEscStrings ? 1 : 0}${st.tsqlBracketIdent ? 1 : 0}${st.nestedBlockComments ? 1 : 0}${st.unwrapMysqlConditionalComments ? 1 : 0}${st.ignoreNonUniversalLineComments ? 1 : 0}${st.ignoreDollarQuotes ? 1 : 0}`;
   const visited = new Set([stateKey(initialState)]);
   const queue = [initialState];
   const allMysqlVers = new Set();
   const allMariaVers = new Set();
   let res = null;
+
+  const enqueueDiscoveries = (st, lexObj) => {
+    const discoveries = [
+      ["ansiBackslashLiteral", lexObj.hasSingleQuoteBackslash],
+      ["doubleQuoteBackslashLiteral", lexObj.hasDoubleQuoteBackslash],
+      ["literalEscStrings", lexObj.hasPgEscStringBackslash],
+      ["tsqlBracketIdent", lexObj.hasAmbiguousBracket],
+      ["nestedBlockComments", lexObj.hasNestedBlockComment],
+      ["unwrapMysqlConditionalComments", lexObj.hasMysqlConditionalComment],
+      ["ignoreNonUniversalLineComments", lexObj.hasNonUniversalLineComment],
+      ["ignoreDollarQuotes", lexObj.hasDollarQuote],
+    ];
+    for (const [field, found] of discoveries) {
+      if (found && !st[field]) {
+        const nextSt = { ...st, [field]: true };
+        const key = stateKey(nextSt);
+        if (!visited.has(key)) {
+          visited.add(key);
+          queue.push(nextSt);
+        }
+      }
+    }
+  };
 
   while (queue.length > 0) {
     const st = queue.shift();
@@ -3221,40 +3379,22 @@ export function analyzeSqlSecurity(sql, connection) {
       if (spec.vendor === "mysql") allMysqlVers.add(spec.ver);
       else allMariaVers.add(spec.ver);
     }
+    enqueueDiscoveries(st, lex);
 
-    // When MySQL/MariaDB conditional comments are unwrapped in this state, also evaluate every distinct
-    // (vendor, version) threshold discovered across passes so `/*M!100100 ' */ ... /*!50000 ... */` and
-    // `/*!99999 ' */ ... /*!50000 ... */` cannot poison DMPR via an unexecuted comment's stray quote (R16 P0-2).
+    // When MySQL/MariaDB conditional comments are unwrapped in this state, evaluate EVERY distinct
+    // sorted (vendor, version) threshold discovered across passes (no insertion-order slice cap, R17 P0-1)
+    // AND feed sub-pass discoveries back into the BFS worklist (R17 P0-2).
     if (st.unwrapMysqlConditionalComments && allMysqlVers.size + allMariaVers.size > 1) {
       const filters = [];
-      for (const v of [...allMysqlVers].slice(0, 8)) filters.push({ mode: "mysql", maxVer: v });
-      for (const v of [...allMariaVers].slice(0, 8)) {
+      for (const v of [...allMysqlVers].sort((a, b) => a - b)) filters.push({ mode: "mysql", maxVer: v });
+      for (const v of [...allMariaVers].sort((a, b) => a - b)) {
         filters.push({ mode: "mariadb", maxVer: v });
         filters.push({ mode: "mariadb_only", maxVer: v });
       }
       for (const f of filters) {
         const subLex = tokenizeSql(sql, { ...st, conditionalCommentFilter: f });
         res = mergeSqlSecurity(res, analyzeTokenizedSql(subLex, connection));
-      }
-    }
-
-    const discoveries = [
-      ["ansiBackslashLiteral", lex.hasSingleQuoteBackslash],
-      ["doubleQuoteBackslashLiteral", lex.hasDoubleQuoteBackslash],
-      ["tsqlBracketIdent", lex.hasAmbiguousBracket],
-      ["nestedBlockComments", lex.hasNestedBlockComment],
-      ["unwrapMysqlConditionalComments", lex.hasMysqlConditionalComment],
-      ["ignoreNonUniversalLineComments", lex.hasNonUniversalLineComment],
-      ["ignoreDollarQuotes", lex.hasDollarQuote],
-    ];
-    for (const [field, found] of discoveries) {
-      if (found && !st[field]) {
-        const nextSt = { ...st, [field]: true };
-        const key = stateKey(nextSt);
-        if (!visited.has(key)) {
-          visited.add(key);
-          queue.push(nextSt);
-        }
+        enqueueDiscoveries(st, subLex);
       }
     }
   }
