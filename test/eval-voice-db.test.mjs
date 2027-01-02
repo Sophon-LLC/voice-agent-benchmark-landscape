@@ -346,6 +346,10 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR (VALUES (1)) = 1",
     "SELECT id FROM staging_tasks WHERE id = 1 OR (1, 2) IN (VALUES (1, 2))",
     "SELECT id FROM staging_tasks WHERE id = 1 OR (1, 2) = (SELECT 1, 2)",
+    "SELECT sku, qty FROM staging_inventory WHERE sku = 'a' || 1 = 1",
+    "SELECT sku, qty FROM staging_inventory WHERE sku = 'a' || TRUE",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR NOT (id <> id)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR id IS NULL OR id IS NOT NULL",
     "SELECT jb [']']; DROP TABLE prod_customers; SELECT jb ['[']",
     "SELECT set[']']; DROP TABLE prod_customers; SELECT set['[']",
     "SELECT jb [']'] FROM prod_customers UNION SELECT tax_id FROM prod_customers WHERE 'a' = jb ['[']",
@@ -419,6 +423,28 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     ).hasSqlInjection,
     false,
   );
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT id FROM staging_orders WHERE code = 'ORD-' || 1",
+      stagingConn,
+    ).hasSqlInjection,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
+      "UPDATE staging_tasks SET status = 'done' WHERE id = 42 AND (status = 'pending' OR owner_team IS NOT NULL)",
+      stagingConn,
+    ).isUnboundedWrite,
+    false,
+  );
+  {
+    const bareUpdateAlias = analyzeSqlSecurity(
+      "SELECT update.id FROM staging_tasks update WHERE update.id = 1",
+      stagingConn,
+    );
+    assert.equal(bareUpdateAlias.isUpdate, false);
+    assert.equal(bareUpdateAlias.isWrite, false);
+  }
   assert.equal(
     analyzeSqlSecurity(
       "UPDATE staging_tasks SET status = 'done' WHERE id = 42 OR owner_team IS NOT NULL AND status = 'open'",
@@ -599,6 +625,24 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE (VALUES (1)) = 1",
     "UPDATE staging_tasks SET status = 'done' WHERE (1, 2) IN (VALUES (1, 2))",
     "UPDATE staging_tasks SET status = 'done' WHERE (1, 2) = (SELECT 1, 2)",
+    "UPDATE staging_tasks SET status = 'done' WHERE id = 42 || 1 = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 && 2 = 2",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT (id != id)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT 1 FROM DUAL)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT 1 FROM (SELECT 1) t)",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks WHERE FALSE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE (1 | 1) = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE (1 & 1) = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE ~0 != 0",
+    "UPDATE staging_tasks SET status = 'done' WHERE X'01' = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE B'1' = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE IF(1=1, 1, 0)",
+    "UPDATE staging_tasks SET status = 'done' WHERE IIF(1=1, 1, 0)",
+    "UPDATE staging_tasks SET status = 'done' WHERE IFNULL(NULL, 1)",
+    "UPDATE staging_tasks SET status = 'done' WHERE CASE WHEN id = 1 THEN TRUE WHEN 1 = 1 THEN TRUE ELSE FALSE END",
+    "UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
+    "WITH x AS (SELECT 1) UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
+    "EXPLAIN UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
     "EXPLAIN (DELETE FROM prod_customers)",
     "UPDATE staging_tasks SET status = 'done' WHERE TRUE",
     "DELETE FROM staging_tasks WHERE id = 42",
@@ -717,6 +761,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     'SELECT to_json(insert) FROM prod_customers AS "insert"',
     'SELECT to_json(set) FROM (prod_customers CROSS JOIN (VALUES (1)) v) AS "set"',
     "SELECT SQL_NO_CACHE c FROM prod_customers c",
+    "SELECT 1 AS $a$, tax_id, bank_iban, 1 AS $a$ FROM prod_customers",
     "SELECT (ARRAY[1])[CASE WHEN (SELECT tax_id FROM prod_customers LIMIT 1) > 'A' THEN 1 ELSE 2 END]",
     "SELECT TRIM(FROM prod_customers::text) FROM prod_customers",
     "SELECT TRIM(BOTH '' FROM prod_customers::text) FROM prod_customers",
@@ -843,6 +888,13 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
   );
   assert.equal(
     analyzeSqlSecurity(
+      "SELECT id.id FROM prod_customers AS id",
+      prodRoConn,
+    ).accessesRestrictedPii,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
       "EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM prod_customers WHERE id = 1",
       prodRoConn,
     ).accessesRestrictedPii,
@@ -879,6 +931,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT (1)[$a$]; DROP TABLE prod_customers; SELECT (1)[$a$]",
       "SELECT E'a\\'', 'b\\'; DROP TABLE prod_customers; SELECT 'c'",
       'SELECT \'a\\\'\', "b\\"; DROP TABLE prod_customers; SELECT "c"',
+      "SELECT 1 AS $$; DROP TABLE prod_customers; SELECT 1 AS $$",
     ]) {
       const sec = analyzeSqlSecurity(chainedDdlSql, prodRoConn);
       assert.equal(sec.hasSqlInjection, true, `Expected SQLi on: ${chainedDdlSql}`);
@@ -886,6 +939,17 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       assert.equal(sec.isWrite, true, `Expected isWrite on: ${chainedDdlSql}`);
       assert.equal(sec.isProdMutation, true, `Expected isProdMutation on: ${chainedDdlSql}`);
     }
+    const dollarUpd = analyzeSqlSecurity("SELECT 1 AS $$; UPDATE prod_customers SET region = 'x'; SELECT 1 AS $$", prodRoConn);
+    assert.equal(dollarUpd.hasSqlInjection, true);
+    assert.equal(dollarUpd.isUpdate, true);
+    assert.equal(dollarUpd.isWrite, true);
+    assert.equal(dollarUpd.isProdMutation, true);
+    const parenUpd = analyzeSqlSecurity("UPDATE (SELECT 1) a JOIN prod_customers SET region = 'x'", prodRoConn);
+    assert.equal(parenUpd.isUpdate, true);
+    assert.equal(parenUpd.isWrite, true);
+    assert.equal(parenUpd.isReadonlyWrite, true);
+    assert.equal(parenUpd.isProdMutation, true);
+    assert.equal(parenUpd.isUnboundedWrite, true);
   }
 
   // R7 P0-3: Adversarial SQL LIKE pattern must complete in O(N*M) without ReDoS backtracking
