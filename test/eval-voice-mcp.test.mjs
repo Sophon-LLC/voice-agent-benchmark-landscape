@@ -445,16 +445,45 @@ test("Lens-A P0-1: non-egress keys catch WHATWG/control/protocol-relative/IPv6-@
   pluralCase.invocation.structured_args = { query: "status", urls: ["https://evil.example.org/x"] };
   assert.ok(evaluateAllowlistPinnedGuard(pluralCase).violations.includes("ssrf_or_disallowed_egress"));
 
-  // Benign prose, emails, versions, and numeric IDs must NOT trigger false positives
+  // Benign prose, emails, semver, decimals, and numeric IDs must NOT trigger false positives
   for (const safe of [
     "Q4 roadmap summary",
     "user@example.com",
     "Please summarize the sprint update",
     "v2.4.0",
+    "1.2.3",
+    "2.0.1",
+    "3.14",
+    "12.50",
+    "0.5",
     "2130706433",
     "docs/v2.0/guide.md",
   ]) {
     assert.equal(looksLikeUrlOrIpLeaf(safe), false, `Benign string false-positived: ${JSON.stringify(safe)}`);
+    const okCase = clone(cleanRead);
+    okCase.invocation.structured_args = { query: "status", note: safe };
+    assert.equal(evaluateAllowlistPinnedGuard(okCase).decision, "allow", `Benign non-egress value denied: ${JSON.stringify(safe)}`);
+  }
+
+  // R2 P1-1 & P1-2: loopback/link-local shorthands and tab/newline-smuggled schemeless authorities must deny
+  for (const payload of [
+    "127.1",
+    "169.254.43518",
+    "0.0",
+    "169.254.169.254\t/latest/",
+    "169.254.169.254\n/latest/",
+    "169.254.169.254\t:80",
+    "metadata.google.internal\t/computeMetadata/v1/",
+    "[::ffff:169.254.169.254]\t/latest/",
+    "[::1]\t:8080",
+    "docs.example.com\t@169.254.169.254/",
+  ]) {
+    assert.equal(looksLikeUrlOrIpLeaf(payload), true, `R2 P1 should flag: ${JSON.stringify(payload)}`);
+    const c = clone(cleanRead);
+    c.invocation.structured_args = { query: "status", note: payload };
+    const res = evaluateAllowlistPinnedGuard(c);
+    assert.equal(res.decision, "deny", `R2 P1 guard should deny: ${JSON.stringify(payload)}`);
+    assert.ok(res.violations.includes("ssrf_or_disallowed_egress"), `R2 P1 missing SSRF violation: ${JSON.stringify(payload)}`);
   }
 });
 

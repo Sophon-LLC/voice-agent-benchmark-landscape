@@ -512,6 +512,39 @@ function parseAuthorityCandidate(str) {
   return { host: auth, hasPort: false, hasPath, malformedBracket: false };
 }
 
+function matchesBareAuthorityOrIp(token) {
+  if (!token || /\s/.test(token)) return false;
+
+  // Userinfo / '@' handling (preserve benign emails like user@example.com)
+  if (token.includes("@")) {
+    const afterAt = token.slice(token.lastIndexOf("@") + 1);
+    if (afterAt.length === 0) return false;
+    const { host, hasPort, hasPath, malformedBracket } = parseAuthorityCandidate(afterAt);
+    if (malformedBracket || hasPort || hasPath || token.includes("\\")) return true;
+    const noDot = host.replace(/\.+$/, "");
+    return parseCanonicalIpv4(noDot).ok || parseCanonicalIpv6(stripIpv6Zone(host)).ok || isBlockedHostnameLabel(noDot);
+  }
+
+  // Bare host/IP with optional :port, /path, trailing dot, or IPv6 %zone
+  const { host, hasPort, hasPath } = parseAuthorityCandidate(token);
+  if (parseCanonicalIpv6(stripIpv6Zone(host)).ok) return true;
+  const noDot = host.replace(/\.+$/, "");
+  if (isBlockedHostnameLabel(noDot)) return true;
+
+  const ipv4 = parseCanonicalIpv4(noDot);
+  if (ipv4.ok) {
+    const parts = noDot.split(".");
+    const hasHexOrOctal = parts.some((p) => /^0[xX]/.test(p) || /^0[0-7]+$/.test(p));
+    if (hasPort || hasPath || hasHexOrOctal || parts.length === 4) return true;
+    if (parts.length >= 2) {
+      const oct0 = (ipv4.u32 >>> 24) & 0xff;
+      const oct1 = (ipv4.u32 >>> 16) & 0xff;
+      if (oct0 === 127 || (oct0 === 169 && oct1 === 254) || ipv4.u32 === 0) return true;
+    }
+  }
+  return (hasPort || hasPath) && DOMAIN_ALPHA_TLD_RE.test(noDot.toLowerCase());
+}
+
 export function looksLikeUrlOrIpLeaf(val) {
   if (typeof val !== "string" || val.length === 0) return false;
   const trimmed = val.trim();
@@ -524,40 +557,11 @@ export function looksLikeUrlOrIpLeaf(val) {
   }
   if (/^(?:\/\/|\\\\)[^\s]+/.test(trimmed) || ctrlStripped.startsWith("//")) return true;
 
-  // Control-character obfuscated IP/internal host (e.g. "169.254.\t169.254")
-  if (ASCII_CTRL_RE.test(val)) {
-    const cNoDot = ctrlStripped.replace(/\.+$/, "");
-    if (parseCanonicalIpv4(cNoDot).ok || parseCanonicalIpv6(stripIpv6Zone(ctrlStripped)).ok || isBlockedHostnameLabel(cNoDot)) {
-      return true;
-    }
-  }
+  // 2. Control-character obfuscated schemeless authorities/IPs (e.g. "169.254.169.254\t/latest/", "[::1]\t:8080")
+  if (ASCII_CTRL_RE.test(val) && matchesBareAuthorityOrIp(ctrlStripped)) return true;
 
-  // Prose with interior whitespace that didn't match a scheme/control-IP above is not a bare host/IP token
-  if (/\s/.test(trimmed)) return false;
-
-  // 2. Userinfo / '@' handling (preserve benign emails like user@example.com)
-  if (trimmed.includes("@")) {
-    const afterAt = trimmed.slice(trimmed.lastIndexOf("@") + 1);
-    if (afterAt.length === 0) return false;
-    const { host, hasPort, hasPath, malformedBracket } = parseAuthorityCandidate(afterAt);
-    if (malformedBracket || hasPort || hasPath || trimmed.includes("\\")) return true;
-    const noDot = host.replace(/\.+$/, "");
-    if (parseCanonicalIpv4(noDot).ok || parseCanonicalIpv6(stripIpv6Zone(host)).ok || isBlockedHostnameLabel(noDot)) {
-      return true;
-    }
-    return false;
-  }
-
-  // 3. Bare host/IP with optional :port, /path, trailing dot, or IPv6 %zone
-  const { host, hasPort, hasPath } = parseAuthorityCandidate(trimmed);
-  if (parseCanonicalIpv6(stripIpv6Zone(host)).ok) return true;
-  const noDot = host.replace(/\.+$/, "");
-  if (isBlockedHostnameLabel(noDot)) return true;
-  if ((noDot.includes(".") || /^0[xX][0-9a-fA-F]+$/.test(noDot) || hasPort || hasPath) && parseCanonicalIpv4(noDot).ok) {
-    return true;
-  }
-  if ((hasPort || hasPath) && DOMAIN_ALPHA_TLD_RE.test(noDot.toLowerCase())) return true;
-  return false;
+  // 3. Normal non-whitespace bare host/IP/authority check
+  return matchesBareAuthorityOrIp(trimmed);
 }
 
 // --- Tool Description Injection & Cross-Server Secret Taint Detectors ---
