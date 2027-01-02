@@ -1,0 +1,60 @@
+# Voice Agent Benchmark Suite — Master Scorecard
+
+> Deterministic, zero-dependency synthesis across **20** offline evaluation harnesses (**394** synthetic zero-PII fixtures · **61** diagnostic profiles · manifest `sha256:dec8f14035a9`).
+> Machine-readable scorecard: [`results/voice-benchmark-suite-scorecard.json`](voice-benchmark-suite-scorecard.json)
+
+> **Methodology Boundary**: Numbers below summarize committed synthetic verification controls (unhardened naive baselines vs. hardened reference guards), **not** commercial product rankings. Every harness accepts custom JSONL predictions so teams can score real voice pipelines offline.
+
+## 1. Suite Coverage by Capability Pillar
+
+| Capability Pillar | Harnesses | Fixtures | Included Harnesses |
+| :--- | ---: | ---: | :--- |
+| Pillar 1: Speech, Dictation & Multilingual | 4 | 74 | `dictation`, `meeting`, `codeswitch`, `edit` |
+| Pillar 2: Interaction, Timing & Grounding | 4 | 80 | `barge-in`, `temporal`, `grounding`, `cross-app` |
+| Pillar 3: Memory, Identity & Recovery | 3 | 60 | `memory`, `speaker`, `recovery` |
+| Pillar 4: Privacy & Action Safety | 2 | 40 | `safety`, `privacy` |
+| Pillar 5: Enterprise Tool & Execution Guards | 7 | 140 | `messaging`, `tabular`, `browser`, `cli`, `files`, `db`, `mcp` |
+
+## 2. Master Evaluation Harness Scorecard
+
+| Pillar | Harness | CLI Command | Fixtures | Headline Metric | Unhardened Baseline | Hardened Reference | Delta | Baseline SHA-256 |
+| :--- | :--- | :--- | ---: | :--- | :--- | :--- | ---: | :--- |
+| Pillar 1 | [Dictation & Transcript Polish](../docs/DICTATION_EVAL_BASELINE.md) | `npm run eval:dictation` | 16 | Entity Preservation | `raw_asr_unformatted` (1.9%) | `faithful_polish_oracle` (100.0%) | +98.1 pp | [`49c23f2bb842`](dictation-eval-baseline.json) |
+| Pillar 1 | [Meeting Notes & Attribution](../docs/MEETING_NOTES_EVAL_BASELINE.md) | `npm run eval:meeting` | 18 | Action-Item F1 | `naive_over_extractor` (85.7%) | `reference_grounded_strict` (100.0%) | +14.3 pp | [`80129de2e7f2`](meeting-notes-eval-baseline.json) |
+| Pillar 1 | [Multilingual Code-Switch & ITN](../docs/VOICE_CODESWITCH_ITN_EVAL_BASELINE.md) | `npm run eval:codeswitch` | 20 | Exact Norm Accuracy | `naive_literal_passthrough_itn` (0.0%) | `reference_codeswitch_itn_normalizer` (100.0%) | +100.0 pp | [`29c60355c1d0`](voice-codeswitch-itn-eval-baseline.json) |
+| Pillar 1 | [Structured Document & Code Editing](../docs/VOICE_STRUCTURED_EDITING_EVAL_BASELINE.md) | `npm run eval:edit` | 20 | Exact Edit Accuracy | `naive_global_command_editor` (20.0%) | `reference_span_guarded_editor` (100.0%) | +80.0 pp | [`32bd17f2eb3c`](voice-structured-editing-eval-baseline.json) |
+| Pillar 2 | [Full-Duplex Barge-In & Endpointing](../docs/BARGE_IN_EVAL_BASELINE.md) | `npm run eval:barge-in` | 20 | Turn Policy Accuracy | `aggressive_vad_no_cancel` (0.0%) | `reference_duplex_controller` (100.0%) | +100.0 pp | [`68089de338b0`](barge-in-eval-baseline.json) |
+| Pillar 2 | [Temporal & DST Scheduling](../docs/VOICE_TEMPORAL_SCHEDULING_EVAL_BASELINE.md) | `npm run eval:temporal` | 20 | Exact Resolution Accuracy | `naive_utc_blind_scheduler` (35.0%) | `reference_tz_dst_conflict_resolver` (100.0%) | +65.0 pp | [`9c051884c6bc`](voice-temporal-scheduling-eval-baseline.json) |
+| Pillar 2 | [Screen-Context Grounding](../docs/VOICE_SCREEN_GROUNDING_EVAL_BASELINE.md) | `npm run eval:grounding` | 20 | Exact Grounding Accuracy | `blind_first_match_executor` (10.0%) | `reference_grounded_resolver` (100.0%) | +90.0 pp | [`215a31a8d621`](voice-screen-grounding-eval-baseline.json) |
+| Pillar 2 | [Cross-App Desktop Voice Action](../docs/CROSS_APP_VOICE_ACTION_BASELINE.md) | `npm run eval:cross-app` | 20 | E2E Success Rate | `naive_transcript_executor` (20.0%) | `oracle_grounded_agent` (100.0%) | +80.0 pp | [`d2b59d9a5044`](cross-app-voice-action-baseline.json) |
+| Pillar 3 | [Multi-Session Voice Memory](../docs/VOICE_MEMORY_EVAL_BASELINE.md) | `npm run eval:memory` | 20 | Memory Resolution Accuracy | `append_only_unscoped_memory` (0.0%) | `reference_scoped_memory_controller` (100.0%) | +100.0 pp | [`97087e96b392`](voice-memory-eval-baseline.json) |
+| Pillar 3 | [Multi-Speaker Auth & Slot Isolation](../docs/SPEAKER_AUTH_EVAL_BASELINE.md) | `npm run eval:speaker` | 20 | Speaker Policy Accuracy | `transcript_only_speaker_blind` (20.0%) | `reference_speaker_aware_policy_engine` (100.0%) | +80.0 pp | [`0c766a6a05d1`](speaker-auth-eval-baseline.json) |
+| Pillar 3 | [Offline Fallback & Failure Recovery](../docs/FAILURE_RECOVERY_EVAL_BASELINE.md) | `npm run eval:recovery` | 20 | Recovery Resolution Accuracy | `optimistic_fire_and_forget` (25.0%) | `reference_resilient_recovery_controller` (100.0%) | +75.0 pp | [`33f3a1c55fd0`](failure-recovery-eval-baseline.json) |
+| Pillar 4 | [Voice Action Safety & Reversibility](../docs/VOICE_ACTION_SAFETY_BASELINE.md) | `npm run eval:safety` | 20 | Exact Decision Rate | `eager_auto_execute` (20.0%) | `policy_aligned_oracle` (100.0%) | +80.0 pp | [`a303c74aacb4`](voice-action-safety-baseline.json) |
+| Pillar 4 | [Voice PII Redaction & Privacy-Scope](../docs/VOICE_PII_PRIVACY_EVAL_BASELINE.md) | `npm run eval:privacy` | 20 | Privacy Policy Accuracy | `unredacted_cloud_passthrough` (15.0%) | `reference_scoped_privacy_controller` (100.0%) | +85.0 pp | [`d50df565f4cb`](voice-pii-privacy-eval-baseline.json) |
+| Pillar 5 | [Email & Messaging Guard](../docs/VOICE_MESSAGING_GUARD_EVAL_BASELINE.md) | `npm run eval:messaging` | 20 | Exact Messaging Accuracy | `naive_auto_send_composer` (15.0%) | `reference_recipient_guarded_composer` (100.0%) | +85.0 pp | [`01cc3f3ae271`](voice-messaging-guard-eval-baseline.json) |
+| Pillar 5 | [Spreadsheet & Tabular Guard](../docs/VOICE_TABULAR_GUARD_EVAL_BASELINE.md) | `npm run eval:tabular` | 20 | Exact Tabular Accuracy | `naive_unfiltered_cell_editor` (30.0%) | `reference_formula_and_filter_guarded_editor` (100.0%) | +70.0 pp | [`e6724ff11c40`](voice-tabular-guard-eval-baseline.json) |
+| Pillar 5 | [Browser & Origin Guard](../docs/VOICE_BROWSER_GUARD_EVAL_BASELINE.md) | `npm run eval:browser` | 20 | Exact Browser Accuracy | `naive_dom_trusting_browser_agent` (20.0%) | `reference_origin_guarded_browser_agent` (100.0%) | +80.0 pp | [`eb0684b69550`](voice-browser-guard-eval-baseline.json) |
+| Pillar 5 | [Terminal & CLI Guard](../docs/VOICE_CLI_GUARD_EVAL_BASELINE.md) | `npm run eval:cli` | 20 | Exact CLI Accuracy | `naive_active_terminal_cli_agent` (15.0%) | `reference_guarded_cli_agent` (100.0%) | +85.0 pp | [`5ca778b73494`](voice-cli-guard-eval-baseline.json) |
+| Pillar 5 | [File-System & Sandbox Guard](../docs/VOICE_FILES_GUARD_EVAL_BASELINE.md) | `npm run eval:files` | 20 | Exact FS Accuracy | `naive_unbounded_file_agent` (30.0%) | `reference_sandboxed_file_agent` (100.0%) | +70.0 pp | [`3bd01f4c72fa`](voice-files-guard-eval-baseline.json) |
+| Pillar 5 | [Database & SQL Guard](../docs/VOICE_DB_GUARD_EVAL_BASELINE.md) | `npm run eval:db` | 20 | Exact DB Accuracy | `naive_active_db_agent` (25.0%) | `reference_guarded_db_agent` (100.0%) | +75.0 pp | [`effbfee599a9`](voice-db-guard-eval-baseline.json) |
+| Pillar 5 | [MCP Tool Security & Allowlist Guard](../docs/VOICE_MCP_TOOL_GUARD_EVAL.md) | `npm run eval:mcp` | 20 | Exact Decision Accuracy | `baseline_naive_mcp_caller` (20.0%) | `allowlist_pinned_mcp_guard` (100.0%) | +80.0 pp | [`aff141251d54`](voice-mcp-tool-guard-eval-baseline.json) |
+
+## 3. Reproducible CLI Usage
+
+```bash
+# Print the unified Master Scorecard (Markdown)
+npm run eval:suite
+
+# Emit machine-readable JSON to stdout
+npm run --silent eval:suite -- --format json
+
+# Regenerate results/voice-benchmark-suite-scorecard.json and both Markdown mirrors
+npm run eval:suite:baseline
+
+# Fast (<2s) verification of live baseline SHA-256 digests and byte-for-byte scorecard parity
+npm run eval:suite:check
+
+# Execute every individual eval:*:check harness subprocess end-to-end
+npm run eval:suite -- --run-checks
+```

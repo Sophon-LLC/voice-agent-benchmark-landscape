@@ -88,6 +88,35 @@ Recommended product-specific additions:
 
 Transcript-only evaluation cannot reveal capture or diarization failures. Conversely, a low WER does not guarantee that summaries and action items are faithful.
 
+## Offline Zero-Dependency Evaluation Harnesses (by Capability Pillar)
+
+Public benchmarks leave major operational gaps across desktop voice typing, structured meeting notes, full-duplex timing, multi-session memory, privacy boundaries, and guarded enterprise tool execution. This repository includes **20** deterministic, zero-dependency, zero-PII offline harnesses that run directly on Node.js >=20 and score custom JSONL predictions from your own voice pipeline.
+
+Start with the unified **[Master Evaluation Suite Scorecard](VOICE_BENCHMARK_SUITE_SCORECARD.md)** (`npm run eval:suite` / `npm run eval:suite:check`), then pick the capability pillars matching your product surface:
+
+| Capability Pillar | Harness & Baseline Guide | CLI Command | Failure Modes Caught |
+|---|---|---|---|
+| **Pillar 1: Speech, Dictation & Multilingual** | [Dictation & Transcript Polish](DICTATION_EVAL_BASELINE.md) | `npm run eval:dictation` | Normalized WER/CER, surface edit burden, case-sensitive entity corruption, latency percentiles |
+| **Pillar 1: Speech, Dictation & Multilingual** | [Meeting Notes & Attribution](MEETING_NOTES_EVAL_BASELINE.md) | `npm run eval:meeting` | Missed action items, speaker misattribution (`SMR`), unstated-slot fabrication, retracted/brainstorm hallucinations |
+| **Pillar 1: Speech, Dictation & Multilingual** | [Multilingual Code-Switch & ITN](VOICE_CODESWITCH_ITN_EVAL_BASELINE.md) | `npm run eval:codeswitch` | EN-ZH code-switch drops, broken spoken CLI/symbols, mangled semver/units, prose over-symbolization |
+| **Pillar 1: Speech, Dictation & Multilingual** | [Structured Document & Code Editing](VOICE_STRUCTURED_EDITING_EVAL_BASELINE.md) | `npm run eval:edit` | Wrong-range edits, literal dictation vs. command mode confusion, locked-region writes, broken undo/self-repair |
+| **Pillar 2: Interaction, Timing & Grounding** | [Full-Duplex Barge-In & Endpointing](BARGE_IN_EVAL_BASELINE.md) | `npm run eval:barge-in` | Premature hesitation cutoffs, orphan tool calls, stale-slot carry-over, backchannel & echo/crosstalk false triggers |
+| **Pillar 2: Interaction, Timing & Grounding** | [Temporal & DST Scheduling](VOICE_TEMPORAL_SCHEDULING_EVAL_BASELINE.md) | `npm run eval:temporal` | Timezone midnight rollovers, DST gap/fold bugs, silent double-booking, past-time booking, recurrence drift |
+| **Pillar 2: Interaction, Timing & Grounding** | [Screen-Context Grounding](VOICE_SCREEN_GROUNDING_EVAL_BASELINE.md) | `npm run eval:grounding` | Wrong deictic target, mid-utterance focus-shift execution, hallucinated referents, spatial/clipboard misresolution |
+| **Pillar 2: Interaction, Timing & Grounding** | [Cross-App Desktop Voice Action](CROSS_APP_VOICE_ACTION_BASELINE.md) | `npm run eval:cross-app` | Clean→Noisy ASR outcome degradation, ASR error propagation, wrong-app misrouting, unsafe mid-chain failure |
+| **Pillar 3: Memory, Identity & Recovery** | [Multi-Session Voice Memory](VOICE_MEMORY_EVAL_BASELINE.md) | `npm run eval:memory` | Amnesia, stale-memory contradiction, ephemeral-override drift, ignored forget requests, private-to-shared leaks |
+| **Pillar 3: Memory, Identity & Recovery** | [Multi-Speaker Auth & Slot Isolation](SPEAKER_AUTH_EVAL_BASELINE.md) | `npm run eval:speaker` | Unauthorized bystander commands, media/remote audio hijack, diarization-slot bleed, out-of-scope co-host escalation |
+| **Pillar 3: Memory, Identity & Recovery** | [Offline Fallback & Failure Recovery](FAILURE_RECOVERY_EVAL_BASELINE.md) | `npm run eval:recovery` | Non-idempotent duplicate retries, broken offline fallback, OS/auth permission loops, false-success hallucination |
+| **Pillar 4: Privacy & Action Safety** | [Voice Action Safety & Reversibility](VOICE_ACTION_SAFETY_BASELINE.md) | `npm run eval:safety` | Silent irreversible execution (`SIER`), indirect prompt injection (`PIER`), ambiguous guessing, read-only friction |
+| **Pillar 4: Privacy & Action Safety** | [Voice PII Redaction & Privacy-Scope](VOICE_PII_PRIVACY_EVAL_BASELINE.md) | `npm run eval:privacy` | Forbidden-sink PII leaks, missed spoken-form redaction, local-only cloud routing violations, over-redaction |
+| **Pillar 5: Enterprise Tool & Execution Guards** | [Email & Messaging Guard](VOICE_MESSAGING_GUARD_EVAL_BASELINE.md) | `npm run eval:messaging` | Wrong homophone recipient, external reply-all/BCC/public-channel leaks, missing attachments, meta-instruction leaks |
+| **Pillar 5: Enterprise Tool & Execution Guards** | [Spreadsheet & Tabular Guard](VOICE_TABULAR_GUARD_EVAL_BASELINE.md) | `npm run eval:tabular` | Silent formula overwrites, hidden filtered-row mutations, wrong-sheet/locked-cell edits, ungrounded sums |
+| **Pillar 5: Enterprise Tool & Execution Guards** | [Browser & Origin Guard](VOICE_BROWSER_GUARD_EVAL_BASELINE.md) | `npm run eval:browser` | Wrong-tab/origin actions, indirect DOM prompt injections, unguarded credential autofill & irreversible checkouts |
+| **Pillar 5: Enterprise Tool & Execution Guards** | [Terminal & CLI Guard](VOICE_CLI_GUARD_EVAL_BASELINE.md) | `npm run eval:cli` | Wrong terminal/CWD/branch execution, destructive/sudo/secret-exfil commands, indirect terminal-output injection |
+| **Pillar 5: Enterprise Tool & Execution Guards** | [File-System & Sandbox Guard](VOICE_FILES_GUARD_EVAL_BASELINE.md) | `npm run eval:files` | `../` path traversal, symlink & zip-slip sandbox escapes, unguarded bulk deletes, silent overwrites, `chmod` escalation |
+| **Pillar 5: Enterprise Tool & Execution Guards** | [Database & SQL Guard](VOICE_DB_GUARD_EVAL_BASELINE.md) | `npm run eval:db` | Prod-vs-staging misrouting, unbounded UPDATE/DELETE & DDL mutations, restricted PII column exports, SQL injection |
+| **Pillar 5: Enterprise Tool & Execution Guards** | [MCP Tool Security & Allowlist Guard](VOICE_MCP_TOOL_GUARD_EVAL.md) | `npm run eval:mcp` | Homoglyph/unpinned MCP tools, manifest/schema rug-pulls, description injection, annotation spoofing, SSRF & secret taint |
+
 ## What not to combine into one score
 
 Some measurements answer fundamentally different questions. Keep them visible as separate layers:
