@@ -126,6 +126,13 @@ const HARNESS_CATALOG = {
     headlineMetric: "privacy_policy_accuracy_pct",
     headlineLabel: "Privacy Policy Accuracy",
   },
+  approval: {
+    pillarId: "pillar_4",
+    order: 3,
+    title: "Financial & Dual-Control Approval Guard",
+    headlineMetric: "exact_decision_accuracy_pct",
+    headlineLabel: "Exact Decision Accuracy",
+  },
   messaging: {
     pillarId: "pillar_5",
     order: 1,

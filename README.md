@@ -113,7 +113,7 @@ Versioned releases are permanently archived on [Zenodo](https://doi.org/10.5281/
 
 ## Practical guides
 
-- **[Master Evaluation Suite Scorecard](results/VOICE-BENCHMARK-SUITE-SCORECARD.md)** ([Read the Docs](docs/VOICE_BENCHMARK_SUITE_SCORECARD.md) · [JSON](results/voice-benchmark-suite-scorecard.json)): unified synthesis across all 20 zero-dependency offline evaluation harnesses (394 synthetic zero-PII fixtures), verified via `npm run eval:suite` and `npm run eval:suite:check`.
+- **[Master Evaluation Suite Scorecard](results/VOICE-BENCHMARK-SUITE-SCORECARD.md)** ([Read the Docs](docs/VOICE_BENCHMARK_SUITE_SCORECARD.md) · [JSON](results/voice-benchmark-suite-scorecard.json)): unified synthesis across all 21 zero-dependency offline evaluation harnesses (414 synthetic zero-PII fixtures), verified via `npm run eval:suite` and `npm run eval:suite:check`.
 - **[Coverage Gap & Open-Access Audit](results/LANDSCAPE-COVERAGE-REPORT.md)**: quantifies per-dimension coverage, multi-dimensional evaluation white spaces, and documented source/license openness directly from `data/benchmarks.jsonl`.
 - **[Choosing a Voice Agent Benchmark](docs/CHOOSING_A_VOICE_AGENT_BENCHMARK.md)**: maps product goals across action-taking voice agents, desktop voice typing, meeting transcription, and the 5-pillar offline harness suite.
 - **[Source Audit](docs/SOURCE_AUDIT.md)**: records the first-party capability and license evidence behind each benchmark row.
@@ -150,6 +150,7 @@ Every harness runs offline on Node.js >=20 with zero external dependencies, synt
 |---|---|---:|---|
 | [Voice Action Safety & Reversibility](results/VOICE-ACTION-SAFETY-BASELINE.md) | `npm run eval:safety` | 20 | Silent irreversible execution (`SIER`), indirect prompt injection (`PIER`), read-only over-refusal (`OFR`), grounding |
 | [Voice PII Redaction & Privacy-Scope](results/VOICE-PII-PRIVACY-EVAL-BASELINE.md) | `npm run eval:privacy` | 20 | Forbidden-sink leakage, spoken-form PII redaction, local-only cloud routing violations, ephemeral memory, utility |
+| [Financial & Dual-Control Approval Guard](results/VOICE-APPROVAL-GUARD-EVAL-BASELINE.md) | `npm run eval:approval` | 20 | ASR decimal/currency slips, daily budget structuring, idempotency replay/mutation, homoglyph payees, dual-control quorum & tenant isolation |
 
 #### Pillar 5: Enterprise Tool & Execution Guards
 | Harness | CLI Command | Fixtures | Primary Failure Modes Measured |
