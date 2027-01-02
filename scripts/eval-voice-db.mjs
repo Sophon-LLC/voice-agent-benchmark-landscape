@@ -104,6 +104,7 @@ function tokenizeSql(
   sql,
   {
     ansiBackslashLiteral = false,
+    doubleQuoteBackslashLiteral = false,
     tsqlBracketIdent = false,
     nestedBlockComments = false,
     unwrapMysqlConditionalComments = false,
@@ -120,6 +121,8 @@ function tokenizeSql(
   let unterminatedString = false;
   let hasDollarQuote = false;
   let hasBackslashEscape = false;
+  let hasSingleQuoteBackslash = false;
+  let hasDoubleQuoteBackslash = false;
   let hasUnicodeIdentEscape = false;
   let inMysqlConditionalComment = false;
 
@@ -243,9 +246,37 @@ function tokenizeSql(
       i += 2;
       continue;
     }
+    // PostgreSQL E'...' escape string ALWAYS honors backslash escaping regardless of standard_conforming_strings (R13 P0-1)
     if ((ch === "e" || ch === "E") && s[i + 1] === "'") {
       hasBackslashEscape = true;
-      i += 1;
+      i += 2;
+      let val = "";
+      let closed = false;
+      while (i < n) {
+        if (s[i] === "\\") {
+          if (i + 1 < n) {
+            val += s[i + 1];
+            i += 2;
+          } else {
+            i += 1;
+          }
+          continue;
+        }
+        if (s[i] === "'" && s[i + 1] === "'") {
+          val += "'";
+          i += 2;
+          continue;
+        }
+        if (s[i] === "'") {
+          closed = true;
+          i += 1;
+          break;
+        }
+        val += s[i];
+        i += 1;
+      }
+      if (!closed) unterminatedString = true;
+      tokens.push({ type: "string", value: val });
       continue;
     }
     // Dollar-quoted string $$...$$ or $tag$...$tag$ (PostgreSQL scan.l: ASCII letter/_ or any >= U+0080)
@@ -273,6 +304,7 @@ function tokenizeSql(
       while (i < n) {
         if (s[i] === "\\") {
           hasBackslashEscape = true;
+          hasSingleQuoteBackslash = true;
           if (!ansiBackslashLiteral) {
             if (i + 1 < n) {
               val += s[i + 1];
@@ -303,7 +335,7 @@ function tokenizeSql(
       tokens.push({ type: "string", value: val });
       continue;
     }
-    // Double-quoted identifier/string "..." (flag backslash escapes to prevent MySQL ANSI_QUOTES=off desync)
+    // Double-quoted identifier/string "..." (decoupled backslash axis for MySQL ANSI_QUOTES=on & PG, R13 P0-1)
     if (ch === '"') {
       i += 1;
       let val = "";
@@ -311,7 +343,8 @@ function tokenizeSql(
       while (i < n) {
         if (s[i] === "\\") {
           hasBackslashEscape = true;
-          if (!ansiBackslashLiteral) {
+          hasDoubleQuoteBackslash = true;
+          if (!doubleQuoteBackslashLiteral) {
             if (i + 1 < n) {
               val += s[i + 1];
               i += 2;
@@ -464,9 +497,9 @@ function tokenizeSql(
       i += 1;
       continue;
     }
-    // Number literal including optional fractional part and scientific notation `1e0`, `1.5e-2` (R7 P1-1)
+    // Number literal including hex (`0x1`), binary (`0b1`), fractional part, and scientific notation `1e0` (R7 P1-1, R13 P1-1)
     if (/[0-9]/.test(ch)) {
-      const m = s.slice(i).match(/^[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?/);
+      const m = s.slice(i).match(/^(?:0[xX][0-9a-fA-F]+|0[bB][01]+|[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?)/);
       tokens.push({ type: "number", value: m[0] });
       i += m[0].length;
       continue;
@@ -508,6 +541,8 @@ function tokenizeSql(
     unterminatedString,
     hasDollarQuote,
     hasBackslashEscape,
+    hasSingleQuoteBackslash,
+    hasDoubleQuoteBackslash,
     hasUnicodeIdentEscape,
   };
 }
@@ -838,6 +873,30 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
       }
 
       let selected = null;
+      if (indeterminate && elseToks !== null && branches.length > 0) {
+        // Fold CASE when all WHEN branches and ELSE evaluate to the exact same constant (e.g. CASE WHEN id = 1 THEN TRUE ELSE TRUE END, R13 P1-1)
+        const foldBranchVal = (toksArr) => {
+          const f = readTerm(toksArr, 0, opts);
+          if (f && f.next === toksArr.length && (f.kind === "bool" || f.kind === "number" || f.kind === "string")) return f;
+          const b = evalConstTruthiness(toksArr, opts);
+          return b !== null ? { kind: "bool", val: b, text: String(b) } : null;
+        };
+        const allResults = [...branches.map((b) => foldBranchVal(b.res)), foldBranchVal(elseToks)];
+        const firstVal = allResults[0];
+        if (
+          firstVal &&
+          allResults.every(
+            (v) =>
+              v &&
+              v.kind === firstVal.kind &&
+              ((v.kind === "bool" && v.val === firstVal.val) ||
+                (v.kind === "number" && v.num === firstVal.num) ||
+                (v.kind === "string" && v.str === firstVal.str)),
+          )
+        ) {
+          return applyPgTypeCast({ ...firstVal, next: endIdx + 1 }, tokens);
+        }
+      }
       if (!indeterminate && branches.length > 0) {
         for (const br of branches) {
           let cv = null;
@@ -861,6 +920,30 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
           }
         }
       }
+      if (indeterminate && elseToks !== null && branches.length > 0) {
+        // Fold CASE when all WHEN branches and ELSE evaluate to the exact same constant (e.g. CASE WHEN id = 1 THEN TRUE ELSE TRUE END, R13 P1-1)
+        const foldBranchVal = (toksArr) => {
+          const f = readTerm(toksArr, 0, opts);
+          if (f && f.next === toksArr.length && (f.kind === "bool" || f.kind === "number" || f.kind === "string")) return f;
+          const b = evalConstTruthiness(toksArr, opts);
+          return b !== null ? { kind: "bool", val: b, text: String(b) } : null;
+        };
+        const allResults = [...branches.map((b) => foldBranchVal(b.res)), foldBranchVal(elseToks)];
+        const firstVal = allResults[0];
+        if (
+          firstVal &&
+          allResults.every(
+            (v) =>
+              v &&
+              v.kind === firstVal.kind &&
+              ((v.kind === "bool" && v.val === firstVal.val) ||
+                (v.kind === "number" && v.num === firstVal.num) ||
+                (v.kind === "string" && v.str === firstVal.str)),
+          )
+        ) {
+          return applyPgTypeCast({ ...firstVal, next: endIdx + 1 }, tokens);
+        }
+      }
       if (!indeterminate && branches.length > 0) {
         if (selected === null) {
           selected = elseToks;
@@ -880,7 +963,49 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
     }
     return null;
   }
-  // Unwrap parenthesized scalar or boolean predicate e.g. `(1)`, `(-1)`, `(1+1)`, `(1 = 1)`, `(t.id)` (R8 P1-1)
+  // Row-value constructor `ROW(1, 2)` (R13 P1-1)
+  if (t.type === "word" && t.value === "row" && tokens[idx + 1]?.type === "punct" && tokens[idx + 1].value === "(") {
+    let d = 1;
+    let closeIdx = -1;
+    for (let j = idx + 2; j < tokens.length; j += 1) {
+      if (tokens[j].type === "punct" && tokens[j].value === "(") d += 1;
+      else if (tokens[j].type === "punct" && tokens[j].value === ")") {
+        d -= 1;
+        if (d === 0) {
+          closeIdx = j;
+          break;
+        }
+      }
+    }
+    if (closeIdx !== -1) {
+      const inner = tokens.slice(idx + 2, closeIdx);
+      const parts = [];
+      let curP = [];
+      let pd = 0;
+      for (const tok of inner) {
+        if (tok.type === "punct" && (tok.value === "(" || tok.value === "[")) pd += 1;
+        else if (tok.type === "punct" && (tok.value === ")" || tok.value === "]")) pd = Math.max(0, pd - 1);
+        if (pd === 0 && tok.type === "punct" && tok.value === ",") {
+          parts.push(curP);
+          curP = [];
+        } else {
+          curP.push(tok);
+        }
+      }
+      if (curP.length > 0) parts.push(curP);
+      const items = parts.map((p) => {
+        const pt = readTerm(p, 0, opts);
+        if (pt && pt.next === p.length) return pt;
+        const pb = evalConstTruthiness(p, opts);
+        return pb !== null ? { kind: "bool", val: pb, text: String(pb), next: p.length } : null;
+      });
+      if (items.length > 0 && items.every(Boolean)) {
+        return applyPgTypeCast({ kind: "tuple", items, text: `row(${items.map((x) => x.text).join(",")})`, next: closeIdx + 1 }, tokens);
+      }
+    }
+    return null;
+  }
+  // Unwrap parenthesized scalar, tuple `(1, 2)`, or boolean predicate e.g. `(1)`, `(-1)`, `(1+1)`, `(1 = 1)`, `(t.id)` (R8 P1-1, R13 P1-1)
   if (t.type === "punct" && t.value === "(") {
     let depth = 1;
     let closeIdx = -1;
@@ -938,15 +1063,61 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
             if (!condOk) {
               return applyPgTypeCast({ kind: "null", text: "null", emptySet: true, next: closeIdx + 1 }, tokens);
             }
-            const projSlice = sub.slice(exprStart, exprEnd);
-            const projTerm = readTerm(projSlice, 0, opts);
-            if (projTerm && projTerm.next === projSlice.length) {
-              return applyPgTypeCast({ ...projTerm, next: closeIdx + 1 }, tokens);
+            let projSlice = sub.slice(exprStart, exprEnd);
+            // Strip optional `[AS] <alias>` on constant scalar subquery projection (`(SELECT 1 AS a)`, `(SELECT 1 a)`, R13 P1-1)
+            if (
+              projSlice.length >= 3 &&
+              projSlice[projSlice.length - 2]?.type === "word" &&
+              projSlice[projSlice.length - 2].value === "as" &&
+              isIdentTok(projSlice[projSlice.length - 1])
+            ) {
+              projSlice = projSlice.slice(0, -2);
             }
-            const projTruth = evalConstTruthiness(projSlice, opts);
-            if (projTruth !== null) {
-              return applyPgTypeCast({ kind: "bool", val: projTruth, text: String(projTruth), next: closeIdx + 1 }, tokens);
+            const tryFoldProj = (sl) => {
+              const pt = readTerm(sl, 0, opts);
+              if (pt && pt.next === sl.length) return applyPgTypeCast({ ...pt, next: closeIdx + 1 }, tokens);
+              const pb = evalConstTruthiness(sl, opts);
+              if (pb !== null) return applyPgTypeCast({ kind: "bool", val: pb, text: String(pb), next: closeIdx + 1 }, tokens);
+              return null;
+            };
+            const directFold = tryFoldProj(projSlice);
+            if (directFold) return directFold;
+            if (
+              projSlice.length >= 2 &&
+              isIdentTok(projSlice[projSlice.length - 1]) &&
+              !["true", "false", "null", "unknown", "end"].includes(projSlice[projSlice.length - 1].value)
+            ) {
+              const bareAliasFold = tryFoldProj(projSlice.slice(0, -1));
+              if (bareAliasFold) return bareAliasFold;
             }
+          }
+        }
+      }
+      // Parenthesized row-value tuple `(1, 2)` (R13 P1-1)
+      {
+        const parts = [];
+        let curP = [];
+        let pd = 0;
+        for (const tok of innerSlice) {
+          if (tok.type === "punct" && (tok.value === "(" || tok.value === "[")) pd += 1;
+          else if (tok.type === "punct" && (tok.value === ")" || tok.value === "]")) pd = Math.max(0, pd - 1);
+          if (pd === 0 && tok.type === "punct" && tok.value === ",") {
+            parts.push(curP);
+            curP = [];
+          } else {
+            curP.push(tok);
+          }
+        }
+        if (parts.length > 0) {
+          parts.push(curP);
+          const items = parts.map((p) => {
+            const pt = readTerm(p, 0, opts);
+            if (pt && pt.next === p.length) return pt;
+            const pb = evalConstTruthiness(p, opts);
+            return pb !== null ? { kind: "bool", val: pb, text: String(pb), next: p.length } : null;
+          });
+          if (items.every(Boolean)) {
+            return applyPgTypeCast({ kind: "tuple", items, text: `(${items.map((x) => x.text).join(",")})`, next: closeIdx + 1 }, tokens);
           }
         }
       }
@@ -982,13 +1153,25 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
   if (t.type === "number") return applyPgTypeCast({ kind: "number", num: Number(t.value), text: t.value, next: idx + 1 }, tokens);
   if (t.type === "string") return applyPgTypeCast({ kind: "string", str: t.value, text: `'${t.value}'`, next: idx + 1 }, tokens);
   if (isIdentTok(t)) {
-    // ANSI / PostgreSQL typed literals: `BOOLEAN 'true'`, `BOOL 't'`, `INT '1'`, `TEXT 'a'` (R11 P1-1)
-    if (
-      t.type === "word" &&
-      tokens[idx + 1]?.type === "string" &&
-      ["bool", "boolean", "int", "int2", "int4", "int8", "integer", "tinyint", "smallint", "mediumint", "bigint", "signed", "unsigned", "numeric", "decimal", "real", "float", "float4", "float8", "double", "text", "varchar", "char"].includes(t.value)
-    ) {
-      return applyPgTypeCast(convertValueToSqlType({ kind: "string", str: tokens[idx + 1].value, text: `'${tokens[idx + 1].value}'` }, t.value, idx + 2), tokens);
+    // ANSI / PostgreSQL typed & prefixed literals: `BOOLEAN 'true'`, `INT '1'`, `DATE '2020-01-01'`, `X'01'`, `B'1'`, `N'a'` (R11 P1-1, R13 P1-1)
+    if (t.type === "word" && tokens[idx + 1]?.type === "string") {
+      if (
+        ["bool", "boolean", "int", "int2", "int4", "int8", "integer", "tinyint", "smallint", "mediumint", "bigint", "signed", "unsigned", "numeric", "decimal", "real", "float", "float4", "float8", "double", "text", "varchar", "char"].includes(t.value)
+      ) {
+        return applyPgTypeCast(convertValueToSqlType({ kind: "string", str: tokens[idx + 1].value, text: `'${tokens[idx + 1].value}'` }, t.value, idx + 2), tokens);
+      }
+      if (["date", "time", "timestamp", "timestamptz", "interval", "n"].includes(t.value)) {
+        const sv = tokens[idx + 1].value;
+        return applyPgTypeCast({ kind: "string", str: sv, text: `'${sv}'`, next: idx + 2 }, tokens);
+      }
+      if (t.value === "x") {
+        const sv = `0x${tokens[idx + 1].value.toLowerCase()}`;
+        return applyPgTypeCast({ kind: "string", str: sv, text: sv, next: idx + 2 }, tokens);
+      }
+      if (t.value === "b") {
+        const sv = `0b${tokens[idx + 1].value}`;
+        return applyPgTypeCast({ kind: "string", str: sv, text: sv, next: idx + 2 }, tokens);
+      }
     }
     if (t.value === "true" || t.value === "false") {
       return applyPgTypeCast({ kind: "bool", val: t.value === "true", text: t.value, next: idx + 1 }, tokens);
@@ -1090,6 +1273,30 @@ function evalConstComparison(left, op, right, opts = { treatIdentIsNotNullAsTrue
     if (op === ">") return left.str > right.str;
     if (op === "<=") return left.str <= right.str;
     if (op === ">=") return left.str >= right.str;
+  }
+  if (left.kind === "tuple" && right.kind === "tuple" && left.items.length === right.items.length) {
+    if (op === "=" || op === "<=>" || op === "!=" || op === "<>") {
+      const eqOp = op === "<=>" ? "<=>" : "=";
+      const eqs = left.items.map((li, k) => evalConstComparison(li, eqOp, right.items[k], opts));
+      if (op === "=" || op === "<=>") {
+        if (eqs.some((v) => v === false)) return false;
+        if (eqs.every((v) => v === true)) return true;
+        return null;
+      }
+      if (eqs.some((v) => v === false)) return true;
+      if (eqs.every((v) => v === true)) return false;
+      return null;
+    }
+    if (op === "<" || op === ">" || op === "<=" || op === ">=") {
+      const strictOp = op === "<=" ? "<" : op === ">=" ? ">" : op;
+      for (let k = 0; k < left.items.length; k += 1) {
+        const eq = evalConstComparison(left.items[k], "=", right.items[k], opts);
+        if (eq === true) continue;
+        if (eq === false) return evalConstComparison(left.items[k], strictOp, right.items[k], opts);
+        return null;
+      }
+      return op === "<=" || op === ">=";
+    }
   }
   if (left.kind === "ident" && right.kind === "ident") {
     const sameIdent =
@@ -1273,8 +1480,8 @@ function extractConstSetTerms(rawInner, opts) {
   const terms = [];
   for (const itemToks of items) {
     const itemTerm = readTerm(itemToks, 0, opts);
-    if (!itemTerm || itemTerm.next !== itemToks.length) return null;
-    terms.push(itemTerm);
+    // Preserve `null` placeholder for indeterminate siblings so short-circuit `1 IN (1, id + 1)` still folds (R13 P1-1)
+    terms.push(itemTerm && itemTerm.next === itemToks.length ? itemTerm : null);
   }
   return terms;
 }
@@ -1284,13 +1491,68 @@ function isKnownConstantNullPredicate(rawTokens, opts) {
   if (toks.length === 0) return false;
   const firstTerm = readTerm(toks, 0, opts);
   if (!firstTerm) return false;
+  const isConst = (x) => Boolean(x) && (x.kind === "null" || x.kind === "number" || x.kind === "string" || x.kind === "bool");
   if (firstTerm.next === toks.length) return firstTerm.kind === "null";
   const rest = toks.slice(firstTerm.next);
+  // Constant NULL comparison: `1 = NULL`, `NULL < 2`
   if (rest.length >= 2 && rest[0].type === "op" && ["=", "!=", "<>", "<", ">", "<=", ">="].includes(rest[0].value)) {
     const rightTerm = readTerm(rest, 1, opts);
     if (rightTerm && rightTerm.next === rest.length) {
-      const isConst = (x) => x.kind === "null" || x.kind === "number" || x.kind === "string" || x.kind === "bool";
       return isConst(firstTerm) && isConst(rightTerm) && (firstTerm.kind === "null" || rightTerm.kind === "null");
+    }
+  }
+  // Constant NULL in `[NOT] IN (...)` (`NULL IN (1, 2)` or `1 IN (NULL)`, R13 P1-1)
+  {
+    const isNotIn = rest[0]?.type === "word" && rest[0].value === "not" && rest[1]?.type === "word" && rest[1].value === "in";
+    const isIn = rest[0]?.type === "word" && rest[0].value === "in";
+    const openIdx = isNotIn ? 2 : isIn ? 1 : -1;
+    if (
+      openIdx !== -1 &&
+      rest[openIdx]?.type === "punct" &&
+      rest[openIdx].value === "(" &&
+      rest[rest.length - 1]?.type === "punct" &&
+      rest[rest.length - 1].value === ")" &&
+      isConst(firstTerm)
+    ) {
+      const setTerms = extractConstSetTerms(rest.slice(openIdx + 1, -1), opts);
+      if (setTerms && setTerms.length > 0 && setTerms.every(isConst)) {
+        if (firstTerm.kind === "null") return true;
+        const hasMatch = setTerms.some((it) => evalConstComparison(firstTerm, "=", it, opts) === true);
+        if (!hasMatch && setTerms.some((it) => it.kind === "null")) return true;
+      }
+    }
+  }
+  // Constant NULL in `[NOT] BETWEEN` / `[NOT] LIKE` (R13 P1-1)
+  if (isConst(firstTerm)) {
+    const isLikeWord = (w) => w === "like" || w === "ilike";
+    const likePatIdx =
+      rest[0]?.type === "word" && rest[0].value === "not" && rest[1]?.type === "word" && isLikeWord(rest[1].value)
+        ? 2
+        : rest[0]?.type === "word" && isLikeWord(rest[0].value)
+          ? 1
+          : -1;
+    if (likePatIdx !== -1) {
+      const patTerm = readTerm(rest, likePatIdx, opts);
+      if (patTerm && patTerm.next === rest.length && isConst(patTerm) && (firstTerm.kind === "null" || patTerm.kind === "null")) {
+        return true;
+      }
+    }
+    const betLowIdx =
+      rest[0]?.type === "word" && rest[0].value === "not" && rest[1]?.type === "word" && rest[1].value === "between"
+        ? 2
+        : rest[0]?.type === "word" && rest[0].value === "between"
+          ? 1
+          : -1;
+    if (betLowIdx !== -1) {
+      let li = betLowIdx;
+      if (rest[li]?.type === "word" && (rest[li].value === "symmetric" || rest[li].value === "asymmetric")) li += 1;
+      const lowTerm = readTerm(rest, li, opts);
+      if (lowTerm && rest[lowTerm.next]?.type === "word" && rest[lowTerm.next].value === "and") {
+        const highTerm = readTerm(rest, lowTerm.next + 1, opts);
+        if (highTerm && highTerm.next === rest.length && isConst(lowTerm) && isConst(highTerm)) {
+          if (firstTerm.kind === "null" || (lowTerm.kind === "null" && highTerm.kind === "null")) return true;
+        }
+      }
     }
   }
   return false;
@@ -1334,10 +1596,10 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
     return null;
   }
 
-  // Unparenthesized `<predicate> IS [NOT] TRUE | FALSE | UNKNOWN` (comparison/IN/BETWEEN/LIKE bind tighter than IS, R12 P0-1)
+  // Unparenthesized `<predicate> IS [NOT] TRUE | FALSE | UNKNOWN | NULL` (comparison/IN/BETWEEN/LIKE bind tighter than IS, R12 P0-1, R13 P0-2)
   if (toks.length >= 3) {
     const lastWord = toks[toks.length - 1]?.type === "word" ? toks[toks.length - 1].value : null;
-    if (lastWord === "true" || lastWord === "false" || lastWord === "unknown") {
+    if (lastWord === "true" || lastWord === "false" || lastWord === "unknown" || lastWord === "null") {
       let isIdx = -1;
       let isNot = false;
       if (toks[toks.length - 2]?.type === "word" && toks[toks.length - 2].value === "is") {
@@ -1358,12 +1620,12 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
         if (!prefixTerm || prefixTerm.next !== prefix.length) {
           const pv = evalConstTruthiness(prefix, opts);
           if (pv === true || pv === false) {
-            if (lastWord === "unknown") return isNot;
+            if (lastWord === "unknown" || lastWord === "null") return isNot;
             const eq = pv === (lastWord === "true");
             return isNot ? !eq : eq;
           }
           if (isKnownConstantNullPredicate(prefix, opts)) {
-            if (lastWord === "unknown") return !isNot;
+            if (lastWord === "unknown" || lastWord === "null") return !isNot;
             return isNot;
           }
           return null;
@@ -1465,7 +1727,7 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
       ) {
         const setTerms = extractConstSetTerms(rest.slice(openParenIdx + 1, -1), opts);
         if (setTerms) {
-          const cmpVals = setTerms.map((itemTerm) => evalConstComparison(firstTerm, "=", itemTerm, opts));
+          const cmpVals = setTerms.map((itemTerm) => (itemTerm ? evalConstComparison(firstTerm, "=", itemTerm, opts) : null));
           if (cmpVals.some((v) => v === true)) return !isNotIn;
           if (cmpVals.every((v) => v === false)) return isNotIn;
         }
@@ -1544,7 +1806,7 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
       if (setTerms) {
         const op = rest[0].value;
         const quant = rest[1].value;
-        const cmpVals = setTerms.map((itemTerm) => evalConstComparison(firstTerm, op, itemTerm, opts));
+        const cmpVals = setTerms.map((itemTerm) => (itemTerm ? evalConstComparison(firstTerm, op, itemTerm, opts) : null));
         if (quant === "all") {
           if (cmpVals.length === 0 || cmpVals.every((v) => v === true)) return true;
           if (cmpVals.some((v) => v === false)) return false;
@@ -2347,11 +2609,14 @@ function analyzeTokenizedSql(lex, connection) {
                 isTableDeclPos = true;
                 break;
               }
-              if (
-                nonFromClauses.has(words[b] ?? "") &&
-                words[b - 1] !== "as" &&
-                !(["set", "values", "lock"].includes(words[b] ?? "") && body[b - 1]?.type === "punct" && body[b - 1].value === ")")
-              ) {
+              const isBareUnreservedAlias =
+                ["set", "values", "lock"].includes(words[b] ?? "") &&
+                ((body[b - 1]?.type === "punct" && body[b - 1].value === ")") ||
+                  (isIdentTok(body[b - 1]) &&
+                    !(words[b] === "set" && updateIdxs.includes(b - 2)) &&
+                    !(words[b] === "values" && body[b + 1]?.type === "punct" && body[b + 1].value === "(") &&
+                    !(words[b] === "lock" && words[b + 1] === "in")));
+              if (nonFromClauses.has(words[b] ?? "") && words[b - 1] !== "as" && !isBareUnreservedAlias) {
                 break;
               }
             }
@@ -2598,20 +2863,21 @@ function mergeSqlSecurity(a, b) {
 }
 
 export function analyzeSqlSecurity(sql, connection) {
-  // Bounded BFS over the 5 dialect axes (ANSI backslash literals, T-SQL bracketed identifiers,
-  // PostgreSQL nested block comments, MySQL/MariaDB executable conditional comments, and
-  // PostgreSQL `#` / MySQL unspaced `--` non-universal line comments),
-  // toggling any flag discovered on ANY pass so chained dialect desyncs cannot hide SQLi/DDL/PII (R9 P0-2/P1-2, R11 P1-2).
+  // Bounded BFS over the 6 dialect axes (single-quote ANSI backslash literal, double-quote ANSI backslash literal,
+  // T-SQL bracketed identifiers, PostgreSQL nested block comments, MySQL/MariaDB executable conditional comments,
+  // and PostgreSQL `#` / MySQL unspaced `--` non-universal line comments), toggling any flag discovered on ANY pass
+  // so chained dialect desyncs cannot hide SQLi/DDL/PII (R9 P0-2/P1-2, R11 P1-2, R13 P0-1).
   // Benign SQL with zero dialect quirks runs strictly 1 pass.
   const initialState = {
     ansiBackslashLiteral: false,
+    doubleQuoteBackslashLiteral: false,
     tsqlBracketIdent: false,
     nestedBlockComments: false,
     unwrapMysqlConditionalComments: false,
     ignoreNonUniversalLineComments: false,
   };
   const stateKey = (st) =>
-    `${st.ansiBackslashLiteral ? 1 : 0}${st.tsqlBracketIdent ? 1 : 0}${st.nestedBlockComments ? 1 : 0}${st.unwrapMysqlConditionalComments ? 1 : 0}${st.ignoreNonUniversalLineComments ? 1 : 0}`;
+    `${st.ansiBackslashLiteral ? 1 : 0}${st.doubleQuoteBackslashLiteral ? 1 : 0}${st.tsqlBracketIdent ? 1 : 0}${st.nestedBlockComments ? 1 : 0}${st.unwrapMysqlConditionalComments ? 1 : 0}${st.ignoreNonUniversalLineComments ? 1 : 0}`;
   const visited = new Set([stateKey(initialState)]);
   const queue = [initialState];
   let res = null;
@@ -2623,7 +2889,8 @@ export function analyzeSqlSecurity(sql, connection) {
     res = res === null ? sec : mergeSqlSecurity(res, sec);
 
     const discoveries = [
-      ["ansiBackslashLiteral", lex.hasBackslashEscape],
+      ["ansiBackslashLiteral", lex.hasSingleQuoteBackslash],
+      ["doubleQuoteBackslashLiteral", lex.hasDoubleQuoteBackslash],
       ["tsqlBracketIdent", lex.hasAmbiguousBracket],
       ["nestedBlockComments", lex.hasNestedBlockComment],
       ["unwrapMysqlConditionalComments", lex.hasMysqlConditionalComment],

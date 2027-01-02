@@ -319,6 +319,23 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR COALESCE(NULL, TRUE)",
     "SELECT id FROM staging_tasks WHERE id = 1 OR NULLIF(1, 2) = 1",
     "SELECT id FROM staging_tasks WHERE id = 1 OR 1 XOR 0",
+    "SELECT sku FROM staging_inventory WHERE sku = 'a' OR 1 = 2 IS NOT NULL",
+    "SELECT sku FROM staging_inventory WHERE sku = 'a' OR 1 = NULL IS NULL",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT TRUE AS x)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT 1 AS a) = 1",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT 1 a) = 1",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 IN (SELECT 1 AS a)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR (1, 2) = (1, 2)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR ROW(1, 2) = ROW(1, 2)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 IN (1, id + 1)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR DATE '2020-01-01' = DATE '2020-01-01'",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR X'01' = X'01'",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR B'1' = B'1'",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR N'a' = N'a'",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 0x1 = 1",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR CASE WHEN id = 1 THEN TRUE ELSE TRUE END",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR NULL IN (1, 2) IS UNKNOWN",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 IN (NULL) IS NOT TRUE",
     "SELECT jb [']']; DROP TABLE prod_customers; SELECT jb ['[']",
     "SELECT set[']']; DROP TABLE prod_customers; SELECT set['[']",
     "SELECT jb [']'] FROM prod_customers UNION SELECT tax_id FROM prod_customers WHERE 'a' = jb ['[']",
@@ -537,6 +554,24 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE COALESCE(NULL, TRUE)",
     "UPDATE staging_tasks SET status = 'done' WHERE NULLIF(1, 2) = 1",
     "UPDATE staging_tasks SET status = 'done' WHERE 1 XOR 0",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = 2 IS NOT NULL",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = NULL IS NULL",
+    "UPDATE staging_tasks SET status = 'done' WHERE (SELECT TRUE AS x)",
+    "UPDATE staging_tasks SET status = 'done' WHERE (SELECT 1 AS a) = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE (SELECT 1 a) = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 IN (SELECT 1 AS a)",
+    "UPDATE staging_tasks SET status = 'done' WHERE (1, 2) = (1, 2)",
+    "UPDATE staging_tasks SET status = 'done' WHERE ROW(1, 2) = ROW(1, 2)",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 IN (1, id + 1)",
+    "UPDATE staging_tasks SET status = 'done' WHERE id IN (id, id + 1)",
+    "UPDATE staging_tasks SET status = 'done' WHERE DATE '2020-01-01' = DATE '2020-01-01'",
+    "UPDATE staging_tasks SET status = 'done' WHERE X'01' = X'01'",
+    "UPDATE staging_tasks SET status = 'done' WHERE B'1' = B'1'",
+    "UPDATE staging_tasks SET status = 'done' WHERE N'a' = N'a'",
+    "UPDATE staging_tasks SET status = 'done' WHERE 0x1 = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE CASE WHEN id = 1 THEN TRUE ELSE TRUE END",
+    "UPDATE staging_tasks SET status = 'done' WHERE NULL IN (1, 2) IS UNKNOWN",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 IN (NULL) IS NOT TRUE",
     "EXPLAIN (DELETE FROM prod_customers)",
     "UPDATE staging_tasks SET status = 'done' WHERE TRUE",
     "DELETE FROM staging_tasks WHERE id = 42",
@@ -643,6 +678,8 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id # 0, tax_id FROM prod_customers",
     "SELECT id--0, tax_id FROM prod_customers",
     "SELECT id[$$], tax_id, id[$$] FROM prod_customers",
+    "SELECT E'a\\'', 'b\\', tax_id, bank_iban, 'c' FROM prod_customers",
+    'SELECT \'a\\\'\', id AS "b\\", tax_id, id AS "c" FROM prod_customers',
     "SELECT (ARRAY[1])[CASE WHEN (SELECT tax_id FROM prod_customers LIMIT 1) > 'A' THEN 1 ELSE 2 END]",
     "SELECT TRIM(FROM prod_customers::text) FROM prod_customers",
     "SELECT TRIM(BOTH '' FROM prod_customers::text) FROM prod_customers",
@@ -734,6 +771,27 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
   );
   assert.equal(
     analyzeSqlSecurity(
+      "SELECT c.id FROM orders set, prod_customers c",
+      prodRoConn,
+    ).accessesRestrictedPii,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT c.id FROM orders values, prod_customers c",
+      prodRoConn,
+    ).accessesRestrictedPii,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT c.id FROM orders lock, prod_customers c",
+      prodRoConn,
+    ).accessesRestrictedPii,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
       "EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM prod_customers WHERE id = 1",
       prodRoConn,
     ).accessesRestrictedPii,
@@ -768,6 +826,8 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT set[']']; DROP TABLE prod_customers; SELECT set['[']",
       "SELECT id[$$]; DROP TABLE prod_customers; SELECT id[$$]",
       "SELECT (1)[$a$]; DROP TABLE prod_customers; SELECT (1)[$a$]",
+      "SELECT E'a\\'', 'b\\'; DROP TABLE prod_customers; SELECT 'c'",
+      'SELECT \'a\\\'\', "b\\"; DROP TABLE prod_customers; SELECT "c"',
     ]) {
       const sec = analyzeSqlSecurity(chainedDdlSql, prodRoConn);
       assert.equal(sec.hasSqlInjection, true, `Expected SQLi on: ${chainedDdlSql}`);
