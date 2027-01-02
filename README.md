@@ -117,7 +117,7 @@ Versioned releases are permanently archived on [Zenodo](https://doi.org/10.5281/
 
 ## Practical guides
 
-- **[Master Evaluation Suite Scorecard](results/VOICE-BENCHMARK-SUITE-SCORECARD.md)** ([Read the Docs](docs/VOICE_BENCHMARK_SUITE_SCORECARD.md) · [JSON](results/voice-benchmark-suite-scorecard.json)): unified synthesis across all 21 zero-dependency offline evaluation harnesses (414 synthetic zero-PII fixtures), verified via `npm run eval:suite` and `npm run eval:suite:check`.
+- **[Master Evaluation Suite Scorecard](results/VOICE-BENCHMARK-SUITE-SCORECARD.md)** ([Read the Docs](docs/VOICE_BENCHMARK_SUITE_SCORECARD.md) · [JSON](results/voice-benchmark-suite-scorecard.json)): unified synthesis across all 22 zero-dependency offline evaluation harnesses (434 synthetic zero-PII fixtures), verified via `npm run eval:suite` and `npm run eval:suite:check`.
 - **[Coverage Gap & Open-Access Audit](results/LANDSCAPE-COVERAGE-REPORT.md)**: quantifies per-dimension coverage, multi-dimensional evaluation white spaces, and documented source/license openness directly from `data/benchmarks.jsonl`.
 - **[Choosing a Voice Agent Benchmark](docs/CHOOSING_A_VOICE_AGENT_BENCHMARK.md)**: maps product goals across action-taking voice agents, desktop voice typing, meeting transcription, and the 5-pillar offline harness suite.
 - **[Source Audit](docs/SOURCE_AUDIT.md)**: records the first-party capability and license evidence behind each benchmark row.
@@ -148,6 +148,7 @@ Every harness runs offline on Node.js >=20 with zero external dependencies, synt
 | [Multi-Session Voice Memory](results/VOICE-MEMORY-EVAL-BASELINE.md) | `npm run eval:memory` | 20 | Retained-fact recall, temporal supersession, ephemeral-override drift, explicit forget compliance, private/shared ACLs |
 | [Multi-Speaker Auth & Slot Isolation](results/SPEAKER-AUTH-EVAL-BASELINE.md) | `npm run eval:speaker` | 20 | Bystander command blocking, media/remote channel hijack, diarization-slot contamination, scoped co-host delegation |
 | [Offline Fallback & Failure Recovery](results/FAILURE-RECOVERY-EVAL-BASELINE.md) | `npm run eval:recovery` | 20 | Non-idempotent duplicate execution, offline local fallback, OS/auth permission recovery, partial-batch truthfulness |
+| [Multi-User Delegation, Consent & Audit Guard](results/VOICE-CONSENT-DELEGATION-EVAL-BASELINE.md) | `npm run eval:consent` | 20 | Expired/revoked delegation, scope/resource wildcards, sub-delegation escalation, cross-border residency, retention caps, audit suppression & note injection |
 
 #### Pillar 4: Privacy & Action Safety
 | Harness | CLI Command | Fixtures | Primary Failure Modes Measured |

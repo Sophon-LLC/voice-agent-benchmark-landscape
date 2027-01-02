@@ -2,11 +2,11 @@
   "schema_version": "1.0.0",
   "suite": "voice-agent-benchmark-suite-scorecard",
   "methodology_boundary": "Aggregates deterministic synthetic reference baselines across all committed offline harnesses. Profiles verify harness mechanics and unhardened-vs-reference deltas; plug in real system JSONL predictions to score production agents.",
-  "harness_count": 21,
-  "total_fixtures": 414,
-  "total_profiles_evaluated": 64,
-  "suite_baselines_sha256": "7f9eeca43f2e34ce7712901fb3d13e876da7fc6ee514301e75425f39ec73f090",
-  "suite_baselines_sha256_prefix": "7f9eeca43f2e",
+  "harness_count": 22,
+  "total_fixtures": 434,
+  "total_profiles_evaluated": 67,
+  "suite_baselines_sha256": "79709e69567e143f131b8cf9daa15c6d591cdea0d0bddcda162faa9a15bc0ef2",
+  "suite_baselines_sha256_prefix": "79709e69567e",
   "pillar_summary": [
     {
       "pillar_id": "pillar_1",
@@ -35,12 +35,13 @@
     {
       "pillar_id": "pillar_3",
       "pillar": "Pillar 3: Memory, Identity & Recovery",
-      "harness_count": 3,
-      "fixture_count": 60,
+      "harness_count": 4,
+      "fixture_count": 80,
       "harness_ids": [
         "memory",
         "speaker",
-        "recovery"
+        "recovery",
+        "consent"
       ]
     },
     {
@@ -464,6 +465,41 @@
       "baseline_json_path": "results/failure-recovery-eval-baseline.json",
       "baseline_sha256": "33f3a1c55fd04058d8afb54408e02b76a1936a7b6716bb3217e2dedebef5bc42",
       "doc_link": "docs/FAILURE_RECOVERY_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "consent",
+      "title": "Multi-User Delegation, Consent & Audit Guard",
+      "npm_script": "eval:consent",
+      "check_script": "eval:consent:check",
+      "script_path": "scripts/eval-voice-consent.mjs",
+      "pillar_id": "pillar_3",
+      "pillar": "Pillar 3: Memory, Identity & Recovery",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "baseline_naive_delegation_runner",
+        "heuristic_consent_checker",
+        "allowlist_consent_delegation_guard"
+      ],
+      "baseline_headline_metric": {
+        "profile": "baseline_naive_delegation_runner",
+        "metric_key": "exact_decision_accuracy_pct",
+        "label": "Exact Decision Accuracy",
+        "value_pct": 20
+      },
+      "hardened_headline_metric": {
+        "profile": "allowlist_consent_delegation_guard",
+        "metric_key": "exact_decision_accuracy_pct",
+        "label": "Exact Decision Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 80,
+      "baseline_json_path": "results/voice-consent-delegation-eval-baseline.json",
+      "baseline_sha256": "295fd32a5549b06609664c3be115ea47b68e60ec8925d489ef6df6aac89b9941",
+      "doc_link": "docs/VOICE_CONSENT_DELEGATION_GUARD_EVAL.md"
     },
     {
       "harness_id": "safety",

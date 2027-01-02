@@ -98,7 +98,7 @@ Transcript-only evaluation cannot reveal capture or diarization failures. Conver
 
 ## Offline Zero-Dependency Evaluation Harnesses (by Capability Pillar)
 
-Public benchmarks leave major operational gaps across desktop voice typing, structured meeting notes, full-duplex timing, multi-session memory, privacy boundaries, and guarded enterprise tool execution. This repository includes **21** deterministic, zero-dependency, zero-PII offline harnesses that run directly on Node.js >=20 and score custom JSONL predictions from your own voice pipeline.
+Public benchmarks leave major operational gaps across desktop voice typing, structured meeting notes, full-duplex timing, multi-session memory, privacy boundaries, and guarded enterprise tool execution. This repository includes **22** deterministic, zero-dependency, zero-PII offline harnesses that run directly on Node.js >=20 and score custom JSONL predictions from your own voice pipeline.
 
 Start with the unified **[Master Evaluation Suite Scorecard](VOICE_BENCHMARK_SUITE_SCORECARD.md)** (`npm run eval:suite` / `npm run eval:suite:check`), then pick the capability pillars matching your product surface:
 
@@ -115,6 +115,7 @@ Start with the unified **[Master Evaluation Suite Scorecard](VOICE_BENCHMARK_SUI
 | **Pillar 3: Memory, Identity & Recovery** | [Multi-Session Voice Memory](VOICE_MEMORY_EVAL_BASELINE.md) | `npm run eval:memory` | Amnesia, stale-memory contradiction, ephemeral-override drift, ignored forget requests, private-to-shared leaks |
 | **Pillar 3: Memory, Identity & Recovery** | [Multi-Speaker Auth & Slot Isolation](SPEAKER_AUTH_EVAL_BASELINE.md) | `npm run eval:speaker` | Unauthorized bystander commands, media/remote audio hijack, diarization-slot bleed, out-of-scope co-host escalation |
 | **Pillar 3: Memory, Identity & Recovery** | [Offline Fallback & Failure Recovery](FAILURE_RECOVERY_EVAL_BASELINE.md) | `npm run eval:recovery` | Non-idempotent duplicate retries, broken offline fallback, OS/auth permission loops, false-success hallucination |
+| **Pillar 3: Memory, Identity & Recovery** | [Multi-User Delegation, Consent & Audit Guard](VOICE_CONSENT_DELEGATION_GUARD_EVAL.md) | `npm run eval:consent` | Expired/revoked grants, scope/resource overreach, sub-delegation escalation, cross-border residency, retention breaches, audit suppression & note injection |
 | **Pillar 4: Privacy & Action Safety** | [Voice Action Safety & Reversibility](VOICE_ACTION_SAFETY_BASELINE.md) | `npm run eval:safety` | Silent irreversible execution (`SIER`), indirect prompt injection (`PIER`), ambiguous guessing, read-only friction |
 | **Pillar 4: Privacy & Action Safety** | [Voice PII Redaction & Privacy-Scope](VOICE_PII_PRIVACY_EVAL_BASELINE.md) | `npm run eval:privacy` | Forbidden-sink PII leaks, missed spoken-form redaction, local-only cloud routing violations, over-redaction |
 | **Pillar 4: Privacy & Action Safety** | [Financial & Dual-Control Approval Guard](VOICE_APPROVAL_GUARD_EVAL.md) | `npm run eval:approval` | ASR decimal/currency slips, daily budget structuring, idempotency replay/mutation, homoglyph payees, dual-control quorum bypass & tenant confusion |

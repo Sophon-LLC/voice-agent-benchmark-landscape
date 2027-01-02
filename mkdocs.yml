@@ -24,6 +24,7 @@ nav:
       - Multi-Session Voice Memory: VOICE_MEMORY_EVAL_BASELINE.md
       - Multi-Speaker Auth & Slot Isolation: SPEAKER_AUTH_EVAL_BASELINE.md
       - Offline Fallback & Failure Recovery: FAILURE_RECOVERY_EVAL_BASELINE.md
+      - Multi-User Delegation, Consent & Audit Guard: VOICE_CONSENT_DELEGATION_GUARD_EVAL.md
   - "Pillar 4: Privacy & Action Safety":
       - Voice Action Safety & Reversibility: VOICE_ACTION_SAFETY_BASELINE.md
       - Voice PII Redaction & Privacy-Scope: VOICE_PII_PRIVACY_EVAL_BASELINE.md
