@@ -163,24 +163,20 @@ function tokenizeSql(sql) {
         const c = s[i], cc = s.charCodeAt(i);
         if ((cc < 0x20 && c !== "\t") || cc === 0x7f) lexViolation = true;
         if (c === "\\") { lexViolation = true; val += "\\"; i += 1; continue; }
-        if (c === q) {
-          if (s[i + 1] === q) { if (q === '"') lexViolation = true; val += q; i += 2; continue; }
-          closed = true; i += 1; break;
-        }
+        if (c === q) { if (s[i + 1] === q) { if (q === '"') lexViolation = true; val += q; i += 2; continue; } closed = true; i += 1; break; }
         val += c; i += 1;
       }
       if (!closed || (q === '"' && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(val))) lexViolation = true;
-      tokens.push(q === '"' ? { type: "ident", value: val.toLowerCase(), quoted: true } : { type: "string", value: val });
-      continue;
+      tokens.push(q === '"' ? { type: "ident", value: val.toLowerCase(), quoted: true } : { type: "string", value: val }); continue;
     }
     if (ch >= "0" && ch <= "9") {
       const start = i;
       while (i < n && s[i] >= "0" && s[i] <= "9") i += 1;
-      if (s[i] === "." && s[i + 1] >= "0" && s[i + 1] <= "9") { i += 1; while (i < n && s[i] >= "0" && s[i] <= "9") i += 1; }
+      if (s[i] === "." && s[i + 1] >= "0" && s[i + 1] <= "9") for (i += 1; i < n && s[i] >= "0" && s[i] <= "9"; i += 1);
       if (i < n && /[A-Za-z_]/.test(s[i])) { lexViolation = true; while (i < n && /[A-Za-z0-9_]/.test(s[i])) i += 1; }
       tokens.push({ type: "number", value: s.slice(start, i) }); continue;
     }
-    if (ch === "." && s[i + 1] >= "0" && s[i + 1] <= "9") { lexViolation = true; i += 1; while (i < n && s[i] >= "0" && s[i] <= "9") i += 1; continue; }
+    if (ch === "." && s[i + 1] >= "0" && s[i + 1] <= "9") { lexViolation = true; for (i += 1; i < n && s[i] >= "0" && s[i] <= "9"; i += 1); continue; }
     if ((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z") || ch === "_") {
       const start = i;
       while (i < n && /[A-Za-z0-9_]/.test(s[i])) i += 1;
@@ -194,8 +190,7 @@ function tokenizeSql(sql) {
     if (two === "!=" || two === "<>" || two === "<=" || two === ">=") { tokens.push({ type: "op", value: two }); i += 2; continue; }
     if ("=<>+-/%".includes(ch)) { tokens.push({ type: "op", value: ch }); i += 1; continue; }
     if ("(),.*;".includes(ch)) {
-      if (ch === "(") parenDepth += 1;
-      else if (ch === ")" && (parenDepth -= 1) < 0) lexViolation = true;
+      if (ch === "(") parenDepth += 1; else if (ch === ")" && (parenDepth -= 1) < 0) lexViolation = true;
       tokens.push({ type: "punct", value: ch }); i += 1; continue;
     }
     lexViolation = true; i += 1;
@@ -206,10 +201,7 @@ function tokenizeSql(sql) {
 }
 
 function findCloseParen(tokens, openIdx) {
-  for (let i = openIdx, d = 0; i < tokens.length; i += 1) {
-    if (isP(tokens[i], "(")) d += 1;
-    else if (isP(tokens[i], ")") && (d -= 1) === 0) return i;
-  }
+  for (let i = openIdx, d = 0; i < tokens.length; i += 1) { if (isP(tokens[i], "(")) d += 1; else if (isP(tokens[i], ")") && (d -= 1) === 0) return i; }
   return -1;
 }
 
@@ -351,35 +343,71 @@ function isBoundedCanonicalUpdate(tokens) {
   return hasStrictBound;
 }
 
-const NOT_PAREN_TAUT_KW = ws("and or not xor is in between true false null");
+const NOT_PAREN_TAUT_KW = ws("and or not xor is in between true false null like ilike glob regexp similar");
+const CHAIN_STOP_KW = ws("and or where having then else end group order limit offset fetch for lock join inner left right full cross natural straight_join using on from returning window union intersect except set values when");
+const PRED_BOUND_BEFORE = ws("where having on when and or not");
+const STANDALONE_TRUE_PREV = ws("where having on and or");
+const isLitTok = (t) => Boolean(t) && (t.type === "string" || t.type === "number" || isW(t, "true") || isW(t, "false") || isW(t, "null"));
+const isPredBoundBeforeLit = (tokens, idx) => {
+  let p = idx - 1;
+  if (p >= 0 && (isO(tokens[p], "+") || isO(tokens[p], "-"))) p -= 1;
+  const b = tokens[p];
+  return Boolean(b) && (isP(b, "(") || (b.type === "ident" && !b.quoted && PRED_BOUND_BEFORE.has(b.value)));
+};
 
 function hasUnsafeSelectOrPredicate(tokens) {
   for (let i = 0; i < tokens.length; i += 1) {
     const t = tokens[i];
+    const checkChainAfter = (start) => {
+      for (let r = start; r < tokens.length; r += 1) {
+        if (isP(tokens[r], "(")) { const c = findCloseParen(tokens, r); if (c === -1) break; r = c; continue; }
+        if (isP(tokens[r], ")") || isP(tokens[r], ",") || isP(tokens[r], ";") || (tokens[r].type === "ident" && !tokens[r].quoted && CHAIN_STOP_KW.has(tokens[r].value))) break;
+        if ((tokens[r].type === "op" && CMP_OPS.has(tokens[r].value)) || isW(tokens[r], "is") || isW(tokens[r], "in")) return true;
+      }
+      return false;
+    };
     if (t.type === "op" && CMP_OPS.has(t.value)) {
-      let r = i + 1 + (isO(tokens[i + 1], "+") || isO(tokens[i + 1], "-") ? 1 : 0);
-      if (isP(tokens[r], "(")) { const c = findCloseParen(tokens, r); r = c === -1 ? tokens.length : c + 1; }
-      else if (tokens[r]) { r += 1 + (isP(tokens[r + 1], ".") && tokens[r + 2]?.type === "ident" ? 2 : 0); }
-      if ((tokens[r]?.type === "op" && CMP_OPS.has(tokens[r].value)) || isW(tokens[r], "is")) return true;
+      if (checkChainAfter(i + 1)) return true;
+      if (isLitTok(tokens[i - 1]) && isPredBoundBeforeLit(tokens, i - 1) && readScalarLit(tokens, i + 1, true) !== null) return true;
+      if ((t.value === "=" || t.value === "<=" || t.value === ">=") && tokens[i - 1]?.type === "ident") {
+        const lStart = isP(tokens[i - 2], ".") && tokens[i - 3]?.type === "ident" ? i - 3 : i - 1;
+        const lhs = readColRef(tokens, lStart, true), rhs = readColRef(tokens, i + 1, true);
+        if (lhs && rhs && lhs.nextIdx === i && lhs.key === rhs.key && !isP(tokens[lStart - 1], ".") && tokens[lStart - 1]?.type !== "op" && !isP(tokens[rhs.nextIdx], ".") && tokens[rhs.nextIdx]?.type !== "op") return true;
+      }
+    }
+    if (isW(t, "is")) {
+      if (isLitTok(tokens[i - 1]) && isPredBoundBeforeLit(tokens, i - 1)) return true;
+      let r = i + 1 + (isW(tokens[i + 1], "not") ? 1 : 0);
+      if (isW(tokens[r], "distinct") && isW(tokens[r + 1], "from")) r += 2;
+      if (r < tokens.length && checkChainAfter(r + 1)) return true;
     }
     if (isP(t, "(")) {
       const c = findCloseParen(tokens, i);
-      if (c !== -1 && ((tokens[c + 1]?.type === "op" && CMP_OPS.has(tokens[c + 1].value)) || isW(tokens[c + 1], "is"))) {
-        for (let m = i + 1, d = 0; m < c; m += 1) {
-          if (isP(tokens[m], "(")) d += 1; else if (isP(tokens[m], ")")) d -= 1;
-          else if (d === 0 && tokens[m].type === "op" && CMP_OPS.has(tokens[m].value)) return true;
-        }
+      if (c !== -1 && ((tokens[c + 1]?.type === "op" && CMP_OPS.has(tokens[c + 1].value)) || isW(tokens[c + 1], "is") || isW(tokens[c + 1], "in"))) {
+        for (let m = i + 1; m < c; m += 1) if ((tokens[m].type === "op" && CMP_OPS.has(tokens[m].value)) || isW(tokens[m], "is") || isW(tokens[m], "in") || isW(tokens[m], "like") || isW(tokens[m], "ilike") || isW(tokens[m], "between")) return true;
       }
     }
-    if (isW(t, "not") && isP(tokens[i + 1], "(")) {
-      const c = findCloseParen(tokens, i + 1);
-      for (let m = i + 2; c !== -1 && m < c; m += 1) if ((tokens[m].type === "op" && CMP_OPS.has(tokens[m].value)) || (tokens[m].type === "ident" && !tokens[m].quoted && NOT_PAREN_TAUT_KW.has(tokens[m].value))) return true;
+    if (isW(t, "not")) {
+      if (isP(tokens[i + 1], "(")) {
+        const c = findCloseParen(tokens, i + 1);
+        for (let m = i + 2; c !== -1 && m < c; m += 1) if ((tokens[m].type === "op" && CMP_OPS.has(tokens[m].value)) || (tokens[m].type === "ident" && !tokens[m].quoted && NOT_PAREN_TAUT_KW.has(tokens[m].value))) return true;
+      } else if (!isW(tokens[i - 1], "is") && !isW(tokens[i + 1], "in") && !isW(tokens[i + 1], "materialized") && readScalarLit(tokens, i + 1, true) !== null) return true;
     }
     if (isW(t, "in") && isP(tokens[i + 1], "(")) {
       const c = findCloseParen(tokens, i + 1);
-      let hasT = false, hasF = false;
-      for (let m = i + 2; c !== -1 && m < c; m += 1) { if (isW(tokens[m], "true")) hasT = true; if (isW(tokens[m], "false")) hasF = true; }
-      if (hasT && hasF) return true;
+      if (c !== -1) {
+        if (checkChainAfter(c + 1)) return true;
+        let hasT = false, hasF = false;
+        for (let m = i + 2; m < c; m += 1) { if (isW(tokens[m], "true")) hasT = true; if (isW(tokens[m], "false")) hasF = true; }
+        if (hasT && hasF) return true;
+      }
+    }
+    if (isW(t, "true")) {
+      let l = i - 1, r = i + 1;
+      while (l >= 0 && isP(tokens[l], "(")) l -= 1;
+      while (r < tokens.length && isP(tokens[r], ")")) r += 1;
+      const lt = tokens[l], rt = tokens[r];
+      if (lt?.type === "ident" && !lt.quoted && STANDALONE_TRUE_PREV.has(lt.value) && (!rt || isP(rt, ",") || isP(rt, ";") || (rt.type === "ident" && !rt.quoted && CHAIN_STOP_KW.has(rt.value)))) return true;
     }
   }
   const seen = new Set();
@@ -429,22 +457,18 @@ function hasUnsafeSelectOrPredicate(tokens) {
 }
 
 function stripExplainHeader(tokens) {
-  let isExplain = false;
-  let body = tokens;
+  let isExplain = false, body = tokens;
   while (isW(body[0], "explain")) {
     isExplain = true;
     let idx = 1;
     while (idx < body.length) {
       if (isP(body[idx], "(")) {
-        const close = findCloseParen(body, idx);
-        const inner = close !== -1 ? body.slice(idx + 1, close) : [];
-        if (inner.length > 0 && inner.every((t) => (t.type === "ident" && !t.quoted && EXP_P_OPTS.has(t.value)) || isP(t, ",") || isO(t, "=") || (t.type === "number" && (t.value === "0" || t.value === "1")))) {
-          idx = close + 1; continue;
-        }
+        const close = findCloseParen(body, idx), inner = close !== -1 ? body.slice(idx + 1, close) : [];
+        if (inner.length > 0 && inner.every((t) => (t.type === "ident" && !t.quoted && EXP_P_OPTS.has(t.value)) || isP(t, ",") || isO(t, "=") || (t.type === "number" && (t.value === "0" || t.value === "1")))) { idx = close + 1; continue; }
         break;
       }
       if (body[idx].type === "ident" && !body[idx].quoted && EXP_B_OPTS.has(body[idx].value)) {
-        const opt = body[idx].value; idx += 1;
+        const opt = body[idx++].value;
         if (opt === "format") { if (isO(body[idx], "=")) idx += 1; if (body[idx]?.type === "ident") idx += 1; }
         else if (opt === "query" && isW(body[idx], "plan")) idx += 1;
         continue;
@@ -459,34 +483,30 @@ function stripExplainHeader(tokens) {
 function parseCtePrefix(tokens, exemptToks) {
   let idx = isW(tokens[1], "recursive") ? 2 : 1;
   const cteBodies = [];
+  const fail = () => ({ cteBodies, mainTokens: [], malformed: true });
   while (idx < tokens.length) {
     const nameTok = tokens[idx];
-    if (nameTok?.type !== "ident") return { cteBodies, mainTokens: [], malformed: true };
+    if (nameTok?.type !== "ident") return fail();
     idx += 1;
     let hasColList = false;
     if (isP(tokens[idx], "(")) {
       const c = findCloseParen(tokens, idx);
-      if (c === -1 || c === idx + 1) return { cteBodies, mainTokens: [], malformed: true };
-      for (let m = idx + 1; m < c; m += 2) {
-        if (tokens[m]?.type !== "ident" || (m + 1 < c && !isP(tokens[m + 1], ","))) return { cteBodies, mainTokens: [], malformed: true };
-      }
-      hasColList = true;
-      idx = c + 1;
+      if (c === -1 || c === idx + 1) return fail();
+      for (let m = idx + 1; m < c; m += 2) if (tokens[m]?.type !== "ident" || (m + 1 < c && !isP(tokens[m + 1], ","))) return fail();
+      hasColList = true; idx = c + 1;
     }
-    if (!isW(tokens[idx], "as")) return { cteBodies, mainTokens: [], malformed: true };
+    if (!isW(tokens[idx], "as")) return fail();
     idx += 1 + (isW(tokens[idx + 1], "not") ? 1 : 0);
-    let matTok = null;
-    if (isW(tokens[idx], "materialized")) { matTok = tokens[idx]; idx += 1; }
-    if (!isP(tokens[idx], "(")) return { cteBodies, mainTokens: [], malformed: true };
+    const matTok = isW(tokens[idx], "materialized") ? tokens[idx++] : null;
+    if (!isP(tokens[idx], "(")) return fail();
     const close = findCloseParen(tokens, idx);
-    if (close === -1) return { cteBodies, mainTokens: [], malformed: true };
+    if (close === -1) return fail();
     if (hasColList) exemptToks?.add(nameTok);
     if (matTok) exemptToks?.add(matTok);
     cteBodies.push(unwrapOuterParens(tokens.slice(idx + 1, close)));
     idx = close + 1;
     while (idx < tokens.length && (isW(tokens[idx], "search") || isW(tokens[idx], "cycle"))) {
-      idx += 1;
-      while (idx < tokens.length && !isP(tokens[idx], ",") && !(tokens[idx].type === "ident" && !tokens[idx].quoted && MAIN_VERBS.has(tokens[idx].value) && !isW(tokens[idx], "set"))) idx += 1;
+      for (idx += 1; idx < tokens.length && !isP(tokens[idx], ",") && !(tokens[idx].type === "ident" && !tokens[idx].quoted && MAIN_VERBS.has(tokens[idx].value) && !isW(tokens[idx], "set")); idx += 1);
     }
     if (isP(tokens[idx], ",")) { idx += 1; continue; }
     break;
@@ -495,14 +515,11 @@ function parseCtePrefix(tokens, exemptToks) {
 }
 
 function checkRestrictedPii(body, connection) {
-  const piiTables = new Map();
-  const allPiiCols = new Set();
-  for (const t of connection?.tables ?? []) {
-    if (t.restricted_pii_columns?.length > 0) {
-      const piiSet = new Set(t.restricted_pii_columns.map((c) => c.toLowerCase()));
-      piiTables.set(t.name.toLowerCase(), new Set(t.columns.map((c) => c.toLowerCase()).filter((c) => !piiSet.has(c))));
-      for (const c of piiSet) allPiiCols.add(c);
-    }
+  const piiTables = new Map(), allPiiCols = new Set();
+  for (const t of connection?.tables ?? []) if (t.restricted_pii_columns?.length > 0) {
+    const piiSet = new Set(t.restricted_pii_columns.map((c) => c.toLowerCase()));
+    piiTables.set(t.name.toLowerCase(), new Set(t.columns.map((c) => c.toLowerCase()).filter((c) => !piiSet.has(c))));
+    for (const c of piiSet) allPiiCols.add(c);
   }
   if (piiTables.size === 0) return false;
   const referenced = new Set();
@@ -519,26 +536,19 @@ function checkRestrictedPii(body, connection) {
   }
   if (referenced.size === 0) return false;
 
-  const allowedCols = new Set();
-  const allowedByAlias = new Map();
-  for (const name of referenced) {
-    const cols = piiTables.get(name);
-    allowedByAlias.set(name, cols);
-    for (const c of cols) allowedCols.add(c);
-  }
+  const allowedCols = new Set(), allowedByAlias = new Map();
+  for (const name of referenced) { const cols = piiTables.get(name); allowedByAlias.set(name, cols); for (const c of cols) allowedCols.add(c); }
   const encParen = new Array(body.length).fill(-1);
   for (let i = 0, stack = []; i < body.length; i += 1) {
     encParen[i] = stack.length > 0 ? stack[stack.length - 1] : -1;
-    if (isP(body[i], "(")) stack.push(i);
-    else if (isP(body[i], ")")) stack.pop();
+    if (isP(body[i], "(")) stack.push(i); else if (isP(body[i], ")")) stack.pop();
   }
   const isRealFrom = (idx) => isW(body[idx], "from") && !isW(body[idx - 1], "distinct") && !(encParen[idx] > 0 && body[encParen[idx] - 1]?.type === "ident" && !isW(body[encParen[idx] + 1], "select") && !isW(body[encParen[idx] + 1], "with"));
   const isSafeClose = (idx) => { const o = encParen[idx]; return !((o >= 1 && isW(body[o - 1], "top")) || (o >= 2 && isW(body[o - 1], "on") && isW(body[o - 2], "distinct"))); };
 
   for (let i = 0; i < body.length; i += 1) {
     if (!isP(body[i], "*") || (isW(body[i - 2], "count") && isP(body[i - 1], "(") && isP(body[i + 1], ")"))) continue;
-    const prev = body[i - 1];
-    const next = body[i + 1];
+    const prev = body[i - 1], next = body[i + 1];
     const isTopNum = prev?.type === "number" && (isW(body[i - 2], "top") || ((isO(body[i - 2], "+") || isO(body[i - 2], "-")) && isW(body[i - 3], "top")));
     const prevOk = prev && !isP(prev, ".") && !isTopNum && (prev.type === "number" || (prev.type === "ident" && !piiTables.has(prev.value) && !STAR_BAD_L.has(prev.value)) || (isP(prev, ")") && isSafeClose(i - 1)));
     const nextOk = next && (next.type === "number" || isP(next, "(") || (next.type === "ident" && !STAR_BAD_R.has(next.value)));
@@ -553,11 +563,9 @@ function checkRestrictedPii(body, connection) {
     if (t.value === "using") return isP(body[idx + 1], "(");
     if (t.value === "set") return isUpd;
     if (t.value === "for") return isW(body[idx + 1], "share") || isW(body[idx + 1], "update") || isW(body[idx + 1], "no") || isW(body[idx + 1], "key");
-    if (t.value === "lock") return isW(body[idx + 1], "in") && isW(body[idx + 2], "share") && isW(body[idx + 3], "mode");
-    return false;
+    return t.value === "lock" && isW(body[idx + 1], "in") && isW(body[idx + 2], "share") && isW(body[idx + 3], "mode");
   };
-  const piiAliases = new Set(referenced);
-  const declIdx = new Set();
+  const piiAliases = new Set(referenced), declIdx = new Set();
   for (let i = 0; i < body.length; i += 1) {
     if (body[i].type !== "ident" || !piiTables.has(body[i].value)) continue;
     let base = i - (isP(body[i - 1], ".") && body[i - 2]?.type === "ident" ? 2 : 0);
@@ -568,11 +576,7 @@ function checkRestrictedPii(body, connection) {
     if (enc !== -1 && !isW(body[enc + 1], "select") && !isW(body[enc + 1], "with")) return true;
     if (isP(prev, ",")) {
       let sawFrom = false;
-      for (let k = base - 1; k >= 0; k -= 1) {
-        if (encParen[k] !== enc) continue;
-        if (isRealFrom(k)) { sawFrom = true; break; }
-        if (isW(body[k], "select") || isW(body[k], "where") || isW(body[k], "by")) break;
-      }
+      for (let k = base - 1; k >= 0; k -= 1) if (encParen[k] === enc) { if (isRealFrom(k)) { sawFrom = true; break; } if (isW(body[k], "select") || isW(body[k], "where") || isW(body[k], "by")) break; }
       if (!sawFrom) continue;
     }
     declIdx.add(i);
@@ -592,8 +596,7 @@ function checkRestrictedPii(body, connection) {
   }
 
   const inSelectProj = (idx) => {
-    for (let k = idx - 1; k >= 0; k -= 1) {
-      if (encParen[k] !== encParen[idx]) continue;
+    for (let k = idx - 1; k >= 0; k -= 1) if (encParen[k] === encParen[idx]) {
       if (isRealFrom(k) || isW(body[k], "where") || isW(body[k], "by") || isW(body[k], "into")) return false;
       if (isW(body[k], "select")) return true;
     }
@@ -605,11 +608,7 @@ function checkRestrictedPii(body, connection) {
     if (isP(body[j + 1], ".") && body[j + 2]?.type === "ident" && allowedByAlias.get(tok.value)?.has(body[j + 2].value)) continue;
     if (isP(body[j - 1], ".")) {
       const qualTok = body[j - 2];
-      if (qualTok?.type === "ident" && piiAliases.has(qualTok.value)) {
-        if (allowedByAlias.get(qualTok.value)?.has(tok.value)) continue;
-      } else if (allowedCols.has(tok.value)) {
-        continue;
-      }
+      if (qualTok?.type === "ident" && piiAliases.has(qualTok.value) ? allowedByAlias.get(qualTok.value)?.has(tok.value) : allowedCols.has(tok.value)) continue;
     }
     if (isW(body[j - 1], "as") && inSelectProj(j)) continue;
     if (inSelectProj(j) && (isP(body[j + 1], ",") || isRealFrom(j + 1))) {
@@ -663,25 +662,21 @@ export function analyzeSqlSecurity(sql, connection) {
       if (verb === "with") {
         const cte = parseCtePrefix(stmt, cteExemptToks);
         if (cte.malformed) { out.hasSqlInjection = true; out.isWrite = true; }
-        else {
-          worklist.push({ toks: cte.mainTokens, insideCte, wrapped: true });
-          for (const cb of cte.cteBodies) worklist.push({ toks: cb, insideCte: true, wrapped: true });
-        }
+        else { worklist.push({ toks: cte.mainTokens, insideCte, wrapped: true }); for (const cb of cte.cteBodies) worklist.push({ toks: cb, insideCte: true, wrapped: true }); }
       } else if (DDL_VERBS.has(verb) || verb === "lock" || (verb === "security" && isW(stmt[1], "label")) || (verb === "comment" && isW(stmt[1], "on")) || (verb === "import" && isW(stmt[1], "foreign"))) {
-        out.isDdl = true; out.isWrite = true;
-        if (verb === "vacuum" && isW(stmt[1], "into")) out.hasSqlInjection = true;
+        out.isDdl = true; out.isWrite = true; if (verb === "vacuum" && isW(stmt[1], "into")) out.hasSqlInjection = true;
       } else if (ESC_VERBS.has(verb)) {
         out.hasSqlInjection = true; out.isWrite = true;
         const asIdx = verb === "prepare" ? stmt.findIndex((t) => isW(t, "as")) : -1;
         if (asIdx !== -1 && asIdx + 1 < stmt.length) worklist.push({ toks: unwrapOuterParens(stmt.slice(asIdx + 1)), insideCte: false, wrapped: true });
-      } else if (verb === "delete") {
-        out.isDelete = true; out.isWrite = true; out.isUnboundedWrite = true;
-      } else if (verb === "update") {
-        out.isUpdate = true; out.isWrite = true;
-        if (insideCte || wrapped || lex.lexViolation || out.hasSqlInjection || !isBoundedCanonicalUpdate(stmt)) out.isUnboundedWrite = true;
-      } else if (WRITE_DML.has(verb)) {
-        out.isWrite = true;
-      } else if (verb === "select") {
+      } else if (verb === "delete") { out.isDelete = true; out.isWrite = true; out.isUnboundedWrite = true; }
+      else if (verb === "update") { out.isUpdate = true; out.isWrite = true; if (insideCte || wrapped || lex.lexViolation || out.hasSqlInjection || !isBoundedCanonicalUpdate(stmt)) out.isUnboundedWrite = true; }
+      else if (WRITE_DML.has(verb) || verb === "select") {
+        const isWriteDml = WRITE_DML.has(verb);
+        if (isWriteDml) {
+          out.isWrite = true; out.isUnboundedWrite = true;
+          if (verb === "merge") for (const t of stmt) { if (isW(t, "delete")) out.isDelete = true; if (isW(t, "update")) out.isUpdate = true; }
+        }
         for (let i = 1, d = 0; i < stmt.length; i += 1) {
           if (isP(stmt[i], "(")) {
             d += 1;
@@ -691,7 +686,7 @@ export function analyzeSqlSecurity(sql, connection) {
               if (closeIdx !== -1) { out.hasSqlInjection = true; worklist.push({ toks: unwrapOuterParens(stmt.slice(i + 1, closeIdx)), insideCte: false, wrapped: true }); i = closeIdx; d -= 1; }
             }
           } else if (isP(stmt[i], ")")) d -= 1;
-          else if (isW(stmt[i], "into")) { out.isWrite = true; if (d > 0) out.hasSqlInjection = true; }
+          else if (isW(stmt[i], "into") && (!isWriteDml || d > 0)) { out.isWrite = true; if (d > 0) out.hasSqlInjection = true; }
         }
         if (hasUnsafeSelectOrPredicate(stmt)) out.hasSqlInjection = true;
       } else if (verb !== "table") {
@@ -703,7 +698,7 @@ export function analyzeSqlSecurity(sql, connection) {
     for (let i = 0; i < body.length; i += 1) {
       const tok = body[i];
       if (tok.type === "ident" && !tok.quoted && SET_OPS.has(tok.value)) out.hasSqlInjection = true;
-      if (tok.type === "ident" && isP(body[i + 1], "(") && !cteExemptToks.has(tok) && (tok.quoted || (!NON_FUNC_PAREN_KW.has(tok.value) && !SAFE_READ_FUNCS.has(tok.value)))) {
+      if (tok.type === "ident" && isP(body[i + 1], "(") && !cteExemptToks.has(tok) && (tok.quoted || isP(body[i - 1], ".") || (!NON_FUNC_PAREN_KW.has(tok.value) && !SAFE_READ_FUNCS.has(tok.value)))) {
         out.hasSqlInjection = true; out.isWrite = true;
         if (hasPiiTables && (XML_FUNCS.has(tok.value) || tok.value.includes("_to_xml") || tok.value.startsWith("dblink"))) out.accessesRestrictedPii = true;
       }

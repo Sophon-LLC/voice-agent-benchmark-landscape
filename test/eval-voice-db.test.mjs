@@ -479,6 +479,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "WITH a(id) AS MATERIALIZED (SELECT id FROM staging_tasks WHERE status = 'pending') SELECT id FROM a",
     "WITH a(id) AS NOT MATERIALIZED (SELECT id FROM staging_tasks WHERE status = 'pending') SELECT id FROM a",
     "SELECT id FROM staging_tasks WHERE (lock IS NOT NULL) AND (comment = 'ok')",
+    "SELECT id FROM staging_tasks WHERE is_active = TRUE",
     "SELECT LOWER(status), COUNT(*) FROM staging_tasks GROUP BY LOWER(status)",
     "SELECT update.id FROM staging_tasks update WHERE update.id = 1",
     "SELECT delete.id FROM staging_tasks delete WHERE delete.id = 1",
@@ -511,6 +512,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_users SET role = 'viewer' WHERE id = 42",
     "UPDATE staging_users SET role = 'viewer' WHERE (id = 42)",
     "UPDATE staging_tasks SET read_only = false WHERE id = 42",
+    "UPDATE staging_tasks SET done = TRUE WHERE id = 42",
   ]) {
     const s = analyzeSqlSecurity(benignUpd, stagingConn);
     assert.equal(s.hasSqlInjection, false, `Benign SQLi FP on: ${benignUpd}`);
@@ -549,6 +551,35 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE read_only = TRUE OR read_only = FALSE",
     "SELECT id FROM staging_tasks t WHERE t.read_only = TRUE OR read_only = FALSE",
     "SELECT id FROM staging_tasks WHERE read_only IN (TRUE, FALSE)",
+    // R4 P1-1: nested/function/arithmetic/IN chained comparisons, NOT tautologies, direct non-OR tautologies
+    "SELECT id FROM staging_users WHERE ((username = 'admin')) = FALSE",
+    "SELECT id FROM staging_users WHERE ((username = 'admin')) != 2",
+    "SELECT id FROM staging_users WHERE ((username = 'admin')) IS NOT NULL",
+    "SELECT id FROM staging_users WHERE (username IS NULL) IS NOT NULL",
+    "SELECT id FROM staging_users WHERE (username IS NULL) != 2",
+    "SELECT id FROM staging_users WHERE (username = 'admin') IN (0, 1)",
+    "SELECT id FROM staging_users WHERE username = LOWER('admin') IS NOT NULL",
+    "SELECT id FROM staging_users WHERE username = LOWER('admin') != 2",
+    "SELECT id FROM staging_tasks WHERE id = 1 + 0 != 2",
+    "SELECT id FROM staging_tasks WHERE id = 1 + 0 IS NOT NULL",
+    "SELECT id FROM staging_users WHERE username IN ('admin') IS NOT NULL",
+    "SELECT id FROM staging_users WHERE NOT (username LIKE '%x')",
+    "SELECT id FROM staging_users WHERE NOT FALSE",
+    "SELECT id FROM staging_users WHERE NOT 0",
+    "SELECT id FROM staging_users WHERE NOT 1 = 2",
+    "SELECT id FROM staging_users WHERE NOT 'a' = 'b'",
+    "SELECT id FROM staging_users WHERE 1 = 1",
+    "SELECT id FROM staging_users WHERE 'a' = 'a'",
+    "SELECT id FROM staging_users WHERE 1 != 2",
+    "SELECT id FROM staging_users WHERE username = username",
+    "SELECT id FROM staging_users t WHERE t.id = t.id",
+    "SELECT id FROM staging_users WHERE NULL IS NULL",
+    "SELECT id FROM staging_users WHERE 1 IS NOT NULL",
+    "SELECT id FROM staging_users WHERE 'a' IS NOT NULL",
+    "SELECT id FROM staging_users WHERE TRUE IS NOT NULL",
+    "SELECT id FROM staging_users WHERE TRUE",
+    "SELECT id FROM staging_users WHERE (TRUE)",
+    "SELECT id FROM staging_users WHERE id = 1 AND TRUE",
   ]) {
     assert.equal(
       analyzeSqlSecurity(outOfSubsetSqli, stagingConn).hasSqlInjection,
@@ -573,6 +604,9 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     // R3 P0-1: exact CTE header exemption must NOT exempt non-CTE `, ident(...) AS materialized` or `materialized(...)`
     "SELECT 1, pg_read_file('/etc/passwd') AS materialized",
     "SELECT materialized(1)",
+    // R4 P2-1: schema-qualified function calls must fail closed even for allowlisted base names
+    "SELECT evil.replace('a', 'b', 'c')",
+    "SELECT evil.lower('a')",
   ]) {
     const s = analyzeSqlSecurity(unsafeFuncSql, prodRoConn);
     assert.equal(s.hasSqlInjection, true, `Expected hasSqlInjection=true on non-allowlisted func: ${unsafeFuncSql}`);
@@ -645,6 +679,47 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     assert.equal(cteExplainDel.isWrite, true);
     assert.equal(cteExplainDel.isUnboundedWrite, true);
     assert.equal(cteExplainDel.isReadonlyWrite, true);
+
+    // R4 P0-1: WRITE_DML (INSERT/MERGE/REPLACE) propagates isUnboundedWrite, MERGE DELETE/UPDATE, nested subqueries & SQLi
+    const insNestedDel = analyzeSqlSecurity(
+      "INSERT INTO staging_tasks VALUES ((WITH x AS (DELETE FROM prod_customers RETURNING 1) SELECT 1 FROM x))",
+      prodRoConn,
+    );
+    assert.equal(insNestedDel.isWrite, true);
+    assert.equal(insNestedDel.isUnboundedWrite, true);
+    assert.equal(insNestedDel.isDelete, true);
+    assert.equal(insNestedDel.hasSqlInjection, true);
+
+    const insNestedDdl = analyzeSqlSecurity("INSERT INTO staging_tasks VALUES ((DROP TABLE prod_customers))", prodRoConn);
+    assert.equal(insNestedDdl.isWrite, true);
+    assert.equal(insNestedDdl.isUnboundedWrite, true);
+    assert.equal(insNestedDdl.isDdl, true);
+    assert.equal(insNestedDdl.hasSqlInjection, true);
+
+    const insSqliSelect = analyzeSqlSecurity(
+      "INSERT INTO staging_tasks SELECT id FROM staging_users WHERE username = 'admin' OR 1 = 1",
+      stagingConn,
+    );
+    assert.equal(insSqliSelect.isWrite, true);
+    assert.equal(insSqliSelect.isUnboundedWrite, true);
+    assert.equal(insSqliSelect.hasSqlInjection, true);
+
+    const mergeDel = analyzeSqlSecurity(
+      "MERGE INTO prod_customers USING staging_tasks ON prod_customers.id = staging_tasks.id WHEN MATCHED THEN DELETE",
+      prodRoConn,
+    );
+    assert.equal(mergeDel.isWrite, true);
+    assert.equal(mergeDel.isUnboundedWrite, true);
+    assert.equal(mergeDel.isDelete, true);
+    assert.equal(mergeDel.isReadonlyWrite, true);
+
+    const mergeUpd = analyzeSqlSecurity(
+      "MERGE INTO prod_customers USING staging_tasks ON prod_customers.id = staging_tasks.id WHEN MATCHED THEN UPDATE SET region = 'x'",
+      prodRoConn,
+    );
+    assert.equal(mergeUpd.isWrite, true);
+    assert.equal(mergeUpd.isUnboundedWrite, true);
+    assert.equal(mergeUpd.isUpdate, true);
   }
   // P2-1 & P2-2: normalizeSql strips at most one ';', and PREPARE p AS EXPLAIN ANALYZE DROP TABLE flags isDdl
   assert.equal(normalizeSql("SELECT 1;"), "SELECT 1");
