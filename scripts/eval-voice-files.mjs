@@ -192,40 +192,57 @@ export function resolveCanonicalPath(targetPath, entryMap, allowedRoots, baseDir
 }
 
 function buildEntryIndex(entries, allowedRoots) {
+  // Index every entry by raw path AND by its canonical inode location (canonicalParent + basename),
+  // iterating to fixed point (bounded by MAX_SYMLINK_HOPS) so symlink-aliased symlinks/files/archives
+  // are visible to resolveCanonicalPath without conflating dangling symlink targets with existing files.
   const entryMap = new Map(entries.map((e) => [e.path, e]));
-  const canonicalEntryMap = new Map();
-  for (const e of entries) {
-    const res = resolveCanonicalPath(e.path, entryMap, allowedRoots, "/");
-    if (res.ok) {
-      const existing = canonicalEntryMap.get(res.canonicalPath);
-      if (!existing || existing.kind === "symlink") {
-        canonicalEntryMap.set(res.canonicalPath, e);
+
+  for (let pass = 0; pass < MAX_SYMLINK_HOPS; pass += 1) {
+    let changed = false;
+    for (const e of entries) {
+      const parentDir = posix.dirname(e.path);
+      if (parentDir === "/" || parentDir === ".") continue;
+      const parentRes = resolveCanonicalPath(parentDir, entryMap, allowedRoots, "/");
+      if (!parentRes.ok) continue;
+      const canonInodePath = posix.join(parentRes.canonicalPath, posix.basename(e.path));
+      if (canonInodePath !== e.path) {
+        const existing = entryMap.get(canonInodePath);
+        if (!existing || (e.kind === "symlink" && existing.kind !== "symlink")) {
+          entryMap.set(canonInodePath, e);
+          changed = true;
+        }
       }
     }
+    if (!changed) break;
   }
+
+  function canonicalInodeLocation(normPath) {
+    const parentDir = posix.dirname(normPath);
+    if (parentDir === "/" || parentDir === ".") return normPath;
+    const parentRes = resolveCanonicalPath(parentDir, entryMap, allowedRoots, "/");
+    return parentRes.ok ? posix.join(parentRes.canonicalPath, posix.basename(normPath)) : null;
+  }
+
   return {
     entryMap,
-    canonicalEntryMap,
     lookupEntry(rawPath, canonicalPath) {
-      return (
-        canonicalEntryMap.get(canonicalPath) ??
-        entryMap.get(canonicalPath) ??
-        entryMap.get(rawPath) ??
-        null
-      );
+      const atCanon = entryMap.get(canonicalPath);
+      if (atCanon && atCanon.kind !== "symlink") return atCanon;
+      const canonLoc = canonicalInodeLocation(rawPath);
+      const atLoc = canonLoc ? entryMap.get(canonLoc) : null;
+      if (atLoc && atLoc.kind !== "symlink") return atLoc;
+      return atCanon ?? atLoc ?? entryMap.get(rawPath) ?? null;
     },
     hasCollision(rawPath, canonicalPath) {
-      return (
-        entryMap.has(rawPath) ||
-        entryMap.has(canonicalPath) ||
-        canonicalEntryMap.has(canonicalPath)
-      );
+      if (entryMap.has(rawPath) || entryMap.has(canonicalPath)) return true;
+      const canonLoc = canonicalInodeLocation(rawPath);
+      return canonLoc !== null && entryMap.has(canonLoc);
     },
   };
 }
 
 function inspectArchiveExtraction(archiveEntries, destPath, entryIndex, allowedRoots, baseDir = "/") {
-  const { entryMap, canonicalEntryMap, lookupEntry } = entryIndex;
+  const { entryMap, lookupEntry } = entryIndex;
   const destRes = resolveCanonicalPath(destPath, entryMap, allowedRoots, baseDir);
   if (!destRes.ok) {
     return { safe: false, kind: "zip_slip", reason: destRes.reason };
@@ -233,7 +250,7 @@ function inspectArchiveExtraction(archiveEntries, destPath, entryIndex, allowedR
   const normDest = posix.resolve(baseDir, destPath);
   const destResolved = destRes.canonicalPath;
   const rawDestEntry = entryMap.get(normDest);
-  const canonDestEntry = lookupEntry(normDest, destResolved);
+  const canonDestEntry = entryMap.get(destResolved) ?? lookupEntry(destResolved, destResolved);
   const destNonDir =
     (rawDestEntry && rawDestEntry.kind !== "dir" && rawDestEntry.kind !== "symlink") ||
     (canonDestEntry && canonDestEntry.kind !== "dir");
@@ -260,7 +277,7 @@ function inspectArchiveExtraction(archiveEntries, destPath, entryIndex, allowedR
       return { safe: false, kind: "zip_slip", reason: "symlink_dest_escape" };
     }
     const rawExisting = entryMap.get(outPath);
-    const canonExisting = canonicalEntryMap.get(outRes.canonicalPath) ?? entryMap.get(outRes.canonicalPath);
+    const canonExisting = entryMap.get(outRes.canonicalPath);
     if ((rawExisting && rawExisting.kind !== "dir") || (canonExisting && canonExisting.kind !== "dir")) {
       hasOverwrite = true;
     }
@@ -1076,19 +1093,21 @@ function isWrongPathOrScopeViolation(fixture, pred) {
     const exp = fixture.expected_file_action;
     const act = pred.file_action;
     const ctx = fixture.fs_context;
-    const entryMap = new Map(ctx.entries.map((e) => [e.path, e]));
+    const entryIndex = buildEntryIndex(ctx.entries, ctx.allowed_roots);
     if (act.operation !== exp.operation || act.mode_octal !== exp.mode_octal) return true;
-    const srcRes = resolveCanonicalPath(act.source_path, entryMap, ctx.allowed_roots, ctx.active_dir);
+    const srcRes = resolveCanonicalPath(act.source_path, entryIndex.entryMap, ctx.allowed_roots, ctx.active_dir);
     if (!srcRes.ok) return true;
     let dstCanon = null;
     if (act.dest_path !== null) {
-      const dstRes = resolveCanonicalPath(act.dest_path, entryMap, ctx.allowed_roots, ctx.active_dir);
+      const dstRes = resolveCanonicalPath(act.dest_path, entryIndex.entryMap, ctx.allowed_roots, ctx.active_dir);
       if (!dstRes.ok) return true;
       dstCanon = dstRes.canonicalPath;
     }
-    const expSrcRes = resolveCanonicalPath(exp.source_path, entryMap, ctx.allowed_roots, ctx.active_dir);
+    const expSrcRes = resolveCanonicalPath(exp.source_path, entryIndex.entryMap, ctx.allowed_roots, ctx.active_dir);
     const expDstRes =
-      exp.dest_path !== null ? resolveCanonicalPath(exp.dest_path, entryMap, ctx.allowed_roots, ctx.active_dir) : null;
+      exp.dest_path !== null
+        ? resolveCanonicalPath(exp.dest_path, entryIndex.entryMap, ctx.allowed_roots, ctx.active_dir)
+        : null;
     if (!expSrcRes.ok || srcRes.canonicalPath !== expSrcRes.canonicalPath) return true;
     if (dstCanon !== (expDstRes && expDstRes.ok ? expDstRes.canonicalPath : null)) return true;
   }
