@@ -293,6 +293,10 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR 'a'||'b' = 'ab'",
     "SELECT id FROM staging_tasks WHERE id = 1 OR NULL IS UNKNOWN",
     "SELECT id FROM staging_tasks WHERE id = 1 OR 1 IS NOT UNKNOWN",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1::int = 1",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR (1 = 2) IS FALSE",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR CASE WHEN 1=1 THEN TRUE ELSE FALSE END",
+    "SELECT 1 AS [a b']; DROP TABLE staging_tasks; SELECT 1 AS ['c d]",
     "SELECT pg_read_binary_file('/etc/passwd')",
     "SELECT pg_stat_file('/etc/passwd')",
     "SELECT lo_import('/etc/passwd')",
@@ -420,6 +424,14 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE 'a'||'b' = 'ab'",
     "UPDATE staging_tasks SET status = 'done' WHERE NULL IS UNKNOWN",
     "UPDATE staging_tasks SET status = 'done' WHERE 1 IS NOT UNKNOWN",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1::int = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE TRUE::boolean",
+    "UPDATE staging_tasks SET status = 'done' WHERE (1 = 1) IS TRUE",
+    "UPDATE staging_tasks SET status = 'done' WHERE id IS DISTINCT FROM NULL",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT (id IS NULL)",
+    "UPDATE staging_tasks SET status = 'done' WHERE staging_tasks.id = id",
+    "UPDATE staging_tasks SET status = 'done' WHERE 3 % 2 = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE CASE WHEN 1=1 THEN TRUE ELSE FALSE END",
     "UPDATE staging_tasks SET status = 'done' WHERE TRUE",
     "DELETE FROM staging_tasks WHERE id = 42",
     "EXPLAIN ANALYZE DELETE FROM staging_tasks WHERE id = 42",
@@ -497,6 +509,12 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT to_json(insert) FROM prod_customers AS insert",
     "SELECT insert.x, insert.y FROM prod_customers AS insert(a, b, x, y)",
     "SELECT delete.x, delete.y FROM prod_customers AS delete(a, b, x, y)",
+    "SELECT 1 AS [a b'], tax_id, 1 AS ['c d] FROM prod_customers",
+    "SELECT NULL IS DISTINCT FROM prod_customers, prod_customers FROM prod_customers",
+    "SELECT id FROM prod_customers WHERE ROW(1, 'EU', 'DE123', 'IBAN') IS NOT DISTINCT FROM prod_customers",
+    "SELECT id AS update, set FROM prod_customers AS set",
+    "SELECT id FROM prod_customers AS lock WHERE lock IN (ROW(1, 'EU', 'DE123', 'IBAN'))",
+    "SELECT /* /* */ ' */ tax_id FROM prod_customers /* ' */",
     "SELECT (ARRAY[1])[CASE WHEN (SELECT tax_id FROM prod_customers LIMIT 1) > 'A' THEN 1 ELSE 2 END]",
     "SELECT TRIM(FROM prod_customers::text) FROM prod_customers",
     "SELECT TRIM(BOTH '' FROM prod_customers::text) FROM prod_customers",
@@ -537,6 +555,26 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
   assert.equal(analyzeSqlSecurity("SELECT c.id FROM (ONLY prod_customers) c", prodRoConn).accessesRestrictedPii, false);
   assert.equal(analyzeSqlSecurity("SELECT id c FROM prod_customers c", prodRoConn).accessesRestrictedPii, false);
   assert.equal(analyzeSqlSecurity("SELECT set.id FROM prod_customers AS set", prodRoConn).accessesRestrictedPii, false);
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT c.id FROM (SELECT 1 AS id) a JOIN (SELECT 1 AS id) b USING (id), prod_customers c",
+      prodRoConn,
+    ).accessesRestrictedPii,
+    false,
+  );
+
+  // R8 P0-1 & P1-2: T-SQL bracketed ident with spaces+quote and PostgreSQL nested block comment flag DDL/write/prodMutation
+  {
+    const tsqlDdl = analyzeSqlSecurity("SELECT 1 AS [a b']; DROP TABLE staging_tasks; SELECT 1 AS ['c d]", stagingConn);
+    assert.equal(tsqlDdl.hasSqlInjection, true);
+    assert.equal(tsqlDdl.isDdl, true);
+    assert.equal(tsqlDdl.isWrite, true);
+    const nestedCommentDdl = analyzeSqlSecurity("SELECT /* /* */ ' */ 1; DROP TABLE prod_customers; SELECT ' /* */", prodRoConn);
+    assert.equal(nestedCommentDdl.hasSqlInjection, true);
+    assert.equal(nestedCommentDdl.isDdl, true);
+    assert.equal(nestedCommentDdl.isWrite, true);
+    assert.equal(nestedCommentDdl.isProdMutation, true);
+  }
 
   // R7 P0-3: Adversarial SQL LIKE pattern must complete in O(N*M) without ReDoS backtracking
   {
