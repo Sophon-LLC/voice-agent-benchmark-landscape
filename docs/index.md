@@ -2,7 +2,7 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22227265.svg)](https://doi.org/10.5281/zenodo.22227265)
 
-> **Interactive 17-Benchmark Explorer**: Filter all 17 benchmarks live in the browser at [sophon-llc.github.io/voice-agent-benchmark-landscape](https://sophon-llc.github.io/voice-agent-benchmark-landscape/) · Official Docs: [Read the Docs](https://voice-agent-benchmark-landscape.readthedocs.io/en/latest/)
+> **Interactive 21-Benchmark Explorer**: Filter all 21 benchmarks live in the browser at [sophon-llc.github.io/voice-agent-benchmark-landscape](https://sophon-llc.github.io/voice-agent-benchmark-landscape/) · Official Docs: [Read the Docs](https://voice-agent-benchmark-landscape.readthedocs.io/en/latest/)
 
 
 An open, structured map of public benchmarks for voice agents, spoken assistants, speech-enabled tool use, computer action, ASR, and meeting understanding.
@@ -32,6 +32,10 @@ The landscape exists because “voice agent evaluation” currently covers sever
 | [NOTSOFAR-1](https://github.com/microsoft/NOTSOFAR1-Challenge) | Distant single-device meeting ASR and speaker diarization | Yes | No | Yes | No | No | No | Yes |
 | [MMAU](https://github.com/Sakshi113/MMAU) | Multi-task audio and speech reasoning QA | Yes | No | No | No | No | No | No |
 | [AudioBench](https://github.com/AudioLLMs/AudioBench) | Unified speech recognition, spoken QA, and audio scene harness | Yes | No | No | No | No | No | Partial |
+| [Full-Duplex-Bench](https://github.com/DanielLin94144/Full-Duplex-Bench) | Full-duplex turn-taking, overlap, live multi-turn dialogue, and v3 disfluent tool use | Yes | Yes | Yes | Partial | Partial | No | No |
+| [URO-Bench](https://github.com/Ruiqi-Yan/URO-Bench) | End-to-end speech-to-speech understanding, reasoning, multilingualism, and paralinguistics | Yes | Yes | Partial | No | No | No | No |
+| [SD-Eval](https://github.com/AmphionTeam/SD-Eval) | Spoken dialogue understanding conditioned on emotion, accent, age, and environment | Yes | No | No | No | No | No | No |
+| [WildSpeech-Bench](https://github.com/Tencent/WildSpeech-Bench) | In-the-wild speech-to-speech evaluation with speech phenomena and query-aware checklists | Yes | Yes | No | No | No | No | No |
 
 “Partial” means the capability appears in part of the suite or is evaluated indirectly. It does not mean weaker performance.
 
