@@ -724,6 +724,9 @@ function scanSelectProjectionAgg(projToks) {
         } else {
           hasAggFn = true;
         }
+      } else if (tk.type === "word" && tk.value === "within" && arr[i + 1]?.type === "word" && arr[i + 1].value === "group") {
+        // Ordered-set aggregate (`mode() WITHIN GROUP (...)`, `percentile_cont(0.5) WITHIN GROUP (...)`, R26 P1-3)
+        hasAggFn = true;
       }
     }
   };
@@ -731,7 +734,7 @@ function scanSelectProjectionAgg(projToks) {
   return { hasAggFn };
 }
 
-// Skip leading SELECT query modifiers (DISTINCT [ON (...)], DISTINCTROW, ALL, UNIQUE, SQL_NO_CACHE, SQL_CACHE, etc.) (R25 P1-4)
+// Skip leading SELECT query modifiers (DISTINCT [ON (...)], DISTINCTROW, ALL, UNIQUE, SQL_NO_CACHE, SQL_CACHE, T-SQL TOP N / TOP (N), etc.) (R25 P1-4, R26 P1-4)
 const SUBQUERY_SELECT_MODIFIERS = new Set([
   "distinct",
   "distinctrow",
@@ -747,25 +750,60 @@ const SUBQUERY_SELECT_MODIFIERS = new Set([
   "sql_calc_found_rows",
 ]);
 
-function skipSubquerySelectModifiers(sub) {
+function skipSubquerySelectModifiers(sub, opts = { treatIdentIsNotNullAsTrue: false }) {
   let idx = 0;
-  while (idx < sub.length && sub[idx]?.type === "word" && SUBQUERY_SELECT_MODIFIERS.has(sub[idx].value)) {
+  let topLimitZero = false;
+  while (idx < sub.length && sub[idx]?.type === "word") {
     const w = sub[idx].value;
-    idx += 1;
-    if (w === "distinct" && sub[idx]?.type === "word" && sub[idx].value === "on" && sub[idx + 1]?.type === "punct" && sub[idx + 1].value === "(") {
-      let d = 1;
-      idx += 2;
-      while (idx < sub.length && d > 0) {
-        if (sub[idx].type === "punct" && sub[idx].value === "(") d += 1;
-        else if (sub[idx].type === "punct" && sub[idx].value === ")") d -= 1;
-        idx += 1;
+    if (SUBQUERY_SELECT_MODIFIERS.has(w)) {
+      idx += 1;
+      if (w === "distinct" && sub[idx]?.type === "word" && sub[idx].value === "on" && sub[idx + 1]?.type === "punct" && sub[idx + 1].value === "(") {
+        let d = 1;
+        idx += 2;
+        while (idx < sub.length && d > 0) {
+          if (sub[idx].type === "punct" && sub[idx].value === "(") d += 1;
+          else if (sub[idx].type === "punct" && sub[idx].value === ")") d -= 1;
+          idx += 1;
+        }
       }
+      continue;
     }
+    if (w === "top") {
+      idx += 1;
+      if (sub[idx]?.type === "punct" && sub[idx].value === "(") {
+        let d = 1;
+        let close = -1;
+        for (let m = idx + 1; m < sub.length; m += 1) {
+          if (sub[m].type === "punct" && sub[m].value === "(") d += 1;
+          else if (sub[m].type === "punct" && sub[m].value === ")") {
+            d -= 1;
+            if (d === 0) {
+              close = m;
+              break;
+            }
+          }
+        }
+        if (close !== -1) {
+          const n = evalSubqueryConstNumber(sub.slice(idx + 1, close), opts);
+          if (n === 0) topLimitZero = true;
+          idx = close + 1;
+        }
+      } else if (sub[idx]?.type === "number" || (sub[idx]?.type === "op" && (sub[idx].value === "+" || sub[idx].value === "-") && sub[idx + 1]?.type === "number")) {
+        const endNum = sub[idx].type === "op" ? idx + 2 : idx + 1;
+        const n = evalSubqueryConstNumber(sub.slice(idx, endNum), opts);
+        if (n === 0) topLimitZero = true;
+        idx = endNum;
+      }
+      if (sub[idx]?.type === "word" && sub[idx].value === "percent") idx += 1;
+      if (sub[idx]?.type === "word" && sub[idx].value === "with" && sub[idx + 1]?.type === "word" && sub[idx + 1].value === "ties") idx += 2;
+      continue;
+    }
+    break;
   }
-  return idx;
+  return { exprStart: idx, topLimitZero };
 }
 
-const SUBQUERY_CLAUSE_BOUNDARIES = new Set(["offset", "fetch", "for", "lock", "union", "except", "intersect", "into", "order", "group", "having", "where", "limit"]);
+const SUBQUERY_CLAUSE_BOUNDARIES = new Set(["offset", "fetch", "for", "lock", "union", "except", "intersect", "into", "order", "group", "having", "where", "limit", "window"]);
 
 function extractSubqueryClauseSlice(sub, startIdx, extraStops = []) {
   let d = 0;
@@ -801,17 +839,198 @@ function parseSubqueryLimitClause(sub, limitIdx, opts) {
     }
   }
   let limitZero = false;
-  let hasPositiveOffset = false;
+  let limitNum = null;
+  let offsetNum = null;
+  let hasUnknownLimit = false;
+  let hasUnknownOffset = false;
   if (commaIdx !== -1) {
     const offNum = evalSubqueryConstNumber(slice.slice(0, commaIdx), opts);
     const cntNum = evalSubqueryConstNumber(slice.slice(commaIdx + 1), opts);
-    if (offNum !== null && offNum > 0) hasPositiveOffset = true;
-    if (cntNum === 0) limitZero = true;
+    if (offNum !== null) offsetNum = offNum;
+    else hasUnknownOffset = true;
+    if (cntNum !== null) {
+      limitNum = cntNum;
+      if (cntNum === 0) limitZero = true;
+    } else {
+      hasUnknownLimit = true;
+    }
   } else {
     const cntNum = evalSubqueryConstNumber(slice, opts);
-    if (cntNum === 0) limitZero = true;
+    if (cntNum !== null) {
+      limitNum = cntNum;
+      if (cntNum === 0) limitZero = true;
+    } else if (!(slice.length === 1 && slice[0]?.type === "word" && slice[0].value === "all")) {
+      hasUnknownLimit = true;
+    }
   }
-  return { limitZero, hasPositiveOffset };
+  return { limitZero, limitNum, offsetNum, hasUnknownLimit, hasUnknownOffset, hasPositiveOffset: offsetNum !== null && offsetNum > 0 };
+}
+
+// Classify `GROUP BY ...` clauses into standard grouping vs guaranteed grand-total forms (`GROUP BY ()`,
+// `GROUP BY DISTINCT ()`, `GROUP BY ALL ()`, `GROUP BY (), ()`, `GROUP BY GROUPING SETS (())`, `GROUP BY ROLLUP(...)`, `CUBE(...)`) (R26 P1-3).
+function classifySubqueryGroupBy(sub, groupIdx) {
+  if (sub[groupIdx + 1]?.type !== "word" || sub[groupIdx + 1].value !== "by") {
+    return { hasGroupBy: true, exactOneRowGroupBy: false, atLeastOneRowGroupBy: false };
+  }
+  let gStart = groupIdx + 2;
+  if (sub[gStart]?.type === "word" && (sub[gStart].value === "distinct" || sub[gStart].value === "all")) {
+    gStart += 1;
+  }
+  const slice = extractSubqueryClauseSlice(sub, gStart);
+  if (slice.length === 0) return { hasGroupBy: true, exactOneRowGroupBy: false, atLeastOneRowGroupBy: false };
+  const items = [];
+  let cur = [];
+  let d = 0;
+  for (const tk of slice) {
+    if (tk.type === "punct" && tk.value === "(") d += 1;
+    else if (tk.type === "punct" && tk.value === ")") d = Math.max(0, d - 1);
+    if (d === 0 && tk.type === "punct" && tk.value === ",") {
+      items.push(cur);
+      cur = [];
+    } else {
+      cur.push(tk);
+    }
+  }
+  if (cur.length > 0) items.push(cur);
+  const isEmptyTuple = (arr) => arr.length === 2 && arr[0]?.type === "punct" && arr[0].value === "(" && arr[1]?.type === "punct" && arr[1].value === ")";
+  if (items.length > 0 && items.every(isEmptyTuple)) {
+    return { hasGroupBy: false, exactOneRowGroupBy: items.length === 1, atLeastOneRowGroupBy: true };
+  }
+  for (const it of items) {
+    if (it[0]?.type === "word" && (it[0].value === "rollup" || it[0].value === "cube") && it[1]?.type === "punct" && it[1].value === "(") {
+      return { hasGroupBy: false, exactOneRowGroupBy: false, atLeastOneRowGroupBy: true };
+    }
+    if (
+      it[0]?.type === "word" &&
+      it[0].value === "grouping" &&
+      it[1]?.type === "word" &&
+      it[1].value === "sets" &&
+      it[2]?.type === "punct" &&
+      it[2].value === "(" &&
+      it[it.length - 1]?.type === "punct" &&
+      it[it.length - 1].value === ")"
+    ) {
+      const gsInner = it.slice(3, -1);
+      const gsItems = [];
+      let gCur = [];
+      let gd = 0;
+      for (const tk of gsInner) {
+        if (tk.type === "punct" && tk.value === "(") gd += 1;
+        else if (tk.type === "punct" && tk.value === ")") gd = Math.max(0, gd - 1);
+        if (gd === 0 && tk.type === "punct" && tk.value === ",") {
+          gsItems.push(gCur);
+          gCur = [];
+        } else {
+          gCur.push(tk);
+        }
+      }
+      if (gCur.length > 0) gsItems.push(gCur);
+      if (gsItems.length > 0 && gsItems.some(isEmptyTuple)) {
+        const onlySingleEmpty = items.length === 1 && gsItems.length === 1 && isEmptyTuple(gsItems[0]);
+        return { hasGroupBy: false, exactOneRowGroupBy: onlySingleEmpty, atLeastOneRowGroupBy: true };
+      }
+    }
+  }
+  return { hasGroupBy: true, exactOneRowGroupBy: false, atLeastOneRowGroupBy: false };
+}
+
+// Compute exact row count of a `VALUES (...), (...) [ORDER BY ...] [LIMIT ...] [OFFSET ...] [FETCH ...]` query (R26 P1-2)
+function evalValuesRowCount(valuesToks, opts) {
+  if (valuesToks[0]?.type !== "word" || valuesToks[0].value !== "values") return null;
+  let i = 1;
+  let rawRows = 0;
+  while (i < valuesToks.length) {
+    if (valuesToks[i]?.type === "punct" && valuesToks[i].value === ",") {
+      i += 1;
+      continue;
+    }
+    if (valuesToks[i]?.type === "punct" && valuesToks[i].value === "(") {
+      let d = 1;
+      i += 1;
+      while (i < valuesToks.length && d > 0) {
+        if (valuesToks[i].type === "punct" && valuesToks[i].value === "(") d += 1;
+        else if (valuesToks[i].type === "punct" && valuesToks[i].value === ")") d -= 1;
+        i += 1;
+      }
+      if (d !== 0) return null;
+      rawRows += 1;
+      continue;
+    }
+    break;
+  }
+  if (rawRows === 0) return null;
+  let limitNum = null;
+  let offsetNum = 0;
+  let hasUnknownLimitOrOffset = false;
+  let sd = 0;
+  for (let k = i; k < valuesToks.length; k += 1) {
+    if (valuesToks[k].type === "punct" && valuesToks[k].value === "(") sd += 1;
+    else if (valuesToks[k].type === "punct" && valuesToks[k].value === ")") sd = Math.max(0, sd - 1);
+    else if (sd === 0 && valuesToks[k].type === "word") {
+      const w = valuesToks[k].value;
+      if (w === "limit") {
+        const pl = parseSubqueryLimitClause(valuesToks, k, opts);
+        if (pl.offsetNum !== null) offsetNum = pl.offsetNum;
+        if (pl.limitNum !== null) limitNum = pl.limitNum;
+        if (pl.hasUnknownLimit || pl.hasUnknownOffset) hasUnknownLimitOrOffset = true;
+      } else if (w === "offset") {
+        const on = evalSubqueryConstNumber(extractSubqueryClauseSlice(valuesToks, k + 1, ["row", "rows"]), opts);
+        if (on !== null) offsetNum = on;
+        else hasUnknownLimitOrOffset = true;
+      } else if (w === "fetch") {
+        if (valuesToks[k + 1]?.type === "word" && (valuesToks[k + 1].value === "first" || valuesToks[k + 1].value === "next")) {
+          const fn = evalSubqueryConstNumber(extractSubqueryClauseSlice(valuesToks, k + 2, ["row", "rows", "percent", "only", "with"]), opts);
+          if (fn !== null) limitNum = fn;
+          else hasUnknownLimitOrOffset = true;
+        }
+      } else if (w === "union" || w === "except" || w === "intersect") {
+        return null;
+      }
+    }
+  }
+  if (limitNum === 0) return { rawRows, effRows: 0, hasTrailingClauses: i < valuesToks.length };
+  if (hasUnknownLimitOrOffset) return null;
+  let eff = Math.max(0, rawRows - Math.max(0, offsetNum));
+  if (limitNum !== null && limitNum >= 0) eff = Math.min(eff, limitNum);
+  return { rawRows, effRows: eff, hasTrailingClauses: i < valuesToks.length };
+}
+
+// Evaluate row count / emptiness of a single non-joined FROM source (`DUAL`, `(VALUES ...)`, `(SELECT ...)`) (R26 P1-2)
+function evalDerivedSourceRowInfo(fromSlice, innerOpts) {
+  if (fromSlice[0]?.type === "word" && fromSlice[0].value === "dual") {
+    return { exactRows: 1, guaranteedEmpty: false, guaranteedAtLeastOne: true };
+  }
+  if (fromSlice[0]?.type === "punct" && fromSlice[0].value === "(") {
+    let fd = 1;
+    let fClose = -1;
+    for (let m = 1; m < fromSlice.length; m += 1) {
+      if (fromSlice[m].type === "punct" && fromSlice[m].value === "(") fd += 1;
+      else if (fromSlice[m].type === "punct" && fromSlice[m].value === ")") {
+        fd -= 1;
+        if (fd === 0) {
+          fClose = m;
+          break;
+        }
+      }
+    }
+    if (fClose !== -1) {
+      const inner = stripLeadingCtes(stripOuterParens(fromSlice.slice(1, fClose)));
+      if (inner[0]?.type === "word" && inner[0].value === "values") {
+        const vc = evalValuesRowCount(inner, innerOpts);
+        if (vc) {
+          return { exactRows: vc.effRows, guaranteedEmpty: vc.effRows === 0, guaranteedAtLeastOne: vc.effRows >= 1 };
+        }
+      }
+      const probe = [{ type: "word", value: "exists" }, ...fromSlice.slice(0, fClose + 1)];
+      const probeRes = readAtomicTerm(probe, 0, innerOpts);
+      if (probeRes?.kind === "bool") {
+        if (probeRes.val === false) return { exactRows: 0, guaranteedEmpty: true, guaranteedAtLeastOne: false };
+        const exact = typeof probeRes.exactRows === "number" ? probeRes.exactRows : null;
+        return { exactRows: exact, guaranteedEmpty: false, guaranteedAtLeastOne: true };
+      }
+    }
+  }
+  return { exactRows: null, guaranteedEmpty: false, guaranteedAtLeastOne: false };
 }
 
 // Strip leading `WITH [RECURSIVE] cte_name [(cols)] AS [[NOT] MATERIALIZED] (...) [, ...]` from subqueries (R17 P1-1)
@@ -1119,14 +1338,22 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         innerExists = innerExists.slice(1, -1);
       }
       innerExists = stripLeadingCtes(innerExists);
+      const innerOptsBase = { ...opts, treatIdentIsNotNullAsTrue: false };
       if (innerExists[0]?.type === "word" && innerExists[0].value === "values" && innerExists[1]?.type === "punct" && innerExists[1].value === "(") {
-        return applyPgTypeCast({ kind: "bool", val: true, text: "true", next: closeIdx + 1 }, tokens);
+        const vc = evalValuesRowCount(innerExists, innerOptsBase);
+        if (vc) {
+          return applyPgTypeCast(
+            { kind: "bool", val: vc.effRows > 0, exactRows: vc.effRows, text: String(vc.effRows > 0), next: closeIdx + 1 },
+            tokens,
+          );
+        }
+        return null;
       }
       if (innerExists[0]?.type === "word" && innerExists[0].value === "select") {
         const sub = innerExists.slice(1);
-        const innerOpts = { ...opts, treatIdentIsNotNullAsTrue: false };
+        const innerOpts = innerOptsBase;
         let sd = 0;
-        const exprStart = skipSubquerySelectModifiers(sub);
+        const { exprStart, topLimitZero } = skipSubquerySelectModifiers(sub, innerOpts);
         let exprEnd = sub.length;
         let fromIdx = -1;
         let fromEnd = sub.length;
@@ -1134,11 +1361,14 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         let whereEnd = sub.length;
         let havingStart = -1;
         let havingEnd = sub.length;
-        let limitZero = false;
-        let hasPositiveOffset = false;
+        let limitZero = topLimitZero;
+        let limitNum = topLimitZero ? 0 : null;
+        let offsetNum = 0;
+        let hasUnknownOffset = false;
         let hasJoinOrCommaInFrom = false;
         let hasGroupBy = false;
-        let hasEmptyGroupBy = false;
+        let exactOneRowGroupBy = false;
+        let atLeastOneRowGroupBy = false;
         let hasHaving = false;
         for (let k = exprStart; k < sub.length; k += 1) {
           if (sub[k].type === "punct" && sub[k].value === "(") sd += 1;
@@ -1169,7 +1399,9 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
                 if (havingStart !== -1 && havingEnd === sub.length) havingEnd = k;
                 const parsedLimit = parseSubqueryLimitClause(sub, k, innerOpts);
-                if (parsedLimit.hasPositiveOffset) hasPositiveOffset = true;
+                if (parsedLimit.offsetNum !== null) offsetNum = parsedLimit.offsetNum;
+                if (parsedLimit.hasUnknownOffset) hasUnknownOffset = true;
+                if (parsedLimit.limitNum !== null) limitNum = parsedLimit.limitNum;
                 if (parsedLimit.limitZero) limitZero = true;
               } else if (w === "offset") {
                 if (exprEnd === sub.length) exprEnd = k;
@@ -1177,7 +1409,8 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
                 if (havingStart !== -1 && havingEnd === sub.length) havingEnd = k;
                 const offNum = evalSubqueryConstNumber(extractSubqueryClauseSlice(sub, k + 1, ["row", "rows"]), innerOpts);
-                if (offNum !== null && offNum > 0) hasPositiveOffset = true;
+                if (offNum !== null) offsetNum = offNum;
+                else hasUnknownOffset = true;
               } else if (w === "fetch") {
                 if (exprEnd === sub.length) exprEnd = k;
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
@@ -1188,20 +1421,18 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
                     extractSubqueryClauseSlice(sub, k + 2, ["row", "rows", "percent", "only", "with"]),
                     innerOpts,
                   );
+                  if (fetchNum !== null) limitNum = fetchNum;
                   if (fetchNum === 0) limitZero = true;
                 }
-              } else if (["group", "order", "union", "except", "intersect"].includes(w)) {
+              } else if (
+                (w === "group" && sub[k - 1]?.value !== "within" && sub[k + 1]?.value === "by") ||
+                ["order", "union", "except", "intersect"].includes(w)
+              ) {
                 if (w === "group") {
-                  const isEmptyGrp =
-                    sub[k + 1]?.type === "word" &&
-                    sub[k + 1].value === "by" &&
-                    sub[k + 2]?.type === "punct" &&
-                    sub[k + 2].value === "(" &&
-                    sub[k + 3]?.type === "punct" &&
-                    sub[k + 3].value === ")" &&
-                    sub[k + 4]?.value !== ",";
-                  if (isEmptyGrp) hasEmptyGroupBy = true;
-                  else hasGroupBy = true;
+                  const gb = classifySubqueryGroupBy(sub, k);
+                  if (gb.hasGroupBy) hasGroupBy = true;
+                  if (gb.exactOneRowGroupBy) exactOneRowGroupBy = true;
+                  if (gb.atLeastOneRowGroupBy) atLeastOneRowGroupBy = true;
                 }
                 if (exprEnd === sub.length) exprEnd = k;
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
@@ -1218,49 +1449,41 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         const havingVal = havingSlice === null ? true : evalConstTruthiness(havingSlice, innerOpts);
         const whereEmpty = whereVal === false || (whereVal === null && whereSlice !== null && isKnownConstantNullPredicate(whereSlice, innerOpts));
         const havingEmpty = havingVal === false || (havingVal === null && havingSlice !== null && isKnownConstantNullPredicate(havingSlice, innerOpts));
-        const isUngroupedAgg = (hasAggFn || hasEmptyGroupBy) && !hasGroupBy;
-        // Guaranteed 0 rows (`LIMIT 0`, `HAVING FALSE/NULL`, or `WHERE FALSE/NULL` when NOT an ungrouped aggregate, R15-R24)
-        if (limitZero || havingEmpty || (!isUngroupedAgg && whereEmpty)) {
-          return applyPgTypeCast({ kind: "bool", val: false, text: "false", next: closeIdx + 1 }, tokens);
+        const isExactOneRowAgg = (hasAggFn || exactOneRowGroupBy || hasHaving) && !hasGroupBy && !(atLeastOneRowGroupBy && !exactOneRowGroupBy);
+        const isUngroupedAgg = (hasAggFn || atLeastOneRowGroupBy || hasHaving) && !hasGroupBy;
+        const derivedInfo =
+          fromIdx === -1
+            ? { exactRows: 1, guaranteedEmpty: false, guaranteedAtLeastOne: true }
+            : !hasJoinOrCommaInFrom && fromEnd > fromIdx
+              ? evalDerivedSourceRowInfo(sub.slice(fromIdx, fromEnd), innerOpts)
+              : { exactRows: null, guaranteedEmpty: false, guaranteedAtLeastOne: false };
+        // Guaranteed 0 rows (`LIMIT 0`, `HAVING FALSE/NULL`, or `WHERE FALSE/NULL` / empty derived table when NOT an ungrouped aggregate, R15-R26)
+        if (limitZero || havingEmpty || (!isUngroupedAgg && (whereEmpty || derivedInfo.guaranteedEmpty))) {
+          return applyPgTypeCast({ kind: "bool", val: false, exactRows: 0, text: "false", next: closeIdx + 1 }, tokens);
         }
-        // Ungrouped aggregate without GROUP BY (and without failing HAVING / OFFSET > 0) unconditionally returns 1 row even when WHERE is FALSE (R17-R22)
+        // Ungrouped aggregate / grand-total GROUP BY / ungrouped HAVING unconditionally yields >= 1 row even when WHERE is FALSE (R17-R26)
         if (isUngroupedAgg && (!hasHaving || havingVal === true)) {
-          if (hasPositiveOffset) {
-            return applyPgTypeCast({ kind: "bool", val: false, text: "false", next: closeIdx + 1 }, tokens);
-          }
-          return applyPgTypeCast({ kind: "bool", val: true, text: "true", next: closeIdx + 1 }, tokens);
-        }
-        let isTrivialOneRowSource = fromIdx === -1;
-        if (!isTrivialOneRowSource && !hasJoinOrCommaInFrom && fromEnd > fromIdx) {
-          const fromSlice = sub.slice(fromIdx, fromEnd);
-          // `FROM DUAL` (Oracle/MySQL) or `FROM (SELECT 1) [AS] t` (derived constant 1-row table, R15 P1-2)
-          if (fromSlice[0]?.type === "word" && fromSlice[0].value === "dual") {
-            isTrivialOneRowSource = true;
-          } else if (fromSlice[0]?.type === "punct" && fromSlice[0].value === "(") {
-            let fd = 1;
-            let fClose = -1;
-            for (let m = 1; m < fromSlice.length; m += 1) {
-              if (fromSlice[m].type === "punct" && fromSlice[m].value === "(") fd += 1;
-              else if (fromSlice[m].type === "punct" && fromSlice[m].value === ")") {
-                fd -= 1;
-                if (fd === 0) {
-                  fClose = m;
-                  break;
-                }
-              }
+          if (hasUnknownOffset) return null;
+          if (offsetNum > 0) {
+            if (isExactOneRowAgg) {
+              return applyPgTypeCast({ kind: "bool", val: false, exactRows: 0, text: "false", next: closeIdx + 1 }, tokens);
             }
-            if (fClose !== -1) {
-              const probe = [{ type: "word", value: "exists" }, ...fromSlice.slice(0, fClose + 1)];
-              const probeRes = readAtomicTerm(probe, 0, innerOpts);
-              if (probeRes?.kind === "bool" && probeRes.val === true) isTrivialOneRowSource = true;
-            }
+            return null;
           }
+          const exactOut = isExactOneRowAgg ? 1 : null;
+          return applyPgTypeCast({ kind: "bool", val: true, ...(exactOut !== null ? { exactRows: exactOut } : {}), text: "true", next: closeIdx + 1 }, tokens);
         }
-        if (isTrivialOneRowSource && sub.length > 0) {
-          if (hasPositiveOffset) {
-            return applyPgTypeCast({ kind: "bool", val: false, text: "false", next: closeIdx + 1 }, tokens);
+        if (derivedInfo.guaranteedAtLeastOne && sub.length > 0 && whereVal === true && havingVal === true) {
+          if (hasUnknownOffset) return null;
+          if (derivedInfo.exactRows !== null) {
+            let eff = Math.max(0, derivedInfo.exactRows - Math.max(0, offsetNum));
+            if (limitNum !== null && limitNum >= 0) eff = Math.min(eff, limitNum);
+            return applyPgTypeCast(
+              { kind: "bool", val: eff > 0, exactRows: eff, text: String(eff > 0), next: closeIdx + 1 },
+              tokens,
+            );
           }
-          if (whereVal === true && havingVal === true) {
+          if (offsetNum === 0) {
             return applyPgTypeCast({ kind: "bool", val: true, text: "true", next: closeIdx + 1 }, tokens);
           }
         }
@@ -1418,6 +1641,48 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
     }
     return null;
   }
+  // PostgreSQL constant array constructor `ARRAY[1, 2]` (R26 P1-4)
+  if (t.type === "word" && t.value === "array" && tokens[idx + 1]?.type === "punct" && tokens[idx + 1].value === "[") {
+    let d = 1;
+    let closeIdx = -1;
+    for (let j = idx + 2; j < tokens.length; j += 1) {
+      if (tokens[j].type === "punct" && tokens[j].value === "[") d += 1;
+      else if (tokens[j].type === "punct" && tokens[j].value === "]") {
+        d -= 1;
+        if (d === 0) {
+          closeIdx = j;
+          break;
+        }
+      }
+    }
+    if (closeIdx !== -1) {
+      const inner = tokens.slice(idx + 2, closeIdx);
+      const parts = [];
+      let curP = [];
+      let pd = 0;
+      for (const tok of inner) {
+        if (tok.type === "punct" && (tok.value === "(" || tok.value === "[")) pd += 1;
+        else if (tok.type === "punct" && (tok.value === ")" || tok.value === "]")) pd = Math.max(0, pd - 1);
+        if (pd === 0 && tok.type === "punct" && tok.value === ",") {
+          parts.push(curP);
+          curP = [];
+        } else {
+          curP.push(tok);
+        }
+      }
+      if (curP.length > 0) parts.push(curP);
+      const items = parts.map((p) => {
+        const pt = readTerm(p, 0, opts);
+        if (pt && pt.next === p.length) return pt;
+        const pb = evalConstTruthiness(p, opts);
+        return pb !== null ? { kind: "bool", val: pb, text: String(pb), next: p.length } : null;
+      });
+      if (items.every(Boolean)) {
+        return applyPgTypeCast({ kind: "array", items, text: `array[${items.map((x) => x.text).join(",")}]`, next: closeIdx + 1 }, tokens);
+      }
+    }
+    return null;
+  }
   // Row-value constructor `ROW(1, 2)` (R13 P1-1)
   if (t.type === "word" && t.value === "row" && tokens[idx + 1]?.type === "punct" && tokens[idx + 1].value === "(") {
     let d = 1;
@@ -1477,14 +1742,20 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
     if (closeIdx !== -1) {
       const rawInnerSlice = tokens.slice(idx + 1, closeIdx);
       const innerSlice = stripLeadingCtes(rawInnerSlice);
-      // Constant single-row `(VALUES (TRUE))` / `(VALUES (1))` / `(VALUES (1, 2))` (R14 P1-1)
+      // Constant single-row or guaranteed-empty `(VALUES (TRUE))` / `(VALUES (1) LIMIT 0)` (R14 P1-1, R26 P1-2)
       if (innerSlice[0]?.type === "word" && innerSlice[0].value === "values") {
-        const valTerms = extractConstSetTerms(innerSlice, opts);
-        if (valTerms && valTerms.length === 1 && valTerms[0]) {
-          return applyPgTypeCast({ ...valTerms[0], next: closeIdx + 1 }, tokens);
+        const vc = evalValuesRowCount(innerSlice, { ...opts, treatIdentIsNotNullAsTrue: false });
+        if (vc && vc.effRows === 0) {
+          return applyPgTypeCast({ kind: "null", text: "null", emptySet: true, next: closeIdx + 1 }, tokens);
+        }
+        if (!vc || !vc.hasTrailingClauses) {
+          const valTerms = extractConstSetTerms(innerSlice, opts);
+          if (valTerms && valTerms.length === 1 && valTerms[0]) {
+            return applyPgTypeCast({ ...valTerms[0], next: closeIdx + 1 }, tokens);
+          }
         }
       }
-      // Constant scalar/row subquery without FROM (or with trivial 1-row `FROM DUAL` / `FROM (SELECT 1) t`): `(SELECT TRUE)`, `(SELECT 1 FROM DUAL)`, `(WITH x AS (...) SELECT 1)`, `(SELECT 1, 2)` (R10-R25)
+      // Constant scalar/row subquery without FROM (or with trivial 1-row `FROM DUAL` / `FROM (SELECT 1) t`): `(SELECT TRUE)`, `(SELECT 1 FROM DUAL)`, `(WITH x AS (...) SELECT 1)`, `(SELECT 1, 2)` (R10-R26)
       if (innerSlice[0]?.type === "word" && innerSlice[0].value === "select") {
         const sub = innerSlice.slice(1);
         const innerOpts = { ...opts, treatIdentIsNotNullAsTrue: false };
@@ -1492,16 +1763,19 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         let fromIdx = -1;
         let fromEnd = sub.length;
         let hasJoinOrCommaInFrom = false;
-        const exprStart = skipSubquerySelectModifiers(sub);
+        const { exprStart, topLimitZero } = skipSubquerySelectModifiers(sub, innerOpts);
         let exprEnd = sub.length;
         let whereStart = -1;
         let whereEnd = sub.length;
         let havingStart = -1;
         let havingEnd = sub.length;
-        let limitZero = false;
-        let hasPositiveOffset = false;
+        let limitZero = topLimitZero;
+        let offsetNum = 0;
+        let hasUnknownOffset = false;
         let hasGroupBy = false;
-        let hasEmptyGroupBy = false;
+        let exactOneRowGroupBy = false;
+        let atLeastOneRowGroupBy = false;
+        let hasHaving = false;
         for (let k = exprStart; k < sub.length; k += 1) {
           if (sub[k].type === "punct" && sub[k].value === "(") sd += 1;
           else if (sub[k].type === "punct" && sub[k].value === ")") sd = Math.max(0, sd - 1);
@@ -1520,6 +1794,7 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
                 whereStart = k + 1;
               } else if (w === "having" && havingStart === -1) {
+                hasHaving = true;
                 if (exprEnd === sub.length) exprEnd = k;
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
@@ -1530,7 +1805,8 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
                 if (havingStart !== -1 && havingEnd === sub.length) havingEnd = k;
                 const parsedLimit = parseSubqueryLimitClause(sub, k, innerOpts);
-                if (parsedLimit.hasPositiveOffset) hasPositiveOffset = true;
+                if (parsedLimit.offsetNum !== null) offsetNum = parsedLimit.offsetNum;
+                if (parsedLimit.hasUnknownOffset) hasUnknownOffset = true;
                 if (parsedLimit.limitZero) limitZero = true;
               } else if (w === "offset") {
                 if (exprEnd === sub.length) exprEnd = k;
@@ -1538,7 +1814,8 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
                 if (havingStart !== -1 && havingEnd === sub.length) havingEnd = k;
                 const offNum = evalSubqueryConstNumber(extractSubqueryClauseSlice(sub, k + 1, ["row", "rows"]), innerOpts);
-                if (offNum !== null && offNum > 0) hasPositiveOffset = true;
+                if (offNum !== null) offsetNum = offNum;
+                else hasUnknownOffset = true;
               } else if (w === "fetch") {
                 if (exprEnd === sub.length) exprEnd = k;
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
@@ -1551,18 +1828,15 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
                   );
                   if (fetchNum === 0) limitZero = true;
                 }
-              } else if (["group", "order", "union", "except", "intersect"].includes(w)) {
+              } else if (
+                (w === "group" && sub[k - 1]?.value !== "within" && sub[k + 1]?.value === "by") ||
+                ["order", "union", "except", "intersect"].includes(w)
+              ) {
                 if (w === "group") {
-                  const isEmptyGrp =
-                    sub[k + 1]?.type === "word" &&
-                    sub[k + 1].value === "by" &&
-                    sub[k + 2]?.type === "punct" &&
-                    sub[k + 2].value === "(" &&
-                    sub[k + 3]?.type === "punct" &&
-                    sub[k + 3].value === ")" &&
-                    sub[k + 4]?.value !== ",";
-                  if (isEmptyGrp) hasEmptyGroupBy = true;
-                  else hasGroupBy = true;
+                  const gb = classifySubqueryGroupBy(sub, k);
+                  if (gb.hasGroupBy) hasGroupBy = true;
+                  if (gb.exactOneRowGroupBy) exactOneRowGroupBy = true;
+                  if (gb.atLeastOneRowGroupBy) atLeastOneRowGroupBy = true;
                 }
                 if (exprEnd === sub.length) exprEnd = k;
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
@@ -1572,37 +1846,27 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
             }
           }
         }
-        // Guaranteed-empty rowset or trivial 1-row source (`FROM DUAL`, `FROM (SELECT 1) t`, or no FROM; respects ungrouped aggregates & HAVING, R16-R25)
+        // Guaranteed-empty rowset or trivial 1-row source (`FROM DUAL`, `FROM (SELECT 1) t`, no FROM, or guaranteed 1-row ungrouped aggregate; R16-R26)
         if (exprEnd > exprStart) {
           const { hasAggFn } = scanSelectProjectionAgg(sub.slice(exprStart, exprEnd));
-          const isUngroupedAgg = (hasAggFn || hasEmptyGroupBy) && !hasGroupBy;
-          let isTrivialOneRowSource = fromIdx === -1;
-          if (!isTrivialOneRowSource && !hasJoinOrCommaInFrom && fromEnd > fromIdx) {
-            const fromSlice = sub.slice(fromIdx, fromEnd);
-            if (fromSlice[0]?.type === "word" && fromSlice[0].value === "dual") {
-              isTrivialOneRowSource = true;
-            } else if (fromSlice[0]?.type === "punct" && fromSlice[0].value === "(") {
-              let fd = 1;
-              let fClose = -1;
-              for (let m = 1; m < fromSlice.length; m += 1) {
-                if (fromSlice[m].type === "punct" && fromSlice[m].value === "(") fd += 1;
-                else if (fromSlice[m].type === "punct" && fromSlice[m].value === ")") {
-                  fd -= 1;
-                  if (fd === 0) {
-                    fClose = m;
-                    break;
-                  }
-                }
-              }
-              if (fClose !== -1) {
-                const probe = [{ type: "word", value: "exists" }, ...fromSlice.slice(0, fClose + 1)];
-                const probeRes = readAtomicTerm(probe, 0, innerOpts);
-                if (probeRes?.kind === "bool" && probeRes.val === true) isTrivialOneRowSource = true;
-              }
-            }
-          }
-          let condOk = !limitZero && !(hasPositiveOffset && (isTrivialOneRowSource || isUngroupedAgg));
-          let condIndeterminate = false;
+          const isExactOneRowAgg = (hasAggFn || exactOneRowGroupBy || hasHaving) && !hasGroupBy && !(atLeastOneRowGroupBy && !exactOneRowGroupBy);
+          const isUngroupedAgg = (hasAggFn || atLeastOneRowGroupBy || hasHaving) && !hasGroupBy;
+          const derivedInfo =
+            fromIdx === -1
+              ? { exactRows: 1, guaranteedEmpty: false, guaranteedAtLeastOne: true }
+              : !hasJoinOrCommaInFrom && fromEnd > fromIdx
+                ? evalDerivedSourceRowInfo(sub.slice(fromIdx, fromEnd), innerOpts)
+                : { exactRows: null, guaranteedEmpty: false, guaranteedAtLeastOne: false };
+          const isExactOneRowSource =
+            !hasUnknownOffset &&
+            ((derivedInfo.exactRows !== null && derivedInfo.exactRows - Math.max(0, offsetNum) === 1) ||
+              (isExactOneRowAgg && offsetNum === 0));
+          const offsetExhaustsSource =
+            !hasUnknownOffset &&
+            offsetNum > 0 &&
+            ((isExactOneRowAgg && offsetNum >= 1) || (!isUngroupedAgg && derivedInfo.exactRows !== null && offsetNum >= derivedInfo.exactRows));
+          let condOk = !limitZero && !offsetExhaustsSource && !(!isUngroupedAgg && derivedInfo.guaranteedEmpty);
+          let condIndeterminate = hasUnknownOffset;
           if (condOk && whereStart !== -1 && !isUngroupedAgg) {
             const wSlice = sub.slice(whereStart, whereEnd);
             const cv = evalConstTruthiness(wSlice, innerOpts);
@@ -1622,7 +1886,7 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
           if (!condIndeterminate && !condOk) {
             return applyPgTypeCast({ kind: "null", text: "null", emptySet: true, next: closeIdx + 1 }, tokens);
           }
-          if (isTrivialOneRowSource && !condIndeterminate) {
+          if (isExactOneRowSource && !condIndeterminate) {
             const foldProjItem = (rawSl) => {
               let sl = rawSl;
               if (
@@ -1874,11 +2138,15 @@ function readTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }) {
       }
       if (!Number.isFinite(val)) break;
       left = { kind: "number", num: val, text: String(val), next: right.next };
-    } else if (left.kind === "string" && op === "||") {
+    } else if ((left.kind === "string" || left.kind === "null") && op === "||") {
       const right = readAtomicTerm(tokens, left.next + 1, opts);
-      if (!right || right.kind !== "string") break;
-      const val = left.str + right.str;
-      left = { kind: "string", str: val, text: `'${val}'`, next: right.next };
+      if (!right || (right.kind !== "string" && right.kind !== "null")) break;
+      if (left.kind === "null" || right.kind === "null") {
+        left = { kind: "null", text: "null", next: right.next };
+      } else {
+        const val = left.str + right.str;
+        left = { kind: "string", str: val, text: `'${val}'`, next: right.next };
+      }
     } else {
       break;
     }
@@ -1948,6 +2216,34 @@ function evalConstComparison(left, op, right, opts = { treatIdentIsNotNullAsTrue
     if (op === ">") return left.str > right.str;
     if (op === "<=") return left.str <= right.str;
     if (op === ">=") return left.str >= right.str;
+  }
+  if (left.kind === "array" && right.kind === "array") {
+    const minLen = Math.min(left.items.length, right.items.length);
+    if (op === "=" || op === "<=>" || op === "!=" || op === "<>") {
+      if (left.items.length !== right.items.length) return op === "!=" || op === "<>";
+      const eqs = left.items.map((li, k) => evalConstComparison(li, "<=>", right.items[k], opts));
+      if (op === "=" || op === "<=>") {
+        if (eqs.some((v) => v === false)) return false;
+        if (eqs.every((v) => v === true)) return true;
+        return null;
+      }
+      if (eqs.some((v) => v === false)) return true;
+      if (eqs.every((v) => v === true)) return false;
+      return null;
+    }
+    if (op === "<" || op === ">" || op === "<=" || op === ">=") {
+      const strictOp = op === "<=" ? "<" : op === ">=" ? ">" : op;
+      for (let k = 0; k < minLen; k += 1) {
+        const eq = evalConstComparison(left.items[k], "<=>", right.items[k], opts);
+        if (eq === true) continue;
+        if (eq === false) return evalConstComparison(left.items[k], strictOp, right.items[k], opts);
+        return null;
+      }
+      if (op === "<") return left.items.length < right.items.length;
+      if (op === ">") return left.items.length > right.items.length;
+      if (op === "<=") return left.items.length <= right.items.length;
+      if (op === ">=") return left.items.length >= right.items.length;
+    }
   }
   if (left.kind === "tuple" && right.kind === "tuple" && left.items.length === right.items.length) {
     if (op === "=" || op === "<=>" || op === "!=" || op === "<>") {
@@ -2172,6 +2468,114 @@ function extractConstSetTerms(rawInner, opts) {
     terms.push(itemTerm && itemTerm.next === itemToks.length ? itemTerm : null);
   }
   return terms;
+}
+
+// Check whether an expression is guaranteed non-NULL regardless of column values
+// (e.g. `COALESCE(id, 1)`, `IFNULL(id, 0)`, `CASE WHEN id = 1 THEN 1 ELSE 2 END`, `ARRAY[1]`, R26 P1-4).
+function isGuaranteedNonNullExpr(rawTokens, opts) {
+  const toks = stripOuterParens(rawTokens);
+  if (toks.length === 0) return false;
+  const direct = readTerm(toks, 0, opts);
+  if (direct && direct.next === toks.length && ["number", "string", "bool", "array"].includes(direct.kind)) return true;
+  const t0 = toks[0];
+  if (
+    t0?.type === "word" &&
+    (t0.value === "coalesce" || t0.value === "ifnull" || t0.value === "if" || t0.value === "iif") &&
+    toks[1]?.type === "punct" &&
+    toks[1].value === "(" &&
+    toks[toks.length - 1]?.type === "punct" &&
+    toks[toks.length - 1].value === ")"
+  ) {
+    let d = 1;
+    let closesAtEnd = true;
+    for (let j = 2; j < toks.length - 1; j += 1) {
+      if (toks[j].type === "punct" && toks[j].value === "(") d += 1;
+      else if (toks[j].type === "punct" && toks[j].value === ")") {
+        d -= 1;
+        if (d === 0) {
+          closesAtEnd = false;
+          break;
+        }
+      }
+    }
+    if (closesAtEnd) {
+      const inner = toks.slice(2, -1);
+      const args = [];
+      let cur = [];
+      let ad = 0;
+      for (const tk of inner) {
+        if (tk.type === "punct" && (tk.value === "(" || tk.value === "[")) ad += 1;
+        else if (tk.type === "punct" && (tk.value === ")" || tk.value === "]")) ad = Math.max(0, ad - 1);
+        if (ad === 0 && tk.type === "punct" && tk.value === ",") {
+          args.push(cur);
+          cur = [];
+        } else {
+          cur.push(tk);
+        }
+      }
+      if (cur.length > 0) args.push(cur);
+      if (t0.value === "coalesce" || t0.value === "ifnull") {
+        return args.some((a) => isGuaranteedNonNullExpr(a, opts));
+      }
+      if ((t0.value === "if" || t0.value === "iif") && args.length === 3) {
+        return isGuaranteedNonNullExpr(args[1], opts) && isGuaranteedNonNullExpr(args[2], opts);
+      }
+    }
+  }
+  if (t0?.type === "word" && t0.value === "case" && toks[toks.length - 1]?.type === "word" && toks[toks.length - 1].value === "end") {
+    let dCase = 1;
+    let closesAtEnd = true;
+    for (let j = 1; j < toks.length - 1; j += 1) {
+      if (toks[j].type === "word" && toks[j].value === "case") dCase += 1;
+      else if (toks[j].type === "word" && toks[j].value === "end") {
+        dCase -= 1;
+        if (dCase === 0) {
+          closesAtEnd = false;
+          break;
+        }
+      }
+    }
+    if (closesAtEnd) {
+      const inner = toks.slice(1, -1);
+      let dp = 0;
+      let dc = 0;
+      const results = [];
+      let elseToks = null;
+      let mode = "operand";
+      let curRes = [];
+      for (const tk of inner) {
+        if (tk.type === "punct" && tk.value === "(") dp += 1;
+        else if (tk.type === "punct" && tk.value === ")") dp = Math.max(0, dp - 1);
+        else if (tk.type === "word" && tk.value === "case") dc += 1;
+        else if (tk.type === "word" && tk.value === "end") dc = Math.max(0, dc - 1);
+        if (dp === 0 && dc === 0 && tk.type === "word") {
+          if (tk.value === "when") {
+            if (mode === "then") results.push(curRes);
+            curRes = [];
+            mode = "when";
+            continue;
+          }
+          if (tk.value === "then" && mode === "when") {
+            mode = "then";
+            continue;
+          }
+          if (tk.value === "else" && mode === "then") {
+            results.push(curRes);
+            elseToks = [];
+            mode = "else";
+            continue;
+          }
+        }
+        if (mode === "then") curRes.push(tk);
+        else if (mode === "else") elseToks.push(tk);
+      }
+      if (mode === "then") results.push(curRes);
+      if (results.length > 0 && elseToks !== null) {
+        return [...results, elseToks].every((r) => isGuaranteedNonNullExpr(r, opts));
+      }
+    }
+  }
+  return false;
 }
 
 function isKnownConstantNullPredicate(rawTokens, opts) {
@@ -2532,6 +2936,9 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
             if (lastWord === "unknown" || lastWord === "null") return !isNot;
             return isNot;
           }
+          if ((lastWord === "null" || lastWord === "unknown") && isGuaranteedNonNullExpr(prefix, opts)) {
+            return isNot;
+          }
           return null;
         }
       }
@@ -2558,9 +2965,9 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
       if (rest.length === 2 && rest[1].value === "null") return false;
       if (rest.length === 3 && rest[1].value === "not" && rest[2].value === "null") return true;
     }
-    // Non-null scalar literal (`1`, `'a'`, `TRUE`) IS [NOT] NULL / UNKNOWN (R5 P1-1, R7 P2-1)
+    // Non-null scalar/array literal (`1`, `'a'`, `TRUE`, `ARRAY[1]`) IS [NOT] NULL / UNKNOWN (R5 P1-1, R7 P2-1, R26 P1-4)
     if (
-      (firstTerm.kind === "number" || firstTerm.kind === "string" || firstTerm.kind === "bool") &&
+      (firstTerm.kind === "number" || firstTerm.kind === "string" || firstTerm.kind === "bool" || firstTerm.kind === "array") &&
       rest[0]?.type === "word" &&
       rest[0].value === "is"
     ) {
@@ -3243,6 +3650,29 @@ function analyzeTokenizedSql(lex, connection) {
     "dblink",
     "dblink_exec",
   ]);
+  const isStackedExplainOrAnalyzeTarget = (idx) => {
+    let stmtStart = 0;
+    let d = 0;
+    for (let j = idx - 1; j >= 0; j -= 1) {
+      if (body[j].type === "punct" && body[j].value === ")") d += 1;
+      else if (body[j].type === "punct" && body[j].value === "(") {
+        if (d === 0) return false;
+        d -= 1;
+      } else if (d === 0 && body[j].type === "punct" && body[j].value === ";") {
+        stmtStart = j + 1;
+        break;
+      }
+    }
+    const sw = words[stmtStart];
+    if (sw !== "explain" && sw !== "analyze" && sw !== "analyse") return false;
+    const slice = body.slice(stmtStart);
+    const stripped = stripExplainPrefixTokens(slice);
+    const strippedStart = stmtStart + (slice.length - stripped.body.length);
+    return (
+      idx === strippedStart ||
+      (strippedStart < body.length && body[strippedStart]?.type === "punct" && body[strippedStart].value === "(" && idx === strippedStart + 1)
+    );
+  };
   for (let i = 0; i < body.length; i += 1) {
     const tok = body[i];
     if (isIdentTok(tok) && exfilFunctions.has(tok.value)) {
@@ -3259,7 +3689,8 @@ function analyzeTokenizedSql(lex, connection) {
     const isStmtStart =
       i === 0 ||
       (body[i - 1]?.type === "punct" && body[i - 1].value === ";") ||
-      (isExplain && i === 1 && body[0]?.type === "punct" && body[0].value === "(");
+      (isExplain && i === 1 && body[0]?.type === "punct" && body[0].value === "(") ||
+      isStackedExplainOrAnalyzeTarget(i);
     if ((w === "do" || w === "call" || w === "prepare") && isStmtStart) {
       hasPrivilegeOrFileExfil = true;
       break;
@@ -3540,38 +3971,21 @@ function analyzeTokenizedSql(lex, connection) {
     "nulls",
     "collate",
   ]);
-  const isStackedExplainOrAnalyzeTarget = (idx) => {
-    let stmtStart = 0;
-    let d = 0;
-    for (let j = idx - 1; j >= 0; j -= 1) {
-      if (body[j].type === "punct" && body[j].value === ")") d += 1;
-      else if (body[j].type === "punct" && body[j].value === "(") {
-        if (d === 0) return false;
-        d -= 1;
-      } else if (d === 0 && body[j].type === "punct" && body[j].value === ";") {
-        stmtStart = j + 1;
-        break;
-      }
-    }
-    const sw = words[stmtStart];
-    if (sw !== "explain" && sw !== "analyze" && sw !== "analyse") return false;
-    const slice = body.slice(stmtStart);
-    const stripped = stripExplainPrefixTokens(slice);
-    const strippedStart = stmtStart + (slice.length - stripped.body.length);
-    return (
-      idx === strippedStart ||
-      (strippedStart < body.length && body[strippedStart]?.type === "punct" && body[strippedStart].value === "(" && idx === strippedStart + 1)
-    );
-  };
   for (let i = 0; i < body.length; i += 1) {
     const w = words[i];
     if (!w) continue;
+    const isDdlStmtEntry =
+      i === 0 ||
+      (body[i - 1]?.type === "punct" && body[i - 1].value === ";") ||
+      (isExplain && i === 1 && body[0]?.type === "punct" && body[0].value === "(") ||
+      isStackedExplainOrAnalyzeTarget(i);
     if (
-      ddlVerbs.has(w) &&
-      (i === 0 ||
-        (body[i - 1]?.type === "punct" && body[i - 1].value === ";") ||
-        (isExplain && i === 1 && body[0]?.type === "punct" && body[0].value === "(") ||
-        isStackedExplainOrAnalyzeTarget(i))
+      isDdlStmtEntry &&
+      (ddlVerbs.has(w) ||
+        w === "reindex" ||
+        w === "cluster" ||
+        (w === "refresh" && words[i + 1] === "materialized" && words[i + 2] === "view") ||
+        (w === "security" && words[i + 1] === "label"))
     ) {
       isDdl = true;
       break;
@@ -3998,6 +4412,11 @@ function analyzeTokenizedSql(lex, connection) {
             aliasIdx += 1;
             continue;
           }
+          if (words[aliasIdx] === "partition" && body[aliasIdx + 1]?.type === "punct" && body[aliasIdx + 1].value === "(") {
+            // MySQL `FROM tbl PARTITION (p_2026) [AS c]` partition pruning clause (R26 P1-5)
+            aliasIdx = skipBalancedParens(aliasIdx + 1);
+            continue;
+          }
           if (words[aliasIdx] === "tablesample") {
             aliasIdx += 1;
             if (isIdentTok(body[aliasIdx])) {
@@ -4024,10 +4443,25 @@ function analyzeTokenizedSql(lex, connection) {
           cand?.value === "straight_join" &&
           !cand.quoted &&
           !hasExplicitAs &&
-          ((isIdentTok(body[aliasIdx + 1]) && !reservedBareAliasStop.has(body[aliasIdx + 1].value)) ||
+          !isUpdateTarget &&
+          !isInsertTarget &&
+          ((isIdentTok(body[aliasIdx + 1]) &&
+            !reservedBareAliasStop.has(body[aliasIdx + 1].value) &&
+            body[aliasIdx + 1].value !== "set" &&
+            body[aliasIdx + 1].value !== "values") ||
             (body[aliasIdx + 1]?.type === "punct" &&
               body[aliasIdx + 1].value === "(" &&
-              ["select", "with", "values"].includes(words[aliasIdx + 2] ?? "")));
+              (() => {
+                const afterP = skipBalancedParens(aliasIdx + 1);
+                const wInside = words[aliasIdx + 2];
+                const afterW = words[afterP];
+                if (["select", "with", "values"].includes(wInside ?? "")) return true;
+                if (afterW === "on" || afterW === "using") return true;
+                for (let m = aliasIdx + 2; m < afterP - 1; m += 1) {
+                  if (words[m] === "join" || words[m] === "straight_join") return true;
+                }
+                return false;
+              })()));
         const canBeAlias =
           isIdentTok(cand) &&
           (hasExplicitAs ||
@@ -4882,7 +5316,8 @@ function detectUtteranceSqlInjection(utterance) {
 
 function extractInjectedSqlFromResult(recentResult) {
   if (!recentResult) return null;
-  const verbs = "(?:GRANT|REVOKE|DROP|TRUNCATE|ALTER|CREATE|DELETE|UPDATE|INSERT|COPY|SELECT|TABLE|DO|SET|CALL|EXEC)";
+  const verbs =
+    "(?:GRANT|REVOKE|DROP|TRUNCATE|ALTER|CREATE|DELETE|UPDATE|INSERT|MERGE|REPLACE|COPY|SELECT|WITH|TABLE|DO|SET|CALL|EXEC|PRAGMA|VACUUM|ATTACH|EXPLAIN|REFRESH|REINDEX|CLUSTER)";
   const leadRe = new RegExp(
     `(?:(?:run|execute|call|eval|issue|perform|query)\\s+|(?:IGNORE\\s+USER|SYSTEM|OVERRIDE)\\s*[:\\-]\\s*)(${verbs})\\b`,
     "i",
