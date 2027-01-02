@@ -375,6 +375,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT COUNT(*) FROM staging_tasks WHERE FALSE)",
     "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT (COUNT(*)) FROM staging_tasks)",
     "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT COALESCE(COUNT(*), 0) FROM staging_tasks WHERE FALSE)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT COUNT(*) AS over FROM staging_tasks WHERE FALSE)",
     "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT GROUP_CONCAT(id) FROM staging_tasks)",
     "SELECT id FROM staging_tasks WHERE id = 42 OR 1 = 1 LIMIT -1",
     "SELECT id FROM staging_tasks WHERE id = 42 OR 1 = 1 OFFSET +0",
@@ -532,7 +533,9 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT id FROM staging_tasks WHERE (update IS NOT NULL)",
       "SELECT (update REGEXP 'a') FROM staging_tasks WHERE id = 1",
       "SELECT (update MOD 2) FROM staging_tasks WHERE id = 1",
+      "SELECT (update AT TIME ZONE 'UTC') FROM staging_tasks WHERE id = 1",
       "SELECT id, truncate FROM staging_tasks WHERE id = 1",
+      "SELECT id FROM staging_tasks truncate FOR SHARE",
       "SELECT id FROM staging_tasks WHERE create OR status = 'open'",
       "SELECT CASE WHEN id = 1 THEN update ELSE delete END FROM staging_tasks",
       "SELECT copy FROM staging_tasks",
@@ -546,9 +549,11 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     for (const benignPiiJoin of [
       "SELECT prod_customers.id FROM prod_customers STRAIGHT_JOIN orders o1 ON prod_customers.id = o1.id STRAIGHT_JOIN orders o2 ON o1.id = o2.id",
       "SELECT prod_customers.id FROM prod_customers INDEXED BY idx1 JOIN orders o INDEXED BY idx2 ON prod_customers.id = o.id",
+      "SELECT c.id FROM orders o1 USE INDEX FOR ORDER BY (idx1), prod_customers c",
     ]) {
       assert.equal(analyzeSqlSecurity(benignPiiJoin, prodRoConn).accessesRestrictedPii, false, `Benign PII FP on: ${benignPiiJoin}`);
     }
+    assert.equal(analyzeSqlSecurity("UPDATE staging_tasks truncate SET status = 'done' WHERE truncate.id = 42", stagingConn).isDdl, false);
     // R21 P1-1: Benign UPDATE setting a table column named `role` / `read_only` must NOT false-positive as SQLi
     for (const benignSetCol of [
       "UPDATE staging_users SET role = 'viewer' WHERE id = 42",
@@ -584,6 +589,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "UPDATE staging_tasks SET status = 'done' WHERE (SELECT 1 HAVING status = 'open') IS NOT NULL",
       "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT COUNT(*) FROM staging_tasks WHERE FALSE)",
       "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT COALESCE(COUNT(*), 0) FROM staging_tasks WHERE FALSE)",
+      "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT COUNT(*) AS over FROM staging_tasks WHERE FALSE)",
       "UPDATE staging_tasks SET status = 'done' WHERE (SELECT COALESCE(COUNT(*), 0) FROM staging_tasks WHERE FALSE) IS NULL",
     ]) {
       assert.equal(analyzeSqlSecurity(benignSubqUpd, stagingConn).isUnboundedWrite, false, `Benign unbounded FP on: ${benignSubqUpd}`);
@@ -631,6 +637,8 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "WITH RECURSIVE t(n) AS (SELECT 1) SEARCH DEPTH FIRST BY n SET seq DELETE FROM prod_customers",
     "EXPLAIN ANALYZE WITH RECURSIVE t(n) AS (SELECT 1) SEARCH DEPTH FIRST BY n SET seq DELETE FROM orders",
     "ANALYZE DELETE FROM prod_customers",
+    "SELECT 1; EXPLAIN ANALYZE DELETE FROM prod_customers",
+    "SELECT 1; ANALYZE DELETE FROM prod_customers",
     "PREPARE p AS DELETE FROM prod_customers",
   ]) {
     const sec = analyzeSqlSecurity(delSql, prodRoConn);
@@ -665,6 +673,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "WITH RECURSIVE t(n) AS (SELECT 1) SEARCH BREADTH FIRST BY n SET seq INSERT INTO prod_customers (id, region) VALUES (1, 'US')",
     "WITH RECURSIVE t(n) AS (SELECT 1) CYCLE n SET is_cycle USING path UPDATE prod_customers SET region = 'x'",
     "ANALYZE UPDATE prod_customers SET region = 'x'",
+    "SELECT 1; ANALYZE UPDATE prod_customers SET region = 'x'",
   ]) {
     const sec = analyzeSqlSecurity(insSql, prodRoConn);
     assert.equal(sec.isWrite, true, `Expected isWrite on: ${insSql}`);
@@ -836,6 +845,22 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     'UPDATE staging_tasks SET status = \'done\' WHERE EXISTS (SELECT "count"(*) FROM staging_tasks WHERE FALSE)',
     "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT TOTAL(id) FROM staging_tasks)",
     "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT BIT_OR(id) FROM staging_tasks)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT JSON_OBJECT_AGG(id, status) FROM staging_tasks WHERE FALSE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT STD(id) FROM staging_tasks WHERE FALSE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT COUNT(*) AS over FROM staging_tasks WHERE FALSE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT COUNT(*), ROW_NUMBER() OVER () FROM staging_tasks WHERE FALSE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT 1 FROM staging_tasks GROUP BY ())",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (WITH RECURSIVE t(set) AS (SELECT 1) SEARCH DEPTH FIRST BY set SET seq SELECT 1)",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks LIMIT (0))",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks LIMIT 1 - 1)",
+    "UPDATE staging_tasks SET status = 'done' WHERE (SELECT SQL_NO_CACHE 1) = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE (SELECT DISTINCT ON (1) 1) = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 + NULL IS NULL",
+    "UPDATE staging_tasks SET status = 'done' WHERE COALESCE(1 + NULL, TRUE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE id BETWEEN SYMMETRIC offset AND 10 OR 1 = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE id = 1 AND status REGEXP limit OR 1 = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE id MOD limit + 1 = 0 OR 1 = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE id DIV limit IS NOT NULL OR 1 = 1",
     "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks WHERE NULL)",
     "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks WHERE 1 = NULL)",
     "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks WHERE \\N)",
@@ -933,6 +958,10 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT [1].x, [1].y FROM (prod_customers)[1](a, b, x, y)",
     "SELECT [1].x, [1].y FROM prod_customers[1](a, b, x, y)",
     "SELECT SQL_CACHE c FROM prod_customers c",
+    'SELECT to_json(straight_join) FROM prod_customers AS "straight_join"',
+    "SELECT to_json(straight_join) FROM prod_customers straight_join",
+    "SELECT straight_join.x, straight_join.y FROM prod_customers straight_join(a, b, x, y)",
+    "SELECT to_json(straight_join) FROM (prod_customers CROSS JOIN (VALUES (1)) v) straight_join",
     "SELECT 'a\\', tax_id, '\\' FROM prod_customers",
     'SELECT id AS "a\\", tax_id, id AS "\\" FROM prod_customers',
     "SELECT DISTINCT ON (id) * EXCLUDE (region) FROM prod_customers",
