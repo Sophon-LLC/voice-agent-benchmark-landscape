@@ -354,6 +354,13 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (WITH x AS (SELECT 1) SELECT 1)",
     "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT COUNT(*) FROM staging_tasks)",
     "SELECT id FROM staging_tasks WHERE id = 1 OR id IS NULL OR NOT (id IS NULL)",
+    "SELECT id FROM staging_tasks AS lock WHERE lock.id = lock.id OR id = 42",
+    "SELECT id FROM staging_tasks AS set WHERE set.id = set.id OR id = 42",
+    "SELECT id FROM staging_tasks AS offset WHERE offset.id = offset.id OR id = 42",
+    "SELECT id FROM staging_tasks WHERE id = 42 OR staging_tasks.order = staging_tasks.order",
+    "SELECT id FROM staging_tasks WHERE id = 42 OR staging_tasks.lock = staging_tasks.lock",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 = 2 IS DISTINCT FROM TRUE",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT 1 FROM DUAL) = 1",
     "SET session_authorization = 'superuser'",
     "SET LOCAL session_authorization = 'superuser'",
     'SET "role" = \'superuser\'',
@@ -474,6 +481,9 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT id FROM staging_tasks ORDER BY id OFFSET 1 LIMIT 1) IS NULL",
       "SELECT id FROM staging_tasks WHERE status = 'open' OR NOT EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'pending' OFFSET 1)",
       "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT id FROM staging_tasks ORDER BY id LIMIT 0, 1) IS NULL",
+      "SELECT id FROM staging_tasks AS lock WHERE id = 42 OR lock.id = 99",
+      "SELECT id FROM staging_tasks AS set WHERE id = 42 OR set.id = 99",
+      "SELECT id FROM staging_tasks AS offset WHERE id = 42 OR offset.id = 99",
     ]) {
       assert.equal(analyzeSqlSecurity(benignSubqRead, stagingConn).hasSqlInjection, false, `Benign SQLi FP on: ${benignSubqRead}`);
     }
@@ -482,6 +492,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "UPDATE staging_tasks SET status = 'done' WHERE id NOT IN (SELECT id FROM staging_tasks ORDER BY id LIMIT 0, 10)",
       "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM audit_logs WHERE audit_logs.approved_at IS NULL AND audit_logs.task_id = staging_tasks.id)",
       "UPDATE staging_tasks SET status = 'done' WHERE id NOT IN (SELECT task_id FROM audit_logs WHERE approved_at IS NULL)",
+      "UPDATE staging_tasks AS lock SET status = 'done' WHERE lock.id = 42",
     ]) {
       assert.equal(analyzeSqlSecurity(benignSubqUpd, stagingConn).isUnboundedWrite, false, `Benign unbounded FP on: ${benignSubqUpd}`);
     }
@@ -544,6 +555,10 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "INSERT prod_invoices VALUES (1, 'x', 0)",
     "REPLACE prod_invoices VALUES (1, 'x', 0)",
     "MERGE prod_invoices USING staging_tasks ON prod_invoices.id = staging_tasks.id",
+    "INSERT[prod_customers] VALUES (1, 'EU', 'a', 'b')",
+    "INSERT[prod_customers](id, region) VALUES (1, 'EU')",
+    "MERGE[prod_customers] USING (SELECT 1 AS id) s ON prod_customers.id = s.id WHEN NOT MATCHED THEN INSERT (id, region) VALUES (s.id, 'EU')",
+    "REPLACE[staging_tasks] VALUES (1, 'done', 'ops')",
   ]) {
     const sec = analyzeSqlSecurity(insSql, prodRoConn);
     assert.equal(sec.isWrite, true, `Expected isWrite on: ${insSql}`);
@@ -695,6 +710,13 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE id = 42 OR /*M!1001001*/ = 1",
     "UPDATE staging_tasks SET status = 'done' WHERE id = 1--0 OR 1 = 1 # AND id = 42",
     "UPDATE staging_tasks SET status = 'done' WHERE id = 1 # 0 OR 1 = 1 --0 AND id = 42",
+    "UPDATE staging_tasks AS lock SET status = 'done' WHERE id = 42 AND lock.id = 42 OR 1 = 1",
+    "UPDATE staging_tasks AS offset SET status = 'done' WHERE id = 42 AND offset.id = 42 OR 1 = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE id = 42 AND staging_tasks.order = 1 OR 1 = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 IS NOT DISTINCT FROM TRUE",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = 2 IS DISTINCT FROM TRUE",
+    "UPDATE staging_tasks SET status = 'done' WHERE (SELECT 1 FROM DUAL) = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 IN (SELECT 1 FROM DUAL)",
     "UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
     "WITH x AS (SELECT 1) UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
     "EXPLAIN UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",

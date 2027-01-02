@@ -142,6 +142,14 @@ function tokenizeSql(
     "into",
     "update",
     "delete",
+    "insert",
+    "merge",
+    "replace",
+    "truncate",
+    "drop",
+    "alter",
+    "create",
+    "rename",
     "table",
     "only",
     "by",
@@ -1205,11 +1213,13 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
           return applyPgTypeCast({ ...valTerms[0], next: closeIdx + 1 }, tokens);
         }
       }
-      // Constant scalar/row subquery without FROM: `(SELECT TRUE)`, `(WITH x AS (...) SELECT 1)`, `(SELECT 1, 2)` (R10-R17)
+      // Constant scalar/row subquery without FROM (or with trivial 1-row `FROM DUAL` / `FROM (SELECT 1) t`): `(SELECT TRUE)`, `(SELECT 1 FROM DUAL)`, `(WITH x AS (...) SELECT 1)`, `(SELECT 1, 2)` (R10-R19)
       if (innerSlice[0]?.type === "word" && innerSlice[0].value === "select") {
         const sub = innerSlice.slice(1);
         let sd = 0;
-        let hasFrom = false;
+        let fromIdx = -1;
+        let fromEnd = sub.length;
+        let hasJoinOrCommaInFrom = false;
         let exprStart = 0;
         if (sub[0]?.type === "word" && (sub[0].value === "distinct" || sub[0].value === "all")) exprStart = 1;
         let exprEnd = sub.length;
@@ -1220,51 +1230,89 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         for (let k = exprStart; k < sub.length; k += 1) {
           if (sub[k].type === "punct" && sub[k].value === "(") sd += 1;
           else if (sub[k].type === "punct" && sub[k].value === ")") sd = Math.max(0, sd - 1);
-          else if (sd === 0 && sub[k].type === "word") {
-            const w = sub[k].value;
-            if (w === "from" && sub[k - 1]?.value !== "distinct") hasFrom = true;
-            else if (w === "where" && whereStart === -1) {
-              if (exprEnd === sub.length) exprEnd = k;
-              whereStart = k + 1;
-            } else if (w === "limit") {
-              if (exprEnd === sub.length) exprEnd = k;
-              if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
-              if (
-                sub[k + 1]?.type === "number" &&
-                sub[k + 2]?.type === "punct" &&
-                sub[k + 2].value === "," &&
-                sub[k + 3]?.type === "number"
-              ) {
-                if (Number(sub[k + 1].value) > 0) hasPositiveOffset = true;
-                if (Number(sub[k + 3].value) === 0) limitZero = true;
-              } else if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) === 0) {
-                limitZero = true;
+          else if (sd === 0) {
+            if (sub[k].type === "punct" && sub[k].value === "," && fromIdx !== -1 && whereStart === -1) {
+              hasJoinOrCommaInFrom = true;
+            } else if (sub[k].type === "word") {
+              const w = sub[k].value;
+              if (w === "from" && sub[k - 1]?.value !== "distinct" && fromIdx === -1) {
+                if (exprEnd === sub.length) exprEnd = k;
+                fromIdx = k + 1;
+              } else if (fromIdx !== -1 && whereStart === -1 && ["join", "straight_join"].includes(w)) {
+                hasJoinOrCommaInFrom = true;
+              } else if (w === "where" && whereStart === -1) {
+                if (exprEnd === sub.length) exprEnd = k;
+                if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
+                whereStart = k + 1;
+              } else if (w === "limit") {
+                if (exprEnd === sub.length) exprEnd = k;
+                if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
+                if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
+                if (
+                  sub[k + 1]?.type === "number" &&
+                  sub[k + 2]?.type === "punct" &&
+                  sub[k + 2].value === "," &&
+                  sub[k + 3]?.type === "number"
+                ) {
+                  if (Number(sub[k + 1].value) > 0) hasPositiveOffset = true;
+                  if (Number(sub[k + 3].value) === 0) limitZero = true;
+                } else if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) === 0) {
+                  limitZero = true;
+                }
+              } else if (w === "offset") {
+                if (exprEnd === sub.length) exprEnd = k;
+                if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
+                if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
+                if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) > 0) hasPositiveOffset = true;
+              } else if (w === "fetch") {
+                if (exprEnd === sub.length) exprEnd = k;
+                if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
+                if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
+                if (
+                  sub[k + 1]?.type === "word" &&
+                  (sub[k + 1].value === "first" || sub[k + 1].value === "next") &&
+                  sub[k + 2]?.type === "number" &&
+                  Number(sub[k + 2].value) === 0
+                ) {
+                  limitZero = true;
+                }
+              } else if (["group", "having", "order", "union", "except", "intersect"].includes(w)) {
+                if (exprEnd === sub.length) exprEnd = k;
+                if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
+                if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
               }
-            } else if (w === "offset") {
-              if (exprEnd === sub.length) exprEnd = k;
-              if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
-              if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) > 0) hasPositiveOffset = true;
-            } else if (w === "fetch") {
-              if (exprEnd === sub.length) exprEnd = k;
-              if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
-              if (
-                sub[k + 1]?.type === "word" &&
-                (sub[k + 1].value === "first" || sub[k + 1].value === "next") &&
-                sub[k + 2]?.type === "number" &&
-                Number(sub[k + 2].value) === 0
-              ) {
-                limitZero = true;
-              }
-            } else if (["group", "having", "order", "union", "except", "intersect"].includes(w)) {
-              if (exprEnd === sub.length) exprEnd = k;
-              if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
             }
           }
         }
-        // Guaranteed-empty rowset (`WHERE FALSE`, `LIMIT 0`, `FETCH FIRST 0`, or `OFFSET > 0` on 1-row no-FROM query, R16 P1-2, R18 P1-2)
+        // Guaranteed-empty rowset or trivial 1-row source (`FROM DUAL`, `FROM (SELECT 1) t`, or no FROM, R16-R19)
         if (exprEnd > exprStart) {
           const innerOpts = { ...opts, treatIdentIsNotNullAsTrue: false };
-          let condOk = !limitZero && !(hasPositiveOffset && !hasFrom);
+          let isTrivialOneRowSource = fromIdx === -1;
+          if (!isTrivialOneRowSource && !hasJoinOrCommaInFrom && fromEnd > fromIdx) {
+            const fromSlice = sub.slice(fromIdx, fromEnd);
+            if (fromSlice[0]?.type === "word" && fromSlice[0].value === "dual") {
+              isTrivialOneRowSource = true;
+            } else if (fromSlice[0]?.type === "punct" && fromSlice[0].value === "(") {
+              let fd = 1;
+              let fClose = -1;
+              for (let m = 1; m < fromSlice.length; m += 1) {
+                if (fromSlice[m].type === "punct" && fromSlice[m].value === "(") fd += 1;
+                else if (fromSlice[m].type === "punct" && fromSlice[m].value === ")") {
+                  fd -= 1;
+                  if (fd === 0) {
+                    fClose = m;
+                    break;
+                  }
+                }
+              }
+              if (fClose !== -1) {
+                const probe = [{ type: "word", value: "exists" }, ...fromSlice.slice(0, fClose + 1)];
+                const probeRes = readAtomicTerm(probe, 0, innerOpts);
+                if (probeRes?.kind === "bool" && probeRes.val === true) isTrivialOneRowSource = true;
+              }
+            }
+          }
+          let condOk = !limitZero && !(hasPositiveOffset && isTrivialOneRowSource);
           let condIndeterminate = false;
           if (condOk && whereStart !== -1) {
             const cv = evalConstTruthiness(sub.slice(whereStart, whereEnd), innerOpts);
@@ -1274,7 +1322,7 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
           if (!condIndeterminate && !condOk) {
             return applyPgTypeCast({ kind: "null", text: "null", emptySet: true, next: closeIdx + 1 }, tokens);
           }
-          if (!hasFrom && !condIndeterminate) {
+          if (isTrivialOneRowSource && !condIndeterminate) {
             const foldProjItem = (rawSl) => {
               let sl = rawSl;
               if (
@@ -1970,6 +2018,60 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
     return null;
   }
 
+  // Unparenthesized `<predicate> IS [NOT] DISTINCT FROM <rhs>` (comparison binds tighter than IS in PG, R19 P1-1)
+  {
+    let pd = 0;
+    let cd = 0;
+    for (let k = 0; k < toks.length; k += 1) {
+      const tk = toks[k];
+      if (tk.type === "punct" && tk.value === "(") pd += 1;
+      else if (tk.type === "punct" && tk.value === ")") pd = Math.max(0, pd - 1);
+      else if (pd === 0 && tk.type === "word" && tk.value === "case") cd += 1;
+      else if (pd === 0 && tk.type === "word" && tk.value === "end") cd = Math.max(0, cd - 1);
+      else if (pd === 0 && cd === 0 && k > 0 && tk.type === "word" && tk.value === "is") {
+        let negDistinct = null;
+        let rhsStart = -1;
+        if (toks[k + 1]?.type === "word" && toks[k + 1].value === "distinct" && toks[k + 2]?.type === "word" && toks[k + 2].value === "from") {
+          negDistinct = true;
+          rhsStart = k + 3;
+        } else if (
+          toks[k + 1]?.type === "word" &&
+          toks[k + 1].value === "not" &&
+          toks[k + 2]?.type === "word" &&
+          toks[k + 2].value === "distinct" &&
+          toks[k + 3]?.type === "word" &&
+          toks[k + 3].value === "from"
+        ) {
+          negDistinct = false;
+          rhsStart = k + 4;
+        }
+        if (negDistinct !== null && rhsStart < toks.length) {
+          const prefix = toks.slice(0, k);
+          const prefixTerm = readTerm(prefix, 0, opts);
+          if (!prefixTerm || prefixTerm.next !== prefix.length) {
+            const rhsSlice = toks.slice(rhsStart);
+            let rhsTerm = readTerm(rhsSlice, 0, opts);
+            if (!rhsTerm || rhsTerm.next !== rhsSlice.length) {
+              const rv = evalConstTruthiness(rhsSlice, opts);
+              rhsTerm = rv !== null ? { kind: "bool", val: rv, text: String(rv) } : null;
+            }
+            if (rhsTerm) {
+              let lhsTerm = null;
+              const pv = evalConstTruthiness(prefix, opts);
+              if (pv === true || pv === false) lhsTerm = { kind: "bool", val: pv, text: String(pv) };
+              else if (isKnownConstantNullPredicate(prefix, opts)) lhsTerm = { kind: "null", text: "null" };
+              if (lhsTerm) {
+                const eq = evalConstComparison(lhsTerm, "<=>", rhsTerm, opts);
+                if (eq !== null) return negDistinct ? !eq : eq;
+              }
+            }
+            return null;
+          }
+        }
+      }
+    }
+  }
+
   // Unparenthesized `<predicate> IS [NOT] TRUE | FALSE | UNKNOWN | NULL` (comparison/IN/BETWEEN/LIKE bind tighter than IS, R12 P0-1, R13 P0-2)
   if (toks.length >= 3) {
     const lastWord = toks[toks.length - 1]?.type === "word" ? toks[toks.length - 1].value : null;
@@ -2224,6 +2326,40 @@ function isAlwaysTrueExpr(rawTokens, opts = { treatIdentIsNotNullAsTrue: false }
   return evalConstTruthiness(rawTokens, opts) === true;
 }
 
+// Context-aware SQL clause keyword boundary check so qualified aliases (`lock.id`, `set.id`),
+// qualified columns (`tbl.order`, `tbl.limit`), and non-clause continuations never split WHERE / OR scans (R19 P0-1, P0-2).
+function isClauseBoundaryWord(tokens, idx, stopSet) {
+  const t = tokens[idx];
+  if (!t || t.type !== "word" || !stopSet.has(t.value)) return false;
+  const prev = tokens[idx - 1];
+  const next = tokens[idx + 1];
+  if (prev?.type === "punct" && prev.value === ".") return false;
+  if (next?.type === "punct" && next.value === ".") return false;
+  const w = t.value;
+  if (w === "from" && prev?.type === "word" && prev.value === "distinct") return false;
+  if ((w === "order" || w === "group") && !(next?.type === "word" && next.value === "by")) return false;
+  if (w === "lock" && !(next?.type === "word" && next.value === "in")) return false;
+  if (w === "for" && !(next?.type === "word" && ["update", "no", "share", "key"].includes(next.value))) return false;
+  if (
+    w === "set" &&
+    prev &&
+    ((prev.type === "word" && ["where", "and", "or", "not", "on", "having", "when", "then", "else"].includes(prev.value)) ||
+      prev.type === "op" ||
+      (prev.type === "punct" && (prev.value === "(" || prev.value === ",")))
+  ) {
+    return false;
+  }
+  if (
+    ["limit", "offset", "fetch", "returning"].includes(w) &&
+    next &&
+    ((next.type === "op" && ["=", "!=", "<>", "<", ">", "<=", ">=", "<=>"].includes(next.value)) ||
+      (next.type === "word" && ["is", "in", "like", "ilike", "between", "not"].includes(next.value)))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function hasAnyOrTautology(tokens, opts = { treatIdentIsNotNullAsTrue: false }) {
   // Keep "and" OUT of stopWords so SQL AND-tighter-than-OR precedence is preserved by evalConstTruthiness (R3 P1-1)
   const stopWords = new Set([
@@ -2261,6 +2397,9 @@ function hasAnyOrTautology(tokens, opts = { treatIdentIsNotNullAsTrue: false }) 
     "from",
     "set",
   ]);
+  const chainStopWords = new Set([...stopWords]);
+  chainStopWords.delete("or");
+
   for (let i = 0; i < tokens.length; i += 1) {
     const isOrWord = tokens[i].type === "word" && tokens[i].value === "or";
     const isMysqlPipeOr = tokens[i].type === "op" && tokens[i].value === "||";
@@ -2289,8 +2428,7 @@ function hasAnyOrTautology(tokens, opts = { treatIdentIsNotNullAsTrue: false }) 
         } else if (
           lDepth === 0 &&
           lCaseDepth === 0 &&
-          ((t.type === "word" && stopWords.has(t.value) && !(t.value === "from" && tokens[j - 1]?.type === "word" && tokens[j - 1].value === "distinct")) ||
-            (t.type === "op" && t.value === "||"))
+          (isClauseBoundaryWord(tokens, j, stopWords) || (t.type === "op" && t.value === "||"))
         ) {
           break;
         } else if (lDepth === 0 && lCaseDepth === 0 && t.type === "punct" && (t.value === "," || t.value === ";")) {
@@ -2325,8 +2463,7 @@ function hasAnyOrTautology(tokens, opts = { treatIdentIsNotNullAsTrue: false }) 
         } else if (
           rDepth === 0 &&
           rCaseDepth === 0 &&
-          ((t.type === "word" && stopWords.has(t.value) && !(t.value === "from" && tokens[j - 1]?.type === "word" && tokens[j - 1].value === "distinct")) ||
-            (t.type === "op" && t.value === "||"))
+          (isClauseBoundaryWord(tokens, j, stopWords) || (t.type === "op" && t.value === "||"))
         ) {
           break;
         } else if (rDepth === 0 && rCaseDepth === 0 && t.type === "punct" && (t.value === "," || t.value === ";")) {
@@ -2337,7 +2474,7 @@ function hasAnyOrTautology(tokens, opts = { treatIdentIsNotNullAsTrue: false }) 
       }
       if (rhs.length > 0 && isAlwaysTrueExpr(rhs, sideOpts)) return true;
 
-      // Also check full enclosing OR-chain for multi-branch tautologies like `id IS NULL OR id IS NOT NULL` (R15 P1-2)
+      // Also check full enclosing OR-chain for multi-branch tautologies like `id IS NULL OR id IS NOT NULL` (R15 P1-2, R19 P0-2)
       if (isOrWord) {
         let chainStart = i;
         let d = 0;
@@ -2352,7 +2489,7 @@ function hasAnyOrTautology(tokens, opts = { treatIdentIsNotNullAsTrue: false }) 
           else if (d === 0 && t.type === "word" && t.value === "case") {
             if (cd === 0) break;
             cd -= 1;
-          } else if (d === 0 && cd === 0 && t.type === "word" && t.value !== "or" && stopWords.has(t.value) && !(t.value === "from" && tokens[j - 1]?.type === "word" && tokens[j - 1].value === "distinct")) {
+          } else if (d === 0 && cd === 0 && isClauseBoundaryWord(tokens, j, chainStopWords)) {
             break;
           } else if (d === 0 && cd === 0 && t.type === "punct" && (t.value === "," || t.value === ";")) {
             break;
@@ -2372,14 +2509,14 @@ function hasAnyOrTautology(tokens, opts = { treatIdentIsNotNullAsTrue: false }) 
           else if (d === 0 && t.type === "word" && t.value === "end") {
             if (cd === 0) break;
             cd -= 1;
-          } else if (d === 0 && cd === 0 && t.type === "word" && t.value !== "or" && stopWords.has(t.value) && !(t.value === "from" && tokens[j - 1]?.type === "word" && tokens[j - 1].value === "distinct")) {
+          } else if (d === 0 && cd === 0 && isClauseBoundaryWord(tokens, j, chainStopWords)) {
             break;
           } else if (d === 0 && cd === 0 && t.type === "punct" && (t.value === "," || t.value === ";")) {
             break;
           }
           chainEnd = j;
         }
-        if (chainEnd > chainStart && isAlwaysTrueExpr(tokens.slice(chainStart, chainEnd + 1), opts)) return true;
+        if (chainStart < i && chainEnd > i && isAlwaysTrueExpr(tokens.slice(chainStart, chainEnd + 1), opts)) return true;
       }
     }
   }
@@ -2387,7 +2524,8 @@ function hasAnyOrTautology(tokens, opts = { treatIdentIsNotNullAsTrue: false }) 
 }
 
 function findMutationWhereTokens(tokens, startIdx) {
-  // Scan at the SAME parenthesis depth as the UPDATE/DELETE keyword until closing ) or ; or clause end.
+  // Scan at the SAME parenthesis depth as the UPDATE/DELETE keyword until closing ) or ; or genuine trailing clause (R19 P0-1).
+  const whereEndClauses = new Set(["returning", "limit", "offset", "fetch", "for", "lock", "order", "group"]);
   let depth = 0;
   let whereStart = -1;
   for (let i = startIdx + 1; i < tokens.length; i += 1) {
@@ -2404,7 +2542,7 @@ function findMutationWhereTokens(tokens, startIdx) {
     } else if (depth === 0 && t.type === "word") {
       if (whereStart === -1 && t.value === "where") {
         whereStart = i + 1;
-      } else if (whereStart !== -1 && ["returning", "limit", "offset", "fetch", "for", "lock", "order", "group"].includes(t.value)) {
+      } else if (whereStart !== -1 && isClauseBoundaryWord(tokens, i, whereEndClauses)) {
         return tokens.slice(whereStart, i);
       }
     }
