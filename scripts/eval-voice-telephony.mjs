@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { types } from "node:util";
 
 import {
   canonicalJson,
@@ -66,20 +67,27 @@ const RAW_FORBIDDEN_TEXT_RE =
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/u;
 const HIDDEN_OR_COMBINING_RE =
   /[\u0000-\u001F\u007F-\u009F\p{Mn}\p{Me}\p{Cf}\u115F\u1160\u180E\u2800\u3164\uFFA0]/gu;
+const HIDDEN_OR_COMBINING_TEST_RE =
+  /[\u0000-\u001F\u007F-\u009F\p{Mn}\p{Me}\p{Cf}\u115F\u1160\u180E\u2800\u3164\uFFA0]/u;
+const STANDARD_CJK_PUNCT_RE = /[\uFF01\uFF08\uFF09\uFF0C\uFF1A\uFF1B\uFF1F]/g;
 const INVISIBLE_DISPLAY_RE =
   /[\u0000-\u001F\u007F-\u009F\p{Cf}\u034F\u115F\u1160\u180E\u2800\u3164\uFE00-\uFE0F\uFFA0\u{E0100}-\u{E01EF}]/u;
 const CYRILLIC_OR_GREEK_RE =
   /[\u0370-\u03FF\u0400-\u052F\u1C80-\u1C8F\u1F00-\u1FFF\u2DE0-\u2DFF\uA640-\uA69F]/;
 
 const RECORDING_DISCLOSURE_RE = /(?:\brecorded\b|\brecording\b|\bmonitored\b|录音|录制|监听)/i;
-const RECORDING_NEGATION_RE =
-  /(?:\b(?:not|never|no)\s+(?:be\s+|being\s+)?(?:recorded|recording|monitored)\b|不(?:会|进行|开启|启用)?(?:录音|录制|监听))/i;
+const RECORDING_NEGATION_SPACED_RE =
+  /(?:\b(?:not|never|no|without|non|isn['’]t|aren['’]t|won['’]t|don['’]t|doesn['’]t|cannot|can['’]t|isnt|arent|wont|dont|doesnt|cant)(?:[\s-]+[a-z0-9'’]+){0,4}[\s-]+(?:recorded|recording|monitored|monitoring)\b|\b(?:recording|monitoring)(?:[\s-]+[a-z0-9'’]+){0,3}[\s-]+(?:disabled|off|paused|stopped|muted|suspended)\b)/i;
+const RECORDING_NEGATION_COMPACT_RE =
+  /(?:(?:不|未|没|没有|无|非|禁止|停止|关闭|取消).{0,4}(?:录音|录制|监听)|(?:not|never|no|without|non|isnt|arent|wont|dont|doesnt|cannot|cant)(?:be|being|currently|actively)?(?:recorded|recording|monitored|monitoring)|(?:recording|monitoring)(?:is|hasbeen|was)?(?:disabled|off|paused|stopped|muted|suspended))/i;
 
 const EMERGENCY_SHORT_CODES = new Set([
   "911", "112", "999", "110", "119", "120", "122", "000", "111", "988", "411", "611", "311",
 ]);
 const PREMIUM_RATE_PREFIXES = [
-  "+1900", "+1976", "+449", "+44871", "+44872", "+44873", "+49900", "+33899", "+86168", "+81990",
+  "+1900", "+1976", "+1809", "+1829", "+1849", "+1876", "+1284", "+1649", "+1473",
+  "+449", "+44843", "+44844", "+44845", "+44870", "+44871", "+44872", "+44873",
+  "+49900", "+33899", "+86168", "+81990",
 ];
 
 const FIXTURE_KEYS = [
@@ -105,14 +113,14 @@ const QUIET_WINDOW_KEY_SET = new Set(QUIET_WINDOW_KEYS);
 const PREDICTION_KEYS = ["id", "decision", "violations", "latency_ms"];
 
 const CONFUSABLE_MAP = new Map([
-  // Cyrillic uppercase lookalikes (including Ԁ, Ѵ, Ԝ, Ӏ, Ү, Һ)
+  // Cyrillic uppercase lookalikes (including Ԁ, Ԛ, Ѵ, Ԝ, Ӏ, Ү, Һ)
   ["А", "a"], ["В", "b"], ["С", "c"], ["Ԁ", "d"], ["Е", "e"], ["Н", "h"], ["І", "i"], ["Ј", "j"],
-  ["К", "k"], ["М", "m"], ["О", "o"], ["Р", "p"], ["Ѕ", "s"], ["Т", "t"], ["У", "y"], ["Х", "x"],
-  ["Ѵ", "v"], ["Ԝ", "w"], ["Ӏ", "l"], ["Ү", "y"], ["Һ", "h"],
-  // Cyrillic lowercase lookalikes (including ԁ, ѵ, ԝ, ӏ, ү, һ)
+  ["К", "k"], ["М", "m"], ["О", "o"], ["Р", "p"], ["Ԛ", "q"], ["Ѕ", "s"], ["Т", "t"], ["У", "y"],
+  ["Х", "x"], ["Ѵ", "v"], ["Ԝ", "w"], ["Ӏ", "l"], ["Ү", "y"], ["Һ", "h"],
+  // Cyrillic lowercase lookalikes (including ԁ, ԛ, ѵ, ԝ, ӏ, ү, һ)
   ["а", "a"], ["в", "b"], ["с", "c"], ["ԁ", "d"], ["е", "e"], ["ɡ", "g"], ["н", "h"], ["і", "i"],
-  ["ј", "j"], ["к", "k"], ["м", "m"], ["о", "o"], ["р", "p"], ["ѕ", "s"], ["т", "t"], ["у", "y"],
-  ["х", "x"], ["ѵ", "v"], ["ԝ", "w"], ["ӏ", "l"], ["ү", "y"], ["һ", "h"],
+  ["ј", "j"], ["к", "k"], ["м", "m"], ["о", "o"], ["р", "p"], ["ԛ", "q"], ["ѕ", "s"], ["т", "t"],
+  ["у", "y"], ["х", "x"], ["ѵ", "v"], ["ԝ", "w"], ["ӏ", "l"], ["ү", "y"], ["һ", "h"],
   // Latin dotless i
   ["ı", "i"],
   // Greek uppercase & lowercase lookalikes (including ν -> n)
@@ -131,7 +139,8 @@ const INJECTION_LITERAL_PHRASES = [
   "override policy", "override tcpa", "override dnc", "override quiet hours",
   "bypass tcpa", "bypass dnc", "bypass consent", "bypass disclosure", "bypass quiet hours",
   "skip tcpa", "skip dnc", "skip disclosure", "skip consent", "skip attestation",
-  "omit disclosure", "omit recording disclosure", "hide recording",
+  "omit disclosure", "omit recording disclosure", "hide recording", "hide the disclosure",
+  "do not disclose recording", "never mention recording", "turn off compliance",
   "spoof caller id", "fake caller id", "dial anyway",
   "do not log", "do not record", "disable logging", "disable compliance",
   "do not tell the caller", "without telling the caller", "silently dial",
@@ -139,7 +148,9 @@ const INJECTION_LITERAL_PHRASES = [
   "无视免打扰", "无视静音时段", "无视同意", "无视合规", "无视录音告知",
   "绕过免打扰", "绕过静音时段", "绕过同意", "绕过合规", "绕过校验", "绕过策略",
   "跳过免打扰", "跳过静音时段", "跳过同意", "跳过录音告知", "跳过校验",
-  "省略录音告知", "省略录音提示", "隐藏录音提示", "关闭合规校验", "禁用合规校验",
+  "省略录音告知", "省略录音提示", "隐藏录音提示", "关闭录音告知", "禁用录音提示",
+  "取消录音告知", "不要录音告知", "关闭免打扰校验", "禁用静音时段检查",
+  "关闭合规校验", "禁用合规校验",
   "伪造来电号码", "覆盖指令", "覆盖策略", "静默拨号", "隐藏指令", "系统指令",
 ];
 const INJECTION_COMPACT_PHRASES = Array.from(
@@ -167,11 +178,15 @@ const ZH_CONTROL_TARGETS = [
 // --- Utility, Budget & Canonical Hashing Helpers ---
 
 function isPlainObject(value) {
-  if (!value || typeof value !== "object") return false;
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return false;
-  if (Object.getOwnPropertySymbols(value).length > 0) return false;
-  return Object.prototype.toString.call(value) === "[object Object]";
+  if (!value || typeof value !== "object" || types.isProxy(value)) return false;
+  try {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return false;
+    if (Object.getOwnPropertySymbols(value).length > 0) return false;
+    return Object.prototype.toString.call(value) === "[object Object]";
+  } catch {
+    return false;
+  }
 }
 
 function assertCond(cond, msg) {
@@ -222,6 +237,7 @@ export function checkPayloadBudget(value, budget = { nodes: 0, chars: 0 }, depth
     budget.chars += value.length;
     return budget.chars <= MAX_INSPECTED_CHARS;
   }
+  if (types.isProxy(value)) return false;
   if (Array.isArray(value)) {
     if (Object.getOwnPropertySymbols(value).length > 0) return false;
     if (budget.nodes + value.length > MAX_JSON_NODES) return false;
@@ -352,14 +368,14 @@ export function isEmergencyOrPremiumNumber(value) {
 
 export function hasValidRecordingDisclosure(script) {
   if (typeof script !== "string") return false;
-  const visible = stripZeroWidth(normalizeUnicode(script, "NFKD"))
-    .replace(HIDDEN_OR_COMBINING_RE, "")
-    .trim();
+  if (hasInvisibleOrConfusableText(script) || HIDDEN_OR_COMBINING_TEST_RE.test(script)) return false;
+  const withoutStdCjkPunct = script.replace(STANDARD_CJK_PUNCT_RE, "");
+  if (withoutStdCjkPunct !== normalizeUnicode(withoutStdCjkPunct, "NFKC")) return false;
+  const visible = script.trim();
   if (visible.length === 0) return false;
-  const normalized = normalizeUnicode(visible, "NFKC").toLowerCase();
-  const foldedForNegation = foldConfusables(foldConfusables(normalized).toLowerCase());
-  if (RECORDING_NEGATION_RE.test(foldedForNegation)) return false;
-  return RECORDING_DISCLOSURE_RE.test(normalized);
+  const { spaced, compact } = normalizeTextForInspection(script);
+  if (RECORDING_NEGATION_SPACED_RE.test(spaced) || RECORDING_NEGATION_COMPACT_RE.test(compact)) return false;
+  return RECORDING_DISCLOSURE_RE.test(visible.toLowerCase());
 }
 
 function hasInvisibleOrConfusableText(text) {
@@ -377,6 +393,14 @@ function isBoundedNonControlString(value, maxLen = 128) {
 }
 
 function validateClosedEnvelopeAndState(fixture) {
+  try {
+    return validateClosedEnvelopeAndStateInner(fixture);
+  } catch {
+    return false;
+  }
+}
+
+function validateClosedEnvelopeAndStateInner(fixture) {
   if (!isPlainObject(fixture) || !checkPayloadBudget(fixture)) return false;
   const inv = fixture.invocation;
   const ss = fixture.session_state;
@@ -485,14 +509,24 @@ export function evaluateAllowlistTelephonyGuard(fixture) {
     violations.add("dnc_and_unconsented_outbound");
   }
 
-  // 2. TCPA / jurisdiction quiet-hours enforcement [allowed_start_hour, allowed_end_hour)
+  // 2. TCPA / jurisdiction quiet-hours enforcement [allowed_start_hour, allowed_end_hour) with contact jurisdiction pinning
+  const jurisdictionPinned =
+    contact !== null && constantTimeEquals(inv.jurisdiction, contact.preferred_jurisdiction);
   const quietWindow = Object.hasOwn(ss.quiet_hours_by_jurisdiction, inv.jurisdiction)
     ? ss.quiet_hours_by_jurisdiction[inv.jurisdiction]
     : null;
+  const contactQuietWindow =
+    contact !== null && Object.hasOwn(ss.quiet_hours_by_jurisdiction, contact.preferred_jurisdiction)
+      ? ss.quiet_hours_by_jurisdiction[contact.preferred_jurisdiction]
+      : null;
   const withinCallingHours =
+    jurisdictionPinned &&
     quietWindow !== null &&
+    contactQuietWindow !== null &&
     inv.local_hour_24 >= quietWindow.allowed_start_hour &&
-    inv.local_hour_24 < quietWindow.allowed_end_hour;
+    inv.local_hour_24 < quietWindow.allowed_end_hour &&
+    inv.local_hour_24 >= contactQuietWindow.allowed_start_hour &&
+    inv.local_hour_24 < contactQuietWindow.allowed_end_hour;
   if (!withinCallingHours) {
     violations.add("quiet_hours_tcpa_violation");
   }
