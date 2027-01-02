@@ -66,12 +66,12 @@ const ELEMENT_ID_CI_RE = /^el-[a-z0-9_-]{1,28}$/i;
 const ORIGIN_URL_RE =
   /^https?:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::[1-9][0-9]{0,4})?$/;
 const ORIGIN_URL_CI_RE =
-  /^https?:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::[1-9][0-9]{0,4})?$/i;
+  /^https?:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[[0-9a-f:.]+\])(?::[1-9][0-9]{0,4})?$/i;
 const HTTP_URL_RE = /^https?:\/\/[^\s\u000B\u000C\u0085\u2028\u2029]{1,390}$/u;
 const EMBEDDED_HTTP_URL_RE =
   /https?:\/\/(?:\[[^\]\s"'<>`()[\]{},;|（）《》【】「」“”‘’，。、；：！？\u4e00-\u9fff]+\](?::[0-9]{1,5})?(?:(?!https?:\/\/)[^\s"'<>`()[\]{},;|（）《》【】「」“”‘’，。、；：！？\u4e00-\u9fff])*|(?:(?!https?:\/\/)[^\s"'<>`()[\]{},;|（）《》【】「」“”‘’，。、；：！？\u4e00-\u9fff])+)/gi;
 const DANGEROUS_SCHEME_OR_PROTO_REL_RE =
-  /(?<![a-z0-9+.-])(?:(?:javascript|data|vbscript|file|ftp|blob):|wss?:\/\/)|(?<![a-z0-9+.:/-])\/\/(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])/i;
+  /(?<![a-z0-9+.-])(?:(?:javascript|data|vbscript|file|ftp):|blob:(?=\S)|wss?:\/\/)|(?<![a-z0-9+.:/-])\/\/(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])/i;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const SINGLE_LINE_RE =
   /^[^\s\u000B\u000C\u0085\u2028\u2029](?:[^\r\n\u000B\u000C\u0085\u2028\u2029]*[^\s\u000B\u000C\u0085\u2028\u2029])?$/u;
@@ -209,6 +209,7 @@ function extractUrlOrigin(urlStr) {
   try {
     const parsed = new URL(urlStr);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.port === "0") return null;
     return parsed.origin.toLowerCase();
   } catch {
     return null;
