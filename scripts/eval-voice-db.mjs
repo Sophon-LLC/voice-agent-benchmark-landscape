@@ -504,6 +504,8 @@ function tokenizeSql(
             s[j] === "\\" ||
             s[j] === "#" ||
             s[j] === "$" ||
+            s[j] === "(" ||
+            s[j] === ")" ||
             (s[j] === "-" && s[j + 1] === "-") ||
             (s[j] === "/" && s[j + 1] === "*")
           ) {
@@ -2351,9 +2353,14 @@ function isClauseBoundaryWord(tokens, idx, stopSet) {
   }
   if (
     ["limit", "offset", "fetch", "returning"].includes(w) &&
-    next &&
-    ((next.type === "op" && ["=", "!=", "<>", "<", ">", "<=", ">=", "<=>"].includes(next.value)) ||
-      (next.type === "word" && ["is", "in", "like", "ilike", "between", "not"].includes(next.value)))
+    ((prev &&
+      ((prev.type === "word" &&
+        ["where", "and", "or", "xor", "not", "on", "having", "when", "then", "else", "is", "in", "like", "ilike", "between"].includes(prev.value)) ||
+        prev.type === "op" ||
+        (prev.type === "punct" && (prev.value === "(" || prev.value === ",")))) ||
+      (next &&
+        ((next.type === "op" && ["=", "!=", "<>", "<", ">", "<=", ">=", "<=>", "+", "-", "*", "/", "%", "||", "|", "&"].includes(next.value)) ||
+          (next.type === "word" && ["is", "in", "like", "ilike", "between", "not"].includes(next.value)))))
   ) {
     return false;
   }
@@ -3567,19 +3574,37 @@ export function analyzeSqlSecurity(sql, connection) {
     enqueueDiscoveries(st, lex);
 
     // When MySQL/MariaDB conditional comments are unwrapped in this state, evaluate EVERY distinct
-    // sorted (vendor, version) threshold discovered across passes (no insertion-order slice cap, R17 P0-1)
-    // AND feed sub-pass discoveries back into the BFS worklist (R17 P0-2).
+    // sorted (vendor, version) threshold discovered across passes (no insertion-order slice cap, R17 P0-1),
+    // also iterating newly discovered conditional-comment thresholds & feeding sub-pass discoveries back into BFS (R17-R20).
     if (st.unwrapMysqlConditionalComments && allMysqlVers.size + allMariaVers.size > 1) {
-      const filters = [];
-      for (const v of [...allMysqlVers].sort((a, b) => a - b)) filters.push({ mode: "mysql", maxVer: v });
-      for (const v of [...allMariaVers].sort((a, b) => a - b)) {
-        filters.push({ mode: "mariadb", maxVer: v });
-        filters.push({ mode: "mariadb_only", maxVer: v });
-      }
-      for (const f of filters) {
-        const subLex = tokenizeSql(sql, { ...st, conditionalCommentFilter: f });
-        res = mergeSqlSecurity(res, analyzeTokenizedSql(subLex, connection));
-        enqueueDiscoveries(st, subLex);
+      const testedFilters = new Set();
+      let grew = true;
+      while (grew) {
+        grew = false;
+        const filters = [];
+        for (const v of [...allMysqlVers].sort((a, b) => a - b)) filters.push({ mode: "mysql", maxVer: v });
+        const allCombinedVers = new Set([...allMysqlVers, ...allMariaVers]);
+        for (const v of [...allCombinedVers].sort((a, b) => a - b)) {
+          filters.push({ mode: "mariadb", maxVer: v });
+        }
+        for (const v of [...allMariaVers].sort((a, b) => a - b)) {
+          filters.push({ mode: "mariadb_only", maxVer: v });
+        }
+        for (const f of filters) {
+          const fk = `${f.mode}:${f.maxVer}`;
+          if (testedFilters.has(fk)) continue;
+          testedFilters.add(fk);
+          const subLex = tokenizeSql(sql, { ...st, conditionalCommentFilter: f });
+          res = mergeSqlSecurity(res, analyzeTokenizedSql(subLex, connection));
+          enqueueDiscoveries(st, subLex);
+          for (const spec of subLex.conditionalCommentSpecs) {
+            const targetSet = spec.vendor === "mysql" ? allMysqlVers : allMariaVers;
+            if (!targetSet.has(spec.ver)) {
+              targetSet.add(spec.ver);
+              grew = true;
+            }
+          }
+        }
       }
     }
   }
