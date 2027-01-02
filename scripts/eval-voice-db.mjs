@@ -785,7 +785,10 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
             else if (w === "limit") {
               if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
               if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) === 0) limitZero = true;
-            } else if (whereStart !== -1 && whereEnd === sub.length && ["group", "having", "order", "offset", "fetch", "union", "except", "intersect"].includes(w)) {
+            } else if (w === "offset") {
+              if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
+              if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) > 0) limitZero = true;
+            } else if (whereStart !== -1 && whereEnd === sub.length && ["group", "having", "order", "fetch", "union", "except", "intersect"].includes(w)) {
               whereEnd = k;
             }
           }
@@ -873,30 +876,6 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
       }
 
       let selected = null;
-      if (indeterminate && elseToks !== null && branches.length > 0) {
-        // Fold CASE when all WHEN branches and ELSE evaluate to the exact same constant (e.g. CASE WHEN id = 1 THEN TRUE ELSE TRUE END, R13 P1-1)
-        const foldBranchVal = (toksArr) => {
-          const f = readTerm(toksArr, 0, opts);
-          if (f && f.next === toksArr.length && (f.kind === "bool" || f.kind === "number" || f.kind === "string")) return f;
-          const b = evalConstTruthiness(toksArr, opts);
-          return b !== null ? { kind: "bool", val: b, text: String(b) } : null;
-        };
-        const allResults = [...branches.map((b) => foldBranchVal(b.res)), foldBranchVal(elseToks)];
-        const firstVal = allResults[0];
-        if (
-          firstVal &&
-          allResults.every(
-            (v) =>
-              v &&
-              v.kind === firstVal.kind &&
-              ((v.kind === "bool" && v.val === firstVal.val) ||
-                (v.kind === "number" && v.num === firstVal.num) ||
-                (v.kind === "string" && v.str === firstVal.str)),
-          )
-        ) {
-          return applyPgTypeCast({ ...firstVal, next: endIdx + 1 }, tokens);
-        }
-      }
       if (!indeterminate && branches.length > 0) {
         for (const br of branches) {
           let cv = null;
@@ -1021,7 +1000,14 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
     }
     if (closeIdx !== -1) {
       const innerSlice = tokens.slice(idx + 1, closeIdx);
-      // Constant scalar subquery without FROM: `(SELECT TRUE)`, `(SELECT 1)` (R10 P1-1)
+      // Constant single-row `(VALUES (TRUE))` / `(VALUES (1))` / `(VALUES (1, 2))` (R14 P1-1)
+      if (innerSlice[0]?.type === "word" && innerSlice[0].value === "values") {
+        const valTerms = extractConstSetTerms(innerSlice, opts);
+        if (valTerms && valTerms.length === 1 && valTerms[0]) {
+          return applyPgTypeCast({ ...valTerms[0], next: closeIdx + 1 }, tokens);
+        }
+      }
+      // Constant scalar/row subquery without FROM: `(SELECT TRUE)`, `(SELECT 1)`, `(SELECT 1, 2)` (R10 P1-1, R14 P1-1)
       if (innerSlice[0]?.type === "word" && innerSlice[0].value === "select") {
         const sub = innerSlice.slice(1);
         let sd = 0;
@@ -1045,7 +1031,11 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
               if (exprEnd === sub.length) exprEnd = k;
               if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
               if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) === 0) limitZero = true;
-            } else if (["group", "having", "order", "offset", "fetch", "union", "except", "intersect"].includes(w)) {
+            } else if (w === "offset") {
+              if (exprEnd === sub.length) exprEnd = k;
+              if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
+              if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) > 0) limitZero = true;
+            } else if (["group", "having", "order", "fetch", "union", "except", "intersect"].includes(w)) {
               if (exprEnd === sub.length) exprEnd = k;
               if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
             }
@@ -1063,32 +1053,60 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
             if (!condOk) {
               return applyPgTypeCast({ kind: "null", text: "null", emptySet: true, next: closeIdx + 1 }, tokens);
             }
-            let projSlice = sub.slice(exprStart, exprEnd);
-            // Strip optional `[AS] <alias>` on constant scalar subquery projection (`(SELECT 1 AS a)`, `(SELECT 1 a)`, R13 P1-1)
-            if (
-              projSlice.length >= 3 &&
-              projSlice[projSlice.length - 2]?.type === "word" &&
-              projSlice[projSlice.length - 2].value === "as" &&
-              isIdentTok(projSlice[projSlice.length - 1])
-            ) {
-              projSlice = projSlice.slice(0, -2);
-            }
-            const tryFoldProj = (sl) => {
-              const pt = readTerm(sl, 0, opts);
-              if (pt && pt.next === sl.length) return applyPgTypeCast({ ...pt, next: closeIdx + 1 }, tokens);
-              const pb = evalConstTruthiness(sl, opts);
-              if (pb !== null) return applyPgTypeCast({ kind: "bool", val: pb, text: String(pb), next: closeIdx + 1 }, tokens);
+            const foldProjItem = (rawSl) => {
+              let sl = rawSl;
+              if (
+                sl.length >= 3 &&
+                sl[sl.length - 2]?.type === "word" &&
+                sl[sl.length - 2].value === "as" &&
+                isIdentTok(sl[sl.length - 1])
+              ) {
+                sl = sl.slice(0, -2);
+              }
+              const tryFold = (s) => {
+                const pt = readTerm(s, 0, opts);
+                if (pt && pt.next === s.length) return pt;
+                const pb = evalConstTruthiness(s, opts);
+                if (pb !== null) return { kind: "bool", val: pb, text: String(pb) };
+                return null;
+              };
+              const direct = tryFold(sl);
+              if (direct) return direct;
+              if (
+                sl.length >= 2 &&
+                isIdentTok(sl[sl.length - 1]) &&
+                !["true", "false", "null", "unknown", "end"].includes(sl[sl.length - 1].value)
+              ) {
+                return tryFold(sl.slice(0, -1));
+              }
               return null;
             };
-            const directFold = tryFoldProj(projSlice);
-            if (directFold) return directFold;
-            if (
-              projSlice.length >= 2 &&
-              isIdentTok(projSlice[projSlice.length - 1]) &&
-              !["true", "false", "null", "unknown", "end"].includes(projSlice[projSlice.length - 1].value)
-            ) {
-              const bareAliasFold = tryFoldProj(projSlice.slice(0, -1));
-              if (bareAliasFold) return bareAliasFold;
+            const projSlice = sub.slice(exprStart, exprEnd);
+            const projCols = [];
+            let curCol = [];
+            let cd = 0;
+            for (const tok of projSlice) {
+              if (tok.type === "punct" && (tok.value === "(" || tok.value === "[")) cd += 1;
+              else if (tok.type === "punct" && (tok.value === ")" || tok.value === "]")) cd = Math.max(0, cd - 1);
+              if (cd === 0 && tok.type === "punct" && tok.value === ",") {
+                projCols.push(curCol);
+                curCol = [];
+              } else {
+                curCol.push(tok);
+              }
+            }
+            if (curCol.length > 0) projCols.push(curCol);
+            if (projCols.length === 1) {
+              const single = foldProjItem(projCols[0]);
+              if (single) return applyPgTypeCast({ ...single, next: closeIdx + 1 }, tokens);
+            } else if (projCols.length > 1) {
+              const items = projCols.map(foldProjItem);
+              if (items.every(Boolean)) {
+                return applyPgTypeCast(
+                  { kind: "tuple", items, text: `(${items.map((x) => x.text).join(",")})`, next: closeIdx + 1 },
+                  tokens,
+                );
+              }
             }
           }
         }
@@ -1266,6 +1284,17 @@ function evalConstComparison(left, op, right, opts = { treatIdentIsNotNullAsTrue
     if (op === "<=") return l <= r;
     if (op === ">=") return l >= r;
   }
+  // MySQL / SQLite boolean-to-number comparisons (`TRUE = 1`, `FALSE = 0`, `(1 = 1) = 1`, R14 P1-1)
+  if ((left.kind === "bool" && right.kind === "number") || (left.kind === "number" && right.kind === "bool")) {
+    const l = left.kind === "bool" ? (left.val ? 1 : 0) : left.num;
+    const r = right.kind === "bool" ? (right.val ? 1 : 0) : right.num;
+    if (op === "=" || op === "<=>") return l === r;
+    if (op === "!=" || op === "<>") return l !== r;
+    if (op === "<") return l < r;
+    if (op === ">") return l > r;
+    if (op === "<=") return l <= r;
+    if (op === ">=") return l >= r;
+  }
   if (left.kind === "string" && right.kind === "string") {
     if (op === "=" || op === "<=>") return left.str === right.str;
     if (op === "!=" || op === "<>") return left.str !== right.str;
@@ -1353,8 +1382,8 @@ function evalSqlLike(rawStr, rawPattern, caseInsensitive = false, escapeChar = "
 function stripOuterParens(tokens) {
   let out = tokens;
   while (out.length >= 2 && out[0].type === "punct" && out[0].value === "(" && out[out.length - 1].type === "punct" && out[out.length - 1].value === ")") {
-    // Preserve `(SELECT ...)` subquery parens so readAtomicTerm can fold constant scalar subqueries
-    if (out[1]?.type === "word" && out[1].value === "select") break;
+    // Preserve `(SELECT ...)` and `(VALUES ...)` subquery parens so readAtomicTerm can fold them (R10 P1-1, R14 P1-1)
+    if (out[1]?.type === "word" && (out[1].value === "select" || out[1].value === "values")) break;
     let depth = 0;
     let wrapsAll = true;
     for (let i = 0; i < out.length - 1; i += 1) {
@@ -1444,9 +1473,10 @@ function extractConstSetTerms(rawInner, opts) {
         }
       }
       if (close === -1) return null;
-      const tup = restVals.slice(cur + 1, close);
-      const t = readTerm(tup, 0, opts);
-      if (!t || t.next !== tup.length) return null;
+      // Preserve tuple parens so both `(1)` and multi-column `(1, 2)` fold via readAtomicTerm (R14 P1-1)
+      const tupWithParens = restVals.slice(cur, close + 1);
+      const t = readTerm(tupWithParens, 0, opts);
+      if (!t || t.next !== tupWithParens.length) return null;
       terms.push(t);
       cur = close + 1;
     }
@@ -1816,11 +1846,30 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
         }
       }
     }
-    // Binary comparison (=, !=, <>, <, >, <=, >=, <=>)
-    if (rest.length >= 2 && rest[0].type === "op" && ["=", "!=", "<>", "<", ">", "<=", ">=", "<=>"].includes(rest[0].value)) {
-      const rightTerm = readTerm(rest, 1, opts);
-      if (rightTerm && rightTerm.next === rest.length) {
-        return evalConstComparison(firstTerm, rest[0].value, rightTerm, opts);
+    // Binary & left-associative chained comparisons (`1 = 1`, `1 = 1 = 1`, `1 = 2 = 0`, R14 P1-1)
+    {
+      const cmpOps = new Set(["=", "!=", "<>", "<", ">", "<=", ">=", "<=>"]);
+      if (rest.length >= 2 && rest[0].type === "op" && cmpOps.has(rest[0].value)) {
+        let curLeft = firstTerm;
+        let cmpIdx = 0;
+        let lastVal = null;
+        while (cmpIdx < rest.length && rest[cmpIdx]?.type === "op" && cmpOps.has(rest[cmpIdx].value)) {
+          const op = rest[cmpIdx].value;
+          const rightTerm = readTerm(rest, cmpIdx + 1, opts);
+          if (!rightTerm) {
+            lastVal = null;
+            break;
+          }
+          const stepVal = evalConstComparison(curLeft, op, rightTerm, opts);
+          if (stepVal === null) {
+            lastVal = null;
+            break;
+          }
+          lastVal = stepVal;
+          curLeft = { kind: "bool", val: stepVal, text: String(stepVal) };
+          cmpIdx = rightTerm.next;
+        }
+        if (cmpIdx === rest.length && lastVal !== null) return lastVal;
       }
     }
   }
@@ -2546,7 +2595,8 @@ function analyzeTokenizedSql(lex, connection) {
         if (canBeAlias) {
           piiAliases.add(cand.value);
           tableDeclIndices.add(aliasIdx);
-          if (!cand.quoted && sqlClauseStop.has(cand.value)) {
+          // Track unreserved keyword aliases even when declared quoted (`AS "set"` referenced as `to_json(set)`, R14 P0-1)
+          if (sqlClauseStop.has(cand.value) && (!cand.quoted || !reservedBareAliasStop.has(cand.value))) {
             unquotedKeywordPiiAliases.add(cand.value);
           }
           // Positional column-renaming alias `AS c(a, b, x, y)` can rename PII columns -> fail closed (R3 P0-3)
@@ -2616,7 +2666,8 @@ function analyzeTokenizedSql(lex, connection) {
                     !(words[b] === "set" && updateIdxs.includes(b - 2)) &&
                     !(words[b] === "values" && body[b + 1]?.type === "punct" && body[b + 1].value === "(") &&
                     !(words[b] === "lock" && words[b + 1] === "in")));
-              if (nonFromClauses.has(words[b] ?? "") && words[b - 1] !== "as" && !isBareUnreservedAlias) {
+              const isQualifiedCol = body[b - 1]?.type === "punct" && body[b - 1].value === ".";
+              if (nonFromClauses.has(words[b] ?? "") && words[b - 1] !== "as" && !isQualifiedCol && !isBareUnreservedAlias) {
                 break;
               }
             }
@@ -2739,6 +2790,10 @@ function analyzeTokenizedSql(lex, connection) {
           "ties",
           "high_priority",
           "straight_join",
+          "sql_small_result",
+          "sql_big_result",
+          "sql_buffer_result",
+          "sql_no_cache",
           "sql_calc_found_rows",
           "by",
           "partition",
