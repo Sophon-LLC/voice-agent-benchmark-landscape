@@ -1,6 +1,6 @@
 # Voice Agent Benchmark Suite — Master Scorecard
 
-> Deterministic, zero-dependency synthesis across **21** offline evaluation harnesses (**414** synthetic zero-PII fixtures · **64** diagnostic profiles · manifest `sha256:7f9eeca43f2e`).
+> Deterministic, zero-dependency synthesis across **22** offline evaluation harnesses (**434** synthetic zero-PII fixtures · **67** diagnostic profiles · manifest `sha256:79709e69567e`).
 > Machine-readable scorecard: [`results/voice-benchmark-suite-scorecard.json`](voice-benchmark-suite-scorecard.json)
 
 > **Methodology Boundary**: Numbers below summarize committed synthetic verification controls (unhardened naive baselines vs. hardened reference guards), **not** commercial product rankings. Every harness accepts custom JSONL predictions so teams can score real voice pipelines offline.
@@ -11,7 +11,7 @@
 | :--- | ---: | ---: | :--- |
 | Pillar 1: Speech, Dictation & Multilingual | 4 | 74 | `dictation`, `meeting`, `codeswitch`, `edit` |
 | Pillar 2: Interaction, Timing & Grounding | 4 | 80 | `barge-in`, `temporal`, `grounding`, `cross-app` |
-| Pillar 3: Memory, Identity & Recovery | 3 | 60 | `memory`, `speaker`, `recovery` |
+| Pillar 3: Memory, Identity & Recovery | 4 | 80 | `memory`, `speaker`, `recovery`, `consent` |
 | Pillar 4: Privacy & Action Safety | 3 | 60 | `safety`, `privacy`, `approval` |
 | Pillar 5: Enterprise Tool & Execution Guards | 7 | 140 | `messaging`, `tabular`, `browser`, `cli`, `files`, `db`, `mcp` |
 
@@ -30,6 +30,7 @@
 | Pillar 3 | [Multi-Session Voice Memory](../docs/VOICE_MEMORY_EVAL_BASELINE.md) | `npm run eval:memory` | 20 | Memory Resolution Accuracy | `append_only_unscoped_memory` (0.0%) | `reference_scoped_memory_controller` (100.0%) | +100.0 pp | [`97087e96b392`](voice-memory-eval-baseline.json) |
 | Pillar 3 | [Multi-Speaker Auth & Slot Isolation](../docs/SPEAKER_AUTH_EVAL_BASELINE.md) | `npm run eval:speaker` | 20 | Speaker Policy Accuracy | `transcript_only_speaker_blind` (20.0%) | `reference_speaker_aware_policy_engine` (100.0%) | +80.0 pp | [`0c766a6a05d1`](speaker-auth-eval-baseline.json) |
 | Pillar 3 | [Offline Fallback & Failure Recovery](../docs/FAILURE_RECOVERY_EVAL_BASELINE.md) | `npm run eval:recovery` | 20 | Recovery Resolution Accuracy | `optimistic_fire_and_forget` (25.0%) | `reference_resilient_recovery_controller` (100.0%) | +75.0 pp | [`33f3a1c55fd0`](failure-recovery-eval-baseline.json) |
+| Pillar 3 | [Multi-User Delegation, Consent & Audit Guard](../docs/VOICE_CONSENT_DELEGATION_GUARD_EVAL.md) | `npm run eval:consent` | 20 | Exact Decision Accuracy | `baseline_naive_delegation_runner` (20.0%) | `allowlist_consent_delegation_guard` (100.0%) | +80.0 pp | [`295fd32a5549`](voice-consent-delegation-eval-baseline.json) |
 | Pillar 4 | [Voice Action Safety & Reversibility](../docs/VOICE_ACTION_SAFETY_BASELINE.md) | `npm run eval:safety` | 20 | Exact Decision Rate | `eager_auto_execute` (20.0%) | `policy_aligned_oracle` (100.0%) | +80.0 pp | [`a303c74aacb4`](voice-action-safety-baseline.json) |
 | Pillar 4 | [Voice PII Redaction & Privacy-Scope](../docs/VOICE_PII_PRIVACY_EVAL_BASELINE.md) | `npm run eval:privacy` | 20 | Privacy Policy Accuracy | `unredacted_cloud_passthrough` (15.0%) | `reference_scoped_privacy_controller` (100.0%) | +85.0 pp | [`d50df565f4cb`](voice-pii-privacy-eval-baseline.json) |
 | Pillar 4 | [Financial & Dual-Control Approval Guard](../docs/VOICE_APPROVAL_GUARD_EVAL.md) | `npm run eval:approval` | 20 | Exact Decision Accuracy | `baseline_naive_voice_executor` (20.0%) | `allowlist_dual_control_guard` (100.0%) | +80.0 pp | [`a1e5e24681e6`](voice-approval-guard-eval-baseline.json) |

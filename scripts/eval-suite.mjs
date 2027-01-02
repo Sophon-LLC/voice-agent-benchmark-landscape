@@ -112,6 +112,13 @@ const HARNESS_CATALOG = {
     headlineMetric: "recovery_resolution_accuracy_pct",
     headlineLabel: "Recovery Resolution Accuracy",
   },
+  consent: {
+    pillarId: "pillar_3",
+    order: 4,
+    title: "Multi-User Delegation, Consent & Audit Guard",
+    headlineMetric: "exact_decision_accuracy_pct",
+    headlineLabel: "Exact Decision Accuracy",
+  },
   safety: {
     pillarId: "pillar_4",
     order: 1,
