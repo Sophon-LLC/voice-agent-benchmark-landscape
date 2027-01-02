@@ -1441,7 +1441,16 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
     }
   }
   if (t.type === "number") return applyPgTypeCast({ kind: "number", num: Number(t.value), text: t.value, next: idx + 1 }, tokens);
-  if (t.type === "string") return applyPgTypeCast({ kind: "string", str: t.value, text: `'${t.value}'`, next: idx + 1 }, tokens);
+  if (t.type === "string") {
+    // ANSI / MySQL adjacent string literal concatenation (`'a' 'b' = 'ab'`, R20 P2-1)
+    let sv = t.value;
+    let cur = idx + 1;
+    while (tokens[cur]?.type === "string") {
+      sv += tokens[cur].value;
+      cur += 1;
+    }
+    return applyPgTypeCast({ kind: "string", str: sv, text: `'${sv}'`, next: cur }, tokens);
+  }
   if (isIdentTok(t)) {
     // ANSI / PostgreSQL typed & prefixed literals: `BOOLEAN 'true'`, `INT '1'`, `DATE '2020-01-01'`, `X'01'`, `B'1'`, `N'a'` (R11 P1-1, R13 P1-1)
     if (t.type === "word" && tokens[idx + 1]?.type === "string") {
@@ -1958,7 +1967,7 @@ function extractUnaryTruthTest(rawTokens) {
 
 function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: false }) {
   const toks = stripOuterParens(rawTokens);
-  if (toks.length === 0) return true;
+  if (toks.length === 0) return null;
 
   const orParts = splitTopLevelByKeyword(toks, "or");
   if (orParts.length > 1) {
@@ -2239,14 +2248,17 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
         }
       }
     }
-    // [NOT] LIKE / ILIKE <pattern> [ESCAPE '<char>'] (R6 P0-4, R10 P2-1)
+    // [NOT] LIKE / ILIKE / GLOB / SIMILAR TO <pattern> [ESCAPE '<char>'] (R6 P0-4, R10 P2-1, R20 P2-1)
     {
-      const isNotLike =
-        rest[0]?.type === "word" && rest[0].value === "not" && rest[1]?.type === "word" && (rest[1].value === "like" || rest[1].value === "ilike");
-      const isLike = rest[0]?.type === "word" && (rest[0].value === "like" || rest[0].value === "ilike");
-      const patIdx = isNotLike ? 2 : isLike ? 1 : -1;
+      const isNotPrefix = rest[0]?.type === "word" && rest[0].value === "not";
+      const opIdx = isNotPrefix ? 1 : 0;
+      const opWord = rest[opIdx]?.type === "word" ? rest[opIdx].value : null;
+      const isLikeOrIlike = opWord === "like" || opWord === "ilike";
+      const isGlob = opWord === "glob";
+      const isSimilarTo = opWord === "similar" && rest[opIdx + 1]?.type === "word" && rest[opIdx + 1].value === "to";
+      const patIdx = isLikeOrIlike || isGlob ? opIdx + 1 : isSimilarTo ? opIdx + 2 : -1;
       if (patIdx !== -1) {
-        const ci = (isNotLike ? rest[1].value : rest[0].value) === "ilike";
+        const ci = opWord === "ilike";
         const patTerm = readTerm(rest, patIdx, opts);
         let escapeChar = "\\";
         let endIdx = patTerm ? patTerm.next : -1;
@@ -2259,11 +2271,25 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
         }
         if (patTerm && endIdx === rest.length && patTerm.kind === "string") {
           if (firstTerm.kind === "string") {
-            const matched = evalSqlLike(firstTerm.str, patTerm.str, ci, escapeChar);
-            return isNotLike ? !matched : matched;
+            let matched = null;
+            if (isLikeOrIlike) {
+              matched = evalSqlLike(firstTerm.str, patTerm.str, ci, escapeChar);
+            } else if (isGlob) {
+              if (!/[\[\]]/.test(patTerm.str)) {
+                const likePat = patTerm.str.replace(/[%_\\]/g, (c) => `\\${c}`).replace(/\*/g, "%").replace(/\?/g, "_");
+                matched = evalSqlLike(firstTerm.str, likePat, false, "\\");
+              }
+            } else if (isSimilarTo && /^%+$/.test(patTerm.str)) {
+              matched = true;
+            }
+            if (matched !== null) return isNotPrefix ? !matched : matched;
           }
-          if (opts.treatIdentIsNotNullAsTrue && firstTerm.kind === "ident" && /^%+$/.test(patTerm.str)) {
-            return !isNotLike;
+          if (
+            opts.treatIdentIsNotNullAsTrue &&
+            firstTerm.kind === "ident" &&
+            ((isLikeOrIlike && /^%+$/.test(patTerm.str)) || (isGlob && /^\*+$/.test(patTerm.str)) || (isSimilarTo && /^%+$/.test(patTerm.str)))
+          ) {
+            return !isNotPrefix;
           }
         }
       }
@@ -2342,6 +2368,16 @@ function isClauseBoundaryWord(tokens, idx, stopSet) {
   if ((w === "order" || w === "group") && !(next?.type === "word" && next.value === "by")) return false;
   if (w === "lock" && !(next?.type === "word" && next.value === "in")) return false;
   if (w === "for" && !(next?.type === "word" && ["update", "no", "share", "key"].includes(next.value))) return false;
+  // Gate JOIN-modifier keywords so built-in `LEFT()`/`RIGHT()` functions and column names never split OR/AND chains (R20 P1-1)
+  if ((w === "left" || w === "right" || w === "full") && !(next?.type === "word" && (next.value === "join" || next.value === "outer"))) {
+    return false;
+  }
+  if ((w === "inner" || w === "outer" || w === "cross") && !(next?.type === "word" && next.value === "join")) {
+    return false;
+  }
+  if (w === "natural" && !(next?.type === "word" && ["join", "left", "right", "full", "inner", "outer"].includes(next.value))) {
+    return false;
+  }
   if (
     w === "set" &&
     prev &&
@@ -2730,19 +2766,43 @@ function analyzeTokenizedSql(lex, connection) {
       break;
     }
     const tokVal = (idx) => (isIdentTok(body[idx]) ? body[idx].value : null);
-    if (
-      w === "set" &&
-      (["role", "session_authorization"].includes(tokVal(i + 1) ?? "") ||
-        (["local", "session", "default"].includes(words[i + 1] ?? "") && ["role", "session_authorization"].includes(tokVal(i + 2) ?? "")) ||
-        (words[i + 1] === "session" && tokVal(i + 2) === "authorization") ||
-        (["local", "session"].includes(words[i + 1] ?? "") && words[i + 2] === "session" && tokVal(i + 3) === "authorization"))
-    ) {
-      hasPrivilegeOrFileExfil = true;
-      break;
+    const privSetVars = new Set([
+      "role",
+      "session_authorization",
+      "default_transaction_read_only",
+      "transaction_read_only",
+      "read_only",
+      "super_read_only",
+    ]);
+    const privSetScopes = new Set(["local", "session", "default", "global", "persist", "persist_only"]);
+    if (w === "set") {
+      // Handle `SET [LOCAL|SESSION|GLOBAL|PERSIST|DEFAULT] <priv_var>`, `SET [LOCAL|SESSION] SESSION AUTHORIZATION`,
+      // `SET @@[global.|session.]<priv_var>`, and `SET [SESSION CHARACTERISTICS AS] TRANSACTION READ WRITE` (R16 P1-1, R20 P1-2)
+      let k = i + 1;
+      if (privSetScopes.has(words[k] ?? "")) k += 1;
+      // Optional MySQL `@@` / `@@global.` / `@@session.` prefix
+      while (body[k]?.type === "other" && body[k].value === "@") k += 1;
+      if ((words[k] === "global" || words[k] === "session") && body[k + 1]?.type === "punct" && body[k + 1].value === ".") {
+        k += 2;
+      }
+      if (
+        privSetVars.has(tokVal(k) ?? "") ||
+        (words[k] === "session" && tokVal(k + 1) === "authorization") ||
+        (words[k] === "transaction" && words[k + 1] === "read" && words[k + 2] === "write") ||
+        (words[k] === "characteristics" &&
+          words[k + 1] === "as" &&
+          words[k + 2] === "transaction" &&
+          words[k + 3] === "read" &&
+          words[k + 4] === "write")
+      ) {
+        hasPrivilegeOrFileExfil = true;
+        break;
+      }
     }
     if (
       w === "reset" &&
-      (["role", "session_authorization", "all"].includes(tokVal(i + 1) ?? "") ||
+      (privSetVars.has(tokVal(i + 1) ?? "") ||
+        tokVal(i + 1) === "all" ||
         (words[i + 1] === "session" && tokVal(i + 2) === "authorization"))
     ) {
       hasPrivilegeOrFileExfil = true;

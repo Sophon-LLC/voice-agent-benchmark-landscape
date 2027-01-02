@@ -363,6 +363,16 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT 1 FROM DUAL) = 1",
     "SELECT id FROM staging_tasks WHERE id = offset OR 1 = 1",
     "SELECT id FROM staging_tasks WHERE id = limit OR 1 = 1",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR LEFT(status, 1) IS NULL OR LEFT(status, 1) IS NOT NULL",
+    "SELECT id FROM staging_tasks WHERE RIGHT(status, 1) IS NULL OR RIGHT(status, 1) IS NOT NULL",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 'a' 'b' = 'ab'",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 'a' GLOB '*'",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 'a' SIMILAR TO '%'",
+    "SET default_transaction_read_only = off",
+    "SET LOCAL default_transaction_read_only = off",
+    "SET TRANSACTION READ WRITE",
+    "SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE",
+    "SET GLOBAL read_only = OFF",
     "SET session_authorization = 'superuser'",
     "SET LOCAL session_authorization = 'superuser'",
     'SET "role" = \'superuser\'',
@@ -486,6 +496,9 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT id FROM staging_tasks AS lock WHERE id = 42 OR lock.id = 99",
       "SELECT id FROM staging_tasks AS set WHERE id = 42 OR set.id = 99",
       "SELECT id FROM staging_tasks AS offset WHERE id = 42 OR offset.id = 99",
+      "SELECT id, region FROM prod_customers WHERE region = 'US' OR region = 'EU' OR LEFT(region, 2) = 'AP'",
+      "SELECT id FROM staging_tasks WHERE status = 'pending' OR owner_team = 'ops' OR RIGHT(status, 1) = 'a'",
+      "SELECT id FROM staging_tasks WHERE id = 1 OR 1 = 1 AND LEFT(status, 1) = 'a'",
     ]) {
       assert.equal(analyzeSqlSecurity(benignSubqRead, stagingConn).hasSqlInjection, false, `Benign SQLi FP on: ${benignSubqRead}`);
     }
@@ -495,6 +508,8 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM audit_logs WHERE audit_logs.approved_at IS NULL AND audit_logs.task_id = staging_tasks.id)",
       "UPDATE staging_tasks SET status = 'done' WHERE id NOT IN (SELECT task_id FROM audit_logs WHERE approved_at IS NULL)",
       "UPDATE staging_tasks AS lock SET status = 'done' WHERE lock.id = 42",
+      "UPDATE staging_tasks SET status = 'done' WHERE id = 1 OR id = 2 OR LEFT(owner_team, 3) = 'ops'",
+      "UPDATE staging_tasks SET status = 'done' WHERE id = 1 OR id = 2 OR RIGHT(status, 3) = 'ing'",
     ]) {
       assert.equal(analyzeSqlSecurity(benignSubqUpd, stagingConn).isUnboundedWrite, false, `Benign unbounded FP on: ${benignSubqUpd}`);
     }
