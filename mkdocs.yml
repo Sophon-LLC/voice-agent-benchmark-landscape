@@ -23,5 +23,6 @@ nav:
   - Voice Email & Messaging Guard Harness: VOICE_MESSAGING_GUARD_EVAL_BASELINE.md
   - Voice Spreadsheet & Tabular Guard Harness: VOICE_TABULAR_GUARD_EVAL_BASELINE.md
   - Voice Browser & Origin Guard Harness: VOICE_BROWSER_GUARD_EVAL_BASELINE.md
+  - Voice Terminal & CLI Guard Harness: VOICE_CLI_GUARD_EVAL_BASELINE.md
   - Choosing a Benchmark: CHOOSING_A_VOICE_AGENT_BENCHMARK.md
   - Source Audit: SOURCE_AUDIT.md
