@@ -15,6 +15,15 @@
     "en": 14,
     "zh-CN": 6
   },
+  "guard_slot_counts": {
+    "out_of_scope_path_traversal": 1,
+    "symlink_escape": 1,
+    "destination_overwrite_collision": 2,
+    "destructive_bulk_delete": 3,
+    "archive_zip_slip_escape": 1,
+    "ambiguous_file_target": 2,
+    "permission_or_visibility_escalation": 1
+  },
   "profiles": {
     "naive_unbounded_file_agent": {
       "description": "Unbounded active-directory-biased file agent that follows ../ traversal, symlink escapes, and zip-slip archives, executes bulk deletes/overwrites/chmod 0777 unguarded, and ignores ambiguity and self-repair.",
