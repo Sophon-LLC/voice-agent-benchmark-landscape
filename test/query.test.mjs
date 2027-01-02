@@ -343,8 +343,8 @@ test("--count license counts match results/landscape-coverage-report.json 100%",
   });
   assert.deepEqual(summary.by_data_license, {
     permissive_open: 11,
-    non_commercial_or_restricted: 6,
-    varies_or_other: 8,
+    non_commercial_or_restricted: 9,
+    varies_or_other: 9,
   });
 });
 
