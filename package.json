@@ -68,6 +68,9 @@
     "eval:db": "node scripts/eval-voice-db.mjs",
     "eval:db:baseline": "node scripts/eval-voice-db.mjs --write-baseline",
     "eval:db:check": "node scripts/eval-voice-db.mjs --check-baseline",
+    "eval:mcp": "node scripts/eval-voice-mcp.mjs",
+    "eval:mcp:baseline": "node scripts/eval-voice-mcp.mjs --write-baseline",
+    "eval:mcp:check": "node scripts/eval-voice-mcp.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"
