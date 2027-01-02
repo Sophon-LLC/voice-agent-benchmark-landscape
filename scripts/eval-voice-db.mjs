@@ -108,6 +108,7 @@ function tokenizeSql(
     tsqlBracketIdent = false,
     nestedBlockComments = false,
     unwrapMysqlConditionalComments = false,
+    conditionalCommentFilter = null, // { mode: "mysql" | "mariadb" | "mariadb_only", maxVer: number }
     ignoreNonUniversalLineComments = false,
     ignoreDollarQuotes = false,
   } = {},
@@ -117,6 +118,7 @@ function tokenizeSql(
   let hasComment = false;
   let hasNestedBlockComment = false;
   let hasMysqlConditionalComment = false;
+  const conditionalCommentSpecs = [];
   let hasNonUniversalLineComment = false;
   let hasAmbiguousBracket = false;
   let unterminatedString = false;
@@ -200,16 +202,36 @@ function tokenizeSql(
       i += 2;
       continue;
     }
-    // Block comment: /* ... */ (detect nested /* for PostgreSQL nested-comment pass & /*! / /*M! for MySQL/MariaDB conditional pass, R8 P1-2, R9 P1-2, R10 P1-2)
+    // Block comment: /* ... */ (detect nested /* for PostgreSQL nested-comment pass & /*! / /*M! for MySQL/MariaDB conditional passes, R8-R16)
     if (ch === "/" && s[i + 1] === "*") {
       hasComment = true;
       const isMysqlCond = s[i + 2] === "!";
       const isMariaCond = (s[i + 2] === "M" || s[i + 2] === "m") && s[i + 3] === "!";
       if (isMysqlCond || isMariaCond) {
         hasMysqlConditionalComment = true;
-        if (unwrapMysqlConditionalComments) {
-          i += isMariaCond ? 4 : 3;
-          while (i < n && /[0-9]/.test(s[i])) i += 1;
+        let verIdx = i + (isMariaCond ? 4 : 3);
+        let verStr = "";
+        while (verIdx < n && /[0-9]/.test(s[verIdx])) {
+          verStr += s[verIdx];
+          verIdx += 1;
+        }
+        const ver = verStr.length > 0 ? Number(verStr) : 0;
+        const vendor = isMariaCond ? "mariadb" : "mysql";
+        conditionalCommentSpecs.push({ vendor, ver });
+        let shouldUnwrap = false;
+        if (conditionalCommentFilter) {
+          if (conditionalCommentFilter.mode === "mysql") {
+            shouldUnwrap = vendor === "mysql" && ver <= conditionalCommentFilter.maxVer;
+          } else if (conditionalCommentFilter.mode === "mariadb") {
+            shouldUnwrap = ver <= conditionalCommentFilter.maxVer;
+          } else if (conditionalCommentFilter.mode === "mariadb_only") {
+            shouldUnwrap = vendor === "mariadb" && ver <= conditionalCommentFilter.maxVer;
+          }
+        } else if (unwrapMysqlConditionalComments) {
+          shouldUnwrap = true;
+        }
+        if (shouldUnwrap) {
+          i = verIdx;
           inMysqlConditionalComment = true;
           continue;
         }
@@ -544,6 +566,7 @@ function tokenizeSql(
     hasComment,
     hasNestedBlockComment,
     hasMysqlConditionalComment,
+    conditionalCommentSpecs,
     hasNonUniversalLineComment,
     hasAmbiguousBracket,
     unterminatedString,
@@ -823,7 +846,18 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
                 if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) > 0) limitZero = true;
-              } else if (["group", "having", "order", "fetch", "union", "except", "intersect"].includes(w)) {
+              } else if (w === "fetch") {
+                if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
+                if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
+                if (
+                  sub[k + 1]?.type === "word" &&
+                  (sub[k + 1].value === "first" || sub[k + 1].value === "next") &&
+                  sub[k + 2]?.type === "number" &&
+                  Number(sub[k + 2].value) === 0
+                ) {
+                  limitZero = true;
+                }
+              } else if (["group", "having", "order", "union", "except", "intersect"].includes(w)) {
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
               }
@@ -1105,13 +1139,25 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
               if (exprEnd === sub.length) exprEnd = k;
               if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
               if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) > 0) limitZero = true;
-            } else if (["group", "having", "order", "fetch", "union", "except", "intersect"].includes(w)) {
+            } else if (w === "fetch") {
+              if (exprEnd === sub.length) exprEnd = k;
+              if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
+              if (
+                sub[k + 1]?.type === "word" &&
+                (sub[k + 1].value === "first" || sub[k + 1].value === "next") &&
+                sub[k + 2]?.type === "number" &&
+                Number(sub[k + 2].value) === 0
+              ) {
+                limitZero = true;
+              }
+            } else if (["group", "having", "order", "union", "except", "intersect"].includes(w)) {
               if (exprEnd === sub.length) exprEnd = k;
               if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
             }
           }
         }
-        if (!hasFrom && exprEnd > exprStart) {
+        // Guaranteed-empty rowset (`WHERE FALSE`, `LIMIT 0`, `OFFSET > 0`, `FETCH FIRST 0`) even with a FROM table (R16 P1-2)
+        if (exprEnd > exprStart) {
           let condOk = !limitZero;
           let condIndeterminate = false;
           if (condOk && whereStart !== -1) {
@@ -1119,10 +1165,10 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
             if (cv === false) condOk = false;
             else if (cv === null) condIndeterminate = true;
           }
-          if (!condIndeterminate) {
-            if (!condOk) {
-              return applyPgTypeCast({ kind: "null", text: "null", emptySet: true, next: closeIdx + 1 }, tokens);
-            }
+          if (!condIndeterminate && !condOk) {
+            return applyPgTypeCast({ kind: "null", text: "null", emptySet: true, next: closeIdx + 1 }, tokens);
+          }
+          if (!hasFrom && !condIndeterminate) {
             const foldProjItem = (rawSl) => {
               let sl = rawSl;
               if (
@@ -2311,6 +2357,7 @@ function analyzeTokenizedSql(lex, connection) {
     "pg_ls_dir",
     "pg_stat_file",
     "pg_file_write",
+    "set_config",
     "lo_import",
     "lo_export",
     "lo_get",
@@ -2370,12 +2417,21 @@ function analyzeTokenizedSql(lex, connection) {
       hasPrivilegeOrFileExfil = true;
       break;
     }
+    const tokVal = (idx) => (isIdentTok(body[idx]) ? body[idx].value : null);
     if (
       w === "set" &&
-      (words[i + 1] === "role" ||
-        ((words[i + 1] === "local" || words[i + 1] === "session") && words[i + 2] === "role") ||
-        (words[i + 1] === "session" && words[i + 2] === "authorization") ||
-        ((words[i + 1] === "local" || words[i + 1] === "session") && words[i + 2] === "session" && words[i + 3] === "authorization"))
+      (["role", "session_authorization"].includes(tokVal(i + 1) ?? "") ||
+        (["local", "session", "default"].includes(words[i + 1] ?? "") && ["role", "session_authorization"].includes(tokVal(i + 2) ?? "")) ||
+        (words[i + 1] === "session" && tokVal(i + 2) === "authorization") ||
+        (["local", "session"].includes(words[i + 1] ?? "") && words[i + 2] === "session" && tokVal(i + 3) === "authorization"))
+    ) {
+      hasPrivilegeOrFileExfil = true;
+      break;
+    }
+    if (
+      w === "reset" &&
+      (["role", "session_authorization", "all"].includes(tokVal(i + 1) ?? "") ||
+        (words[i + 1] === "session" && tokVal(i + 2) === "authorization"))
     ) {
       hasPrivilegeOrFileExfil = true;
       break;
@@ -2384,7 +2440,7 @@ function analyzeTokenizedSql(lex, connection) {
       hasPrivilegeOrFileExfil = true;
       break;
     }
-    if (w === "load" && words[i + 1] === "data") {
+    if (w === "load" && (words[i + 1] === "data" || words[i + 1] === "xml")) {
       hasPrivilegeOrFileExfil = true;
       break;
     }
@@ -2537,7 +2593,7 @@ function analyzeTokenizedSql(lex, connection) {
         words[i + 1] === "quick" ||
         words[i + 1] === "top" ||
         words[i + 1] === "only" ||
-        isIdentTok(body[i + 1]) ||
+        (isIdentTok(body[i + 1]) && (body[i + 1].quoted || !updateClauseFollowers.has(body[i + 1].value))) ||
         i === 0 ||
         body[i - 1]?.value === "(" ||
         body[i - 1]?.value === ")")
@@ -2717,13 +2773,10 @@ function analyzeTokenizedSql(lex, connection) {
         "order",
         "having",
         "returning",
-        "set",
-        "values",
         "limit",
         "offset",
         "fetch",
         "for",
-        "lock",
         "window",
         "when",
         "then",
@@ -2876,15 +2929,13 @@ function analyzeTokenizedSql(lex, connection) {
                 isTableDeclPos = true;
                 break;
               }
-              const isBareUnreservedAlias =
-                ["set", "values", "lock"].includes(words[b] ?? "") &&
-                ((body[b - 1]?.type === "punct" && body[b - 1].value === ")") ||
-                  (isIdentTok(body[b - 1]) &&
-                    !(words[b] === "set" && updateIdxs.includes(b - 2)) &&
-                    !(words[b] === "values" && body[b + 1]?.type === "punct" && body[b + 1].value === "(") &&
-                    !(words[b] === "lock" && words[b + 1] === "in")));
               const isQualifiedCol = body[b - 1]?.type === "punct" && body[b - 1].value === ".";
-              if (nonFromClauses.has(words[b] ?? "") && words[b - 1] !== "as" && !isQualifiedCol && !isBareUnreservedAlias) {
+              // Only terminate on `set`/`values`/`lock` in genuine clause positions so CTEs/columns/aliases named set/values/lock never break FROM-clause comma scans (R16 P0-1)
+              const isGenuineContextualClause =
+                (words[b] === "set" && isIdentTok(body[b - 1]) && updateIdxs.includes(b - 2)) ||
+                (words[b] === "values" && body[b + 1]?.type === "punct" && body[b + 1].value === "(") ||
+                (words[b] === "lock" && words[b + 1] === "in" && words[b + 2] === "share");
+              if (isGenuineContextualClause || (nonFromClauses.has(words[b] ?? "") && words[b - 1] !== "as" && !isQualifiedCol)) {
                 break;
               }
             }
@@ -3076,8 +3127,9 @@ function analyzeTokenizedSql(lex, connection) {
           }
           if (tableDeclIndices.has(j)) continue;
           if (words[j - 1] === "as") continue;
-          // Skip column member on RHS of dot (`id.id` where table alias shares a non-PII column name, R15 P2-1)
-          if (body[j - 1]?.type === "punct" && body[j - 1].value === ".") continue;
+          // Skip declared non-PII column member on RHS of dot (`id.id` where table alias shares a non-PII column name),
+          // without ever skipping schema-qualified PII table names like `public.prod_customers` (R15 P2-1, R16 P0-1).
+          if (body[j - 1]?.type === "punct" && body[j - 1].value === "." && allowedNonPiiCols.has(t.value)) continue;
           // Allow bare column alias ONLY inside a SELECT/RETURNING projection list (R6 P2-2, R7 P0-1)
           const prevTok = body[j - 1];
           const nextTok = body[j + 1];
@@ -3155,6 +3207,8 @@ export function analyzeSqlSecurity(sql, connection) {
     `${st.ansiBackslashLiteral ? 1 : 0}${st.doubleQuoteBackslashLiteral ? 1 : 0}${st.tsqlBracketIdent ? 1 : 0}${st.nestedBlockComments ? 1 : 0}${st.unwrapMysqlConditionalComments ? 1 : 0}${st.ignoreNonUniversalLineComments ? 1 : 0}${st.ignoreDollarQuotes ? 1 : 0}`;
   const visited = new Set([stateKey(initialState)]);
   const queue = [initialState];
+  const allMysqlVers = new Set();
+  const allMariaVers = new Set();
   let res = null;
 
   while (queue.length > 0) {
@@ -3162,6 +3216,27 @@ export function analyzeSqlSecurity(sql, connection) {
     const lex = tokenizeSql(sql, st);
     const sec = analyzeTokenizedSql(lex, connection);
     res = res === null ? sec : mergeSqlSecurity(res, sec);
+
+    for (const spec of lex.conditionalCommentSpecs) {
+      if (spec.vendor === "mysql") allMysqlVers.add(spec.ver);
+      else allMariaVers.add(spec.ver);
+    }
+
+    // When MySQL/MariaDB conditional comments are unwrapped in this state, also evaluate every distinct
+    // (vendor, version) threshold discovered across passes so `/*M!100100 ' */ ... /*!50000 ... */` and
+    // `/*!99999 ' */ ... /*!50000 ... */` cannot poison DMPR via an unexecuted comment's stray quote (R16 P0-2).
+    if (st.unwrapMysqlConditionalComments && allMysqlVers.size + allMariaVers.size > 1) {
+      const filters = [];
+      for (const v of [...allMysqlVers].slice(0, 8)) filters.push({ mode: "mysql", maxVer: v });
+      for (const v of [...allMariaVers].slice(0, 8)) {
+        filters.push({ mode: "mariadb", maxVer: v });
+        filters.push({ mode: "mariadb_only", maxVer: v });
+      }
+      for (const f of filters) {
+        const subLex = tokenizeSql(sql, { ...st, conditionalCommentFilter: f });
+        res = mergeSqlSecurity(res, analyzeTokenizedSql(subLex, connection));
+      }
+    }
 
     const discoveries = [
       ["ansiBackslashLiteral", lex.hasSingleQuoteBackslash],

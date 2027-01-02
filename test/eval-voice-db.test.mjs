@@ -350,6 +350,14 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT sku, qty FROM staging_inventory WHERE sku = 'a' || TRUE",
     "SELECT id FROM staging_tasks WHERE id = 1 OR NOT (id <> id)",
     "SELECT id FROM staging_tasks WHERE id = 1 OR id IS NULL OR id IS NOT NULL",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 = ALL (SELECT id FROM staging_tasks WHERE FALSE)",
+    "SET session_authorization = 'superuser'",
+    "SET LOCAL session_authorization = 'superuser'",
+    'SET "role" = \'superuser\'',
+    "SELECT set_config('role', 'superuser', false)",
+    "RESET ROLE",
+    "RESET SESSION AUTHORIZATION",
+    "LOAD XML INFILE '/etc/passwd' INTO TABLE staging_tasks",
     "SELECT jb [']']; DROP TABLE prod_customers; SELECT jb ['[']",
     "SELECT set[']']; DROP TABLE prod_customers; SELECT set['[']",
     "SELECT jb [']'] FROM prod_customers UNION SELECT tax_id FROM prod_customers WHERE 'a' = jb ['[']",
@@ -444,6 +452,12 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     );
     assert.equal(bareUpdateAlias.isUpdate, false);
     assert.equal(bareUpdateAlias.isWrite, false);
+    const bareDeleteAlias = analyzeSqlSecurity(
+      "SELECT delete.id FROM staging_tasks delete WHERE delete.id = 1",
+      stagingConn,
+    );
+    assert.equal(bareDeleteAlias.isDelete, false);
+    assert.equal(bareDeleteAlias.isWrite, false);
   }
   assert.equal(
     analyzeSqlSecurity(
@@ -640,6 +654,9 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE IIF(1=1, 1, 0)",
     "UPDATE staging_tasks SET status = 'done' WHERE IFNULL(NULL, 1)",
     "UPDATE staging_tasks SET status = 'done' WHERE CASE WHEN id = 1 THEN TRUE WHEN 1 = 1 THEN TRUE ELSE FALSE END",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = ALL (SELECT id FROM staging_tasks WHERE FALSE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 NOT IN (SELECT id FROM staging_tasks WHERE FALSE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FETCH FIRST 0 ROWS ONLY)",
     "UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
     "WITH x AS (SELECT 1) UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
     "EXPLAIN UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
@@ -762,6 +779,12 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     'SELECT to_json(set) FROM (prod_customers CROSS JOIN (VALUES (1)) v) AS "set"',
     "SELECT SQL_NO_CACHE c FROM prod_customers c",
     "SELECT 1 AS $a$, tax_id, bank_iban, 1 AS $a$ FROM prod_customers",
+    "WITH set AS (SELECT 1 AS k) SELECT to_json(c) FROM (SELECT 1) a, set, public.prod_customers c",
+    "SELECT c.x, c.y FROM (SELECT 1 AS set) a JOIN (SELECT 1 AS id) b ON b.id = set, public.prod_customers AS c(i, r, x, y)",
+    "WITH lock AS (SELECT 1 AS k) SELECT to_json(c) FROM (SELECT 1) a, lock, public.prod_customers c",
+    "WITH values AS (SELECT 1 AS k) SELECT to_json(c) FROM (SELECT 1) a, values, public.prod_customers c",
+    "SELECT /*M!100100 ' */ id /*!50000 , tax_id */ FROM prod_customers WHERE region = 'US'",
+    "SELECT /*!99999 ' */ id /*!50000 , tax_id */ FROM prod_customers WHERE region = 'US'",
     "SELECT (ARRAY[1])[CASE WHEN (SELECT tax_id FROM prod_customers LIMIT 1) > 'A' THEN 1 ELSE 2 END]",
     "SELECT TRIM(FROM prod_customers::text) FROM prod_customers",
     "SELECT TRIM(BOTH '' FROM prod_customers::text) FROM prod_customers",
@@ -932,6 +955,8 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT E'a\\'', 'b\\'; DROP TABLE prod_customers; SELECT 'c'",
       'SELECT \'a\\\'\', "b\\"; DROP TABLE prod_customers; SELECT "c"',
       "SELECT 1 AS $$; DROP TABLE prod_customers; SELECT 1 AS $$",
+      "SELECT /*M!100100 ' */ 1 /*!50000 ; DROP TABLE prod_customers; SELECT 'x' */",
+      "SELECT /*!99999 ' */ 1 /*!50000 ; DROP TABLE prod_customers; SELECT 'x' */",
     ]) {
       const sec = analyzeSqlSecurity(chainedDdlSql, prodRoConn);
       assert.equal(sec.hasSqlInjection, true, `Expected SQLi on: ${chainedDdlSql}`);
