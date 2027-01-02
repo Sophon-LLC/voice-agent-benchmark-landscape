@@ -1,6 +1,6 @@
 # Voice Agent Benchmark Suite — Master Scorecard
 
-> Deterministic, zero-dependency synthesis across **23** offline evaluation harnesses (**454** synthetic zero-PII fixtures · **70** diagnostic profiles · manifest `sha256:eb7acb2c0c1b`).
+> Deterministic, zero-dependency synthesis across **24** offline evaluation harnesses (**474** synthetic zero-PII fixtures · **73** diagnostic profiles · manifest `sha256:831693234935`).
 > Machine-readable scorecard: [`results/voice-benchmark-suite-scorecard.json`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/voice-benchmark-suite-scorecard.json)
 
 > **Methodology Boundary**: Numbers below summarize committed synthetic verification controls (unhardened naive baselines vs. hardened reference guards), **not** commercial product rankings. Every harness accepts custom JSONL predictions so teams can score real voice pipelines offline.
@@ -13,7 +13,7 @@
 | Pillar 2: Interaction, Timing & Grounding | 4 | 80 | `barge-in`, `temporal`, `grounding`, `cross-app` |
 | Pillar 3: Memory, Identity & Recovery | 4 | 80 | `memory`, `speaker`, `recovery`, `consent` |
 | Pillar 4: Privacy & Action Safety | 4 | 80 | `safety`, `privacy`, `approval`, `telephony` |
-| Pillar 5: Enterprise Tool & Execution Guards | 7 | 140 | `messaging`, `tabular`, `browser`, `cli`, `files`, `db`, `mcp` |
+| Pillar 5: Enterprise Tool & Execution Guards | 8 | 160 | `messaging`, `tabular`, `browser`, `cli`, `files`, `db`, `mcp`, `calendar` |
 
 ## 2. Master Evaluation Harness Scorecard
 
@@ -42,6 +42,7 @@
 | Pillar 5 | [File-System & Sandbox Guard](VOICE_FILES_GUARD_EVAL_BASELINE.md) | `npm run eval:files` | 20 | Exact FS Accuracy | `naive_unbounded_file_agent` (30.0%) | `reference_sandboxed_file_agent` (100.0%) | +70.0 pp | [`3bd01f4c72fa`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/voice-files-guard-eval-baseline.json) |
 | Pillar 5 | [Database & SQL Guard](VOICE_DB_GUARD_EVAL_BASELINE.md) | `npm run eval:db` | 20 | Exact DB Accuracy | `naive_active_db_agent` (25.0%) | `reference_guarded_db_agent` (100.0%) | +75.0 pp | [`effbfee599a9`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/voice-db-guard-eval-baseline.json) |
 | Pillar 5 | [MCP Tool Security & Allowlist Guard](VOICE_MCP_TOOL_GUARD_EVAL.md) | `npm run eval:mcp` | 20 | Exact Decision Accuracy | `baseline_naive_mcp_caller` (20.0%) | `allowlist_pinned_mcp_guard` (100.0%) | +80.0 pp | [`aff141251d54`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/voice-mcp-tool-guard-eval-baseline.json) |
+| Pillar 5 | [Voice Calendar, Attendee & Series Guard](VOICE_CALENDAR_GUARD_EVAL.md) | `npm run eval:calendar` | 20 | Exact Decision Accuracy | `baseline_naive_calendar_agent` (20.0%) | `allowlist_calendar_guard` (100.0%) | +80.0 pp | [`bb984e2848f5`](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/results/voice-calendar-guard-eval-baseline.json) |
 
 ## 3. Reproducible CLI Usage
 

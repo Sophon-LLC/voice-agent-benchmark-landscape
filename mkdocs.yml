@@ -38,5 +38,6 @@ nav:
       - File-System & Sandbox Guard: VOICE_FILES_GUARD_EVAL_BASELINE.md
       - Database & SQL Guard: VOICE_DB_GUARD_EVAL_BASELINE.md
       - MCP Tool Security & Allowlist Guard: VOICE_MCP_TOOL_GUARD_EVAL.md
+      - Voice Calendar, Attendee & Series Guard: VOICE_CALENDAR_GUARD_EVAL.md
   - Reference & Audit:
       - Source Audit: SOURCE_AUDIT.md

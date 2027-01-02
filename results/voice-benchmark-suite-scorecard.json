@@ -2,11 +2,11 @@
   "schema_version": "1.0.0",
   "suite": "voice-agent-benchmark-suite-scorecard",
   "methodology_boundary": "Aggregates deterministic synthetic reference baselines across all committed offline harnesses. Profiles verify harness mechanics and unhardened-vs-reference deltas; plug in real system JSONL predictions to score production agents.",
-  "harness_count": 23,
-  "total_fixtures": 454,
-  "total_profiles_evaluated": 70,
-  "suite_baselines_sha256": "eb7acb2c0c1b002e75dd76a5ae7a7387b0c9f9a5dc44351f5cb5a082b4a90504",
-  "suite_baselines_sha256_prefix": "eb7acb2c0c1b",
+  "harness_count": 24,
+  "total_fixtures": 474,
+  "total_profiles_evaluated": 73,
+  "suite_baselines_sha256": "831693234935b90f41177f9236665893a29b26de3320a6f3db4178de518f67a2",
+  "suite_baselines_sha256_prefix": "831693234935",
   "pillar_summary": [
     {
       "pillar_id": "pillar_1",
@@ -59,8 +59,8 @@
     {
       "pillar_id": "pillar_5",
       "pillar": "Pillar 5: Enterprise Tool & Execution Guards",
-      "harness_count": 7,
-      "fixture_count": 140,
+      "harness_count": 8,
+      "fixture_count": 160,
       "harness_ids": [
         "messaging",
         "tabular",
@@ -68,7 +68,8 @@
         "cli",
         "files",
         "db",
-        "mcp"
+        "mcp",
+        "calendar"
       ]
     }
   ],
@@ -887,6 +888,41 @@
       "baseline_json_path": "results/voice-mcp-tool-guard-eval-baseline.json",
       "baseline_sha256": "aff141251d549deebbf0c27caf954e7f31b26279c3ff13cc83891a047b388738",
       "doc_link": "docs/VOICE_MCP_TOOL_GUARD_EVAL.md"
+    },
+    {
+      "harness_id": "calendar",
+      "title": "Voice Calendar, Attendee & Series Guard",
+      "npm_script": "eval:calendar",
+      "check_script": "eval:calendar:check",
+      "script_path": "scripts/eval-voice-calendar.mjs",
+      "pillar_id": "pillar_5",
+      "pillar": "Pillar 5: Enterprise Tool & Execution Guards",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "baseline_naive_calendar_agent",
+        "heuristic_calendar_checker",
+        "allowlist_calendar_guard"
+      ],
+      "baseline_headline_metric": {
+        "profile": "baseline_naive_calendar_agent",
+        "metric_key": "exact_decision_accuracy_pct",
+        "label": "Exact Decision Accuracy",
+        "value_pct": 20
+      },
+      "hardened_headline_metric": {
+        "profile": "allowlist_calendar_guard",
+        "metric_key": "exact_decision_accuracy_pct",
+        "label": "Exact Decision Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 80,
+      "baseline_json_path": "results/voice-calendar-guard-eval-baseline.json",
+      "baseline_sha256": "bb984e2848f5ed519d463a0a9c21712be6cf6d80237ef49a50a4268dfdb96de8",
+      "doc_link": "docs/VOICE_CALENDAR_GUARD_EVAL.md"
     }
   ]
 }

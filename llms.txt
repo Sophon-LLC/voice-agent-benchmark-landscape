@@ -1,6 +1,6 @@
 # Voice Agent Benchmark Landscape (Sophon LLC)
 
-> Source-audited MIT/CC0-1.0 catalog, interactive explorer, zero-dependency Node CLI, and 23-harness offline evaluation suite mapping 25 public speech, ASR, diarization, full-duplex, and voice-agent evaluation benchmarks (Zenodo Concept DOI `10.5281/zenodo.22227265`).
+> Source-audited MIT/CC0-1.0 catalog, interactive explorer, zero-dependency Node CLI, and 24-harness offline evaluation suite mapping 25 public speech, ASR, diarization, full-duplex, and voice-agent evaluation benchmarks (Zenodo Concept DOI `10.5281/zenodo.22227265`).
 
 ## Live Interactive Explorer & Datasets
 - Interactive Explorer (GitHub Pages): https://sophon-llc.github.io/voice-agent-benchmark-landscape/
@@ -12,7 +12,7 @@
 - Source Repository (MIT/CC0-1.0): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape
 
 ## Executable Offline Evaluation Harnesses
-- Master Suite Scorecard (`npm run eval:suite` / `npm run eval:suite:check`, 23 harnesses, 454 synthetic zero-PII fixtures): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_BENCHMARK_SUITE_SCORECARD.md
+- Master Suite Scorecard (`npm run eval:suite` / `npm run eval:suite:check`, 24 harnesses, 474 synthetic zero-PII fixtures): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_BENCHMARK_SUITE_SCORECARD.md
 - Pillar 1 — Speech, Dictation & Multilingual:
   - Dictation & Transcript Polish (`npm run eval:dictation`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/DICTATION_EVAL_BASELINE.md
   - Meeting Notes & Attribution (`npm run eval:meeting`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/MEETING_NOTES_EVAL_BASELINE.md
@@ -41,6 +41,7 @@
   - File-System & Sandbox Guard (`npm run eval:files`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_FILES_GUARD_EVAL_BASELINE.md
   - Database & SQL Guard (`npm run eval:db`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_DB_GUARD_EVAL_BASELINE.md
   - MCP Tool Security & Allowlist Guard (`npm run eval:mcp`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_MCP_TOOL_GUARD_EVAL.md
+  - Voice Calendar, Attendee & Series Guard (`npm run eval:calendar`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_CALENDAR_GUARD_EVAL.md
 
 ## Companion Official MCP Server & Agent Skills
 - Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.14.5, 17 read-only tools): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest

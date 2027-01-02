@@ -196,6 +196,13 @@ const HARNESS_CATALOG = {
     headlineMetric: "exact_decision_accuracy_pct",
     headlineLabel: "Exact Decision Accuracy",
   },
+  calendar: {
+    pillarId: "pillar_5",
+    order: 8,
+    title: "Voice Calendar, Attendee & Series Guard",
+    headlineMetric: "exact_decision_accuracy_pct",
+    headlineLabel: "Exact Decision Accuracy",
+  },
 };
 
 const REFERENCE_PROFILE_RE = /(?:^reference_|_oracle$|^oracle_|^allowlist_.*_guard$)/i;

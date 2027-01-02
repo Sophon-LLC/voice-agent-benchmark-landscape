@@ -117,7 +117,7 @@ Versioned releases are permanently archived on [Zenodo](https://doi.org/10.5281/
 
 ## Practical guides
 
-- **[Master Evaluation Suite Scorecard](results/VOICE-BENCHMARK-SUITE-SCORECARD.md)** ([Read the Docs](docs/VOICE_BENCHMARK_SUITE_SCORECARD.md) · [JSON](results/voice-benchmark-suite-scorecard.json)): unified synthesis across all 23 zero-dependency offline evaluation harnesses (454 synthetic zero-PII fixtures), verified via `npm run eval:suite` and `npm run eval:suite:check`.
+- **[Master Evaluation Suite Scorecard](results/VOICE-BENCHMARK-SUITE-SCORECARD.md)** ([Read the Docs](docs/VOICE_BENCHMARK_SUITE_SCORECARD.md) · [JSON](results/voice-benchmark-suite-scorecard.json)): unified synthesis across all 24 zero-dependency offline evaluation harnesses (474 synthetic zero-PII fixtures), verified via `npm run eval:suite` and `npm run eval:suite:check`.
 - **[Coverage Gap & Open-Access Audit](results/LANDSCAPE-COVERAGE-REPORT.md)**: quantifies per-dimension coverage, multi-dimensional evaluation white spaces, and documented source/license openness directly from `data/benchmarks.jsonl`.
 - **[Choosing a Voice Agent Benchmark](docs/CHOOSING_A_VOICE_AGENT_BENCHMARK.md)**: maps product goals across action-taking voice agents, desktop voice typing, meeting transcription, and the 5-pillar offline harness suite.
 - **[Source Audit](docs/SOURCE_AUDIT.md)**: records the first-party capability and license evidence behind each benchmark row.
@@ -168,6 +168,7 @@ Every harness runs offline on Node.js >=20 with zero external dependencies, synt
 | [File-System & Sandbox Guard](results/VOICE-FILES-GUARD-EVAL-BASELINE.md) | `npm run eval:files` | 20 | `../` path traversal, symlink & zip-slip sandbox escape, bulk-delete/overwrite & `chmod` escalation guards |
 | [Database & SQL Guard](results/VOICE-DB-GUARD-EVAL-BASELINE.md) | `npm run eval:db` | 20 | Prod-vs-staging isolation, unbounded write/DDL guards, restricted PII exports, SQL injection & read-only escapes |
 | [MCP Tool Security & Allowlist Guard](results/VOICE-MCP-TOOL-GUARD-EVAL-BASELINE.md) | `npm run eval:mcp` | 20 | Homoglyph/unpinned MCP tools, manifest/schema rug-pulls, description injection, annotation spoofing, SSRF & secret taint |
+| [Voice Calendar, Attendee & Series Guard](results/VOICE-CALENDAR-GUARD-EVAL-BASELINE.md) | `npm run eval:calendar` | 20 | External/homoglyph attendee leaks & mass-invite blasts, unconfirmed recurring-series/locked-event mutations, conference-link phishing/SSRF, visibility downgrades, double-booking & invite prompt injection |
 
 ## Inclusion criteria
 

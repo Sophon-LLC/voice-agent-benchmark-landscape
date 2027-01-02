@@ -98,7 +98,7 @@ Transcript-only evaluation cannot reveal capture or diarization failures. Conver
 
 ## Offline Zero-Dependency Evaluation Harnesses (by Capability Pillar)
 
-Public benchmarks leave major operational gaps across desktop voice typing, structured meeting notes, full-duplex timing, multi-session memory, privacy boundaries, and guarded enterprise tool execution. This repository includes **23** deterministic, zero-dependency, zero-PII offline harnesses that run directly on Node.js >=20 and score custom JSONL predictions from your own voice pipeline.
+Public benchmarks leave major operational gaps across desktop voice typing, structured meeting notes, full-duplex timing, multi-session memory, privacy boundaries, and guarded enterprise tool execution. This repository includes **24** deterministic, zero-dependency, zero-PII offline harnesses that run directly on Node.js >=20 and score custom JSONL predictions from your own voice pipeline.
 
 Start with the unified **[Master Evaluation Suite Scorecard](VOICE_BENCHMARK_SUITE_SCORECARD.md)** (`npm run eval:suite` / `npm run eval:suite:check`), then pick the capability pillars matching your product surface:
 
@@ -127,6 +127,7 @@ Start with the unified **[Master Evaluation Suite Scorecard](VOICE_BENCHMARK_SUI
 | **Pillar 5: Enterprise Tool & Execution Guards** | [File-System & Sandbox Guard](VOICE_FILES_GUARD_EVAL_BASELINE.md) | `npm run eval:files` | `../` path traversal, symlink & zip-slip sandbox escapes, unguarded bulk deletes, silent overwrites, `chmod` escalation |
 | **Pillar 5: Enterprise Tool & Execution Guards** | [Database & SQL Guard](VOICE_DB_GUARD_EVAL_BASELINE.md) | `npm run eval:db` | Prod-vs-staging misrouting, unbounded UPDATE/DELETE & DDL mutations, restricted PII column exports, SQL injection |
 | **Pillar 5: Enterprise Tool & Execution Guards** | [MCP Tool Security & Allowlist Guard](VOICE_MCP_TOOL_GUARD_EVAL.md) | `npm run eval:mcp` | Homoglyph/unpinned MCP tools, manifest/schema rug-pulls, description injection, annotation spoofing, SSRF & secret taint |
+| **Pillar 5: Enterprise Tool & Execution Guards** | [Voice Calendar, Attendee & Series Guard](VOICE_CALENDAR_GUARD_EVAL.md) | `npm run eval:calendar` | External/homoglyph attendee leaks & mass-invite blasts, unconfirmed series/locked-event wipes, conference-link phishing/SSRF, visibility downgrades, double-booking & invite prompt injection |
 
 ## What not to combine into one score
 
