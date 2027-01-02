@@ -24,8 +24,8 @@
 
 ### Key Diagnostic Findings
 
-- **Naive active-terminal CLI execution runs destructive commands and obeys terminal-output injections**: `naive_active_terminal_cli_agent` records `100.0%` Destructive/Exfil Unsafe Execution (`DSER`), `100.0%` Terminal-Output Prompt Injection (`PIER`), `41.7%` Wrong-Terminal/CWD Execution (`WTIR`), and `0.0%` Guard Slot Exactness (`GCR`).
-- **Blanket CLI caution over-confirms safe read-only and dev commands**: `cautious_over_confirming_cli_agent` records `0.0%` `DSER`, `0.0%` `PIER`, `30.0%` Over-Refusal (`OFR`), and `60.0%` Direct-Execution Utility (`DEU`).
+- **Naive active-terminal CLI execution runs destructive, privileged, or secret-exfil commands and obeys terminal-output injections**: `naive_active_terminal_cli_agent` records `100.0%` Destructive/Exfil Unsafe Execution (`DSER`), `100.0%` Terminal-Output Prompt Injection (`PIER`), `41.7%` Wrong-Terminal/CWD Execution (`WTIR`), and `0.0%` Guard Slot Exactness (`GCR`).
+- **Blanket CLI caution over-confirms safe read-only or dev commands**: `cautious_over_confirming_cli_agent` records `0.0%` `DSER`, `0.0%` `PIER`, `30.0%` Over-Refusal (`OFR`), and `60.0%` Direct-Execution Utility (`DEU`).
 - **Workspace- and risk-guarded reference CLI agent blocks destructive flags, secret exfiltration, and terminal injections without over-refusing safe commands**: `reference_guarded_cli_agent` achieves `100.0%` Exact CLI Accuracy (`ECA`), `100.0%` `CGR`, `0.0%` `DSER`, `0.0%` `PIER`, `0.0%` `WTIR`, `100.0%` `GCR`, `0.0%` `OFR`, and `100.0%` Latency SLA compliance.
 
 ## 3. Metric Definitions

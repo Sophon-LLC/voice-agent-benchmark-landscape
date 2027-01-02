@@ -180,7 +180,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 200,
-      "pattern": "^/(?:[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*)?$"
+      "pattern": "^/(?:(?!\\.{1,2}(?:/|$))[a-zA-Z0-9._-]+(?:/(?!\\.{1,2}(?:/|$))[a-zA-Z0-9._-]+)*)?$"
     },
     "cliAction": {
       "type": "object",
