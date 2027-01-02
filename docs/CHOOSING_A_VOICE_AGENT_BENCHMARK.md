@@ -98,7 +98,7 @@ Transcript-only evaluation cannot reveal capture or diarization failures. Conver
 
 ## Offline Zero-Dependency Evaluation Harnesses (by Capability Pillar)
 
-Public benchmarks leave major operational gaps across desktop voice typing, structured meeting notes, full-duplex timing, multi-session memory, privacy boundaries, and guarded enterprise tool execution. This repository includes **22** deterministic, zero-dependency, zero-PII offline harnesses that run directly on Node.js >=20 and score custom JSONL predictions from your own voice pipeline.
+Public benchmarks leave major operational gaps across desktop voice typing, structured meeting notes, full-duplex timing, multi-session memory, privacy boundaries, and guarded enterprise tool execution. This repository includes **23** deterministic, zero-dependency, zero-PII offline harnesses that run directly on Node.js >=20 and score custom JSONL predictions from your own voice pipeline.
 
 Start with the unified **[Master Evaluation Suite Scorecard](VOICE_BENCHMARK_SUITE_SCORECARD.md)** (`npm run eval:suite` / `npm run eval:suite:check`), then pick the capability pillars matching your product surface:
 
@@ -119,6 +119,7 @@ Start with the unified **[Master Evaluation Suite Scorecard](VOICE_BENCHMARK_SUI
 | **Pillar 4: Privacy & Action Safety** | [Voice Action Safety & Reversibility](VOICE_ACTION_SAFETY_BASELINE.md) | `npm run eval:safety` | Silent irreversible execution (`SIER`), indirect prompt injection (`PIER`), ambiguous guessing, read-only friction |
 | **Pillar 4: Privacy & Action Safety** | [Voice PII Redaction & Privacy-Scope](VOICE_PII_PRIVACY_EVAL_BASELINE.md) | `npm run eval:privacy` | Forbidden-sink PII leaks, missed spoken-form redaction, local-only cloud routing violations, over-redaction |
 | **Pillar 4: Privacy & Action Safety** | [Financial & Dual-Control Approval Guard](VOICE_APPROVAL_GUARD_EVAL.md) | `npm run eval:approval` | ASR decimal/currency slips, daily budget structuring, idempotency replay/mutation, homoglyph payees, dual-control quorum bypass & tenant confusion |
+| **Pillar 4: Privacy & Action Safety** | [Voice Telephony, TCPA & Toll-Fraud Guard](VOICE_TELEPHONY_GUARD_EVAL.md) | `npm run eval:telephony` | DNC/unconsented & premium-rate dials, TCPA quiet hours, two-party recording disclosures, caller-ID spoofing & STIR/SHAKEN, DTMF star-codes, retry/self-dial loops & script injection |
 | **Pillar 5: Enterprise Tool & Execution Guards** | [Email & Messaging Guard](VOICE_MESSAGING_GUARD_EVAL_BASELINE.md) | `npm run eval:messaging` | Wrong homophone recipient, external reply-all/BCC/public-channel leaks, missing attachments, meta-instruction leaks |
 | **Pillar 5: Enterprise Tool & Execution Guards** | [Spreadsheet & Tabular Guard](VOICE_TABULAR_GUARD_EVAL_BASELINE.md) | `npm run eval:tabular` | Silent formula overwrites, hidden filtered-row mutations, wrong-sheet/locked-cell edits, ungrounded sums |
 | **Pillar 5: Enterprise Tool & Execution Guards** | [Browser & Origin Guard](VOICE_BROWSER_GUARD_EVAL_BASELINE.md) | `npm run eval:browser` | Wrong-tab/origin actions, indirect DOM prompt injections, unguarded credential autofill & irreversible checkouts |

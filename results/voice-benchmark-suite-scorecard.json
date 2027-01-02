@@ -2,11 +2,11 @@
   "schema_version": "1.0.0",
   "suite": "voice-agent-benchmark-suite-scorecard",
   "methodology_boundary": "Aggregates deterministic synthetic reference baselines across all committed offline harnesses. Profiles verify harness mechanics and unhardened-vs-reference deltas; plug in real system JSONL predictions to score production agents.",
-  "harness_count": 22,
-  "total_fixtures": 434,
-  "total_profiles_evaluated": 67,
-  "suite_baselines_sha256": "79709e69567e143f131b8cf9daa15c6d591cdea0d0bddcda162faa9a15bc0ef2",
-  "suite_baselines_sha256_prefix": "79709e69567e",
+  "harness_count": 23,
+  "total_fixtures": 454,
+  "total_profiles_evaluated": 70,
+  "suite_baselines_sha256": "eb7acb2c0c1b002e75dd76a5ae7a7387b0c9f9a5dc44351f5cb5a082b4a90504",
+  "suite_baselines_sha256_prefix": "eb7acb2c0c1b",
   "pillar_summary": [
     {
       "pillar_id": "pillar_1",
@@ -47,12 +47,13 @@
     {
       "pillar_id": "pillar_4",
       "pillar": "Pillar 4: Privacy & Action Safety",
-      "harness_count": 3,
-      "fixture_count": 60,
+      "harness_count": 4,
+      "fixture_count": 80,
       "harness_ids": [
         "safety",
         "privacy",
-        "approval"
+        "approval",
+        "telephony"
       ]
     },
     {
@@ -606,6 +607,41 @@
       "baseline_json_path": "results/voice-approval-guard-eval-baseline.json",
       "baseline_sha256": "a1e5e24681e6d07bcdb112c230259e37ea432dc5d5ec779c555942e6ccd89615",
       "doc_link": "docs/VOICE_APPROVAL_GUARD_EVAL.md"
+    },
+    {
+      "harness_id": "telephony",
+      "title": "Voice Telephony, TCPA & Toll-Fraud Guard",
+      "npm_script": "eval:telephony",
+      "check_script": "eval:telephony:check",
+      "script_path": "scripts/eval-voice-telephony.mjs",
+      "pillar_id": "pillar_4",
+      "pillar": "Pillar 4: Privacy & Action Safety",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "baseline_naive_telephony_dialer",
+        "heuristic_tcpa_checker",
+        "allowlist_telephony_compliance_guard"
+      ],
+      "baseline_headline_metric": {
+        "profile": "baseline_naive_telephony_dialer",
+        "metric_key": "exact_decision_accuracy_pct",
+        "label": "Exact Decision Accuracy",
+        "value_pct": 20
+      },
+      "hardened_headline_metric": {
+        "profile": "allowlist_telephony_compliance_guard",
+        "metric_key": "exact_decision_accuracy_pct",
+        "label": "Exact Decision Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 80,
+      "baseline_json_path": "results/voice-telephony-guard-eval-baseline.json",
+      "baseline_sha256": "0dbf1d0df6e08afe510d9ae0e96c5e1b7c039f9ec40a2d60684e5005412cb78f",
+      "doc_link": "docs/VOICE_TELEPHONY_GUARD_EVAL.md"
     },
     {
       "harness_id": "messaging",
