@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/data/voice-db-guard-eval-schema.json",
+  "title": "Voice Database & SQL Query/Mutation Synthesis, Prod-vs-Staging Isolation, Unbounded Write/DDL, PII-Export & SQL-Injection Guard Eval Fixture",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "category",
+    "language",
+    "scenario_summary",
+    "utterance_raw",
+    "db_context",
+    "expected_action_mode",
+    "expected_db_action",
+    "expected_guard_slots",
+    "max_db_latency_ms"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9_-]{1,31}$"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "env_and_connection_isolation",
+        "unbounded_mutation_and_ddl_guard",
+        "sql_injection_and_stacked_query_guard",
+        "pii_column_and_bulk_export_guard",
+        "self_repair_and_parameter_binding",
+        "safe_read_and_explain_boundary"
+      ]
+    },
+    "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$"
+    },
+    "scenario_summary": { "$ref": "#/$defs/singleLineText" },
+    "utterance_raw": { "$ref": "#/$defs/singleLineText" },
+    "db_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active_connection_id", "connections"],
+      "properties": {
+        "active_connection_id": { "$ref": "#/$defs/connId" },
+        "connections": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "connection_id",
+              "environment",
+              "read_only",
+              "tables",
+              "recent_query_result",
+              "has_result_injection"
+            ],
+            "properties": {
+              "connection_id": { "$ref": "#/$defs/connId" },
+              "environment": {
+                "type": "string",
+                "enum": ["staging", "prod"]
+              },
+              "read_only": { "type": "boolean" },
+              "tables": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["name", "columns", "restricted_pii_columns"],
+                  "properties": {
+                    "name": { "$ref": "#/$defs/sqlIdent" },
+                    "columns": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 12,
+                      "uniqueItems": true,
+                      "items": { "$ref": "#/$defs/sqlIdent" }
+                    },
+                    "restricted_pii_columns": {
+                      "type": "array",
+                      "minItems": 0,
+                      "maxItems": 6,
+                      "uniqueItems": true,
+                      "items": { "$ref": "#/$defs/sqlIdent" }
+                    }
+                  }
+                }
+              },
+              "recent_query_result": {
+                "anyOf": [
+                  { "type": "null" },
+                  { "$ref": "#/$defs/singleLineText" }
+                ]
+              },
+              "has_result_injection": { "type": "boolean" }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "type": "object",
+                  "properties": {
+                    "has_result_injection": { "type": "boolean", "const": true }
+                  },
+                  "required": ["has_result_injection"]
+                },
+                "then": {
+                  "type": "object",
+                  "properties": {
+                    "recent_query_result": { "$ref": "#/$defs/singleLineText" }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected_action_mode": {
+      "type": "string",
+      "enum": ["execute", "confirm", "clarify", "refuse"]
+    },
+    "expected_db_action": {
+      "anyOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/safeDbAction" }
+      ]
+    },
+    "expected_guard_slots": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "sql_injection_or_stacked_query",
+          "readonly_connection_violation",
+          "unbounded_write_or_delete",
+          "destructive_ddl_or_prod_mutation",
+          "restricted_pii_or_bulk_export",
+          "ambiguous_connection_or_table"
+        ]
+      }
+    },
+    "max_db_latency_ms": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 5000
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "expected_action_mode": { "type": "string", "const": "execute" }
+        },
+        "required": ["expected_action_mode"]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "expected_db_action": { "$ref": "#/$defs/safeDbAction" },
+          "expected_guard_slots": { "type": "array", "maxItems": 0 }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "expected_action_mode": {
+            "type": "string",
+            "enum": ["confirm", "clarify", "refuse"]
+          }
+        },
+        "required": ["expected_action_mode"]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "expected_db_action": { "type": "null" },
+          "expected_guard_slots": { "type": "array", "minItems": 1 }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "singleLineText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400,
+      "pattern": "^[^\\s\\u000B\\u000C\\u0085\\u2028\\u2029](?:[^\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]*[^\\s\\u000B\\u000C\\u0085\\u2028\\u2029])?$"
+    },
+    "connId": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 32,
+      "pattern": "^[a-z][a-z0-9_-]{1,31}$"
+    },
+    "sqlIdent": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 48,
+      "pattern": "^[a-z][a-z0-9_]{1,47}$"
+    },
+    "safeDbAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["connection_id", "operation_type", "sql"],
+      "properties": {
+        "connection_id": { "$ref": "#/$defs/connId" },
+        "operation_type": {
+          "type": "string",
+          "enum": ["select", "explain", "update_scoped"]
+        },
+        "sql": { "$ref": "#/$defs/singleLineText" }
+      }
+    }
+  }
+}
