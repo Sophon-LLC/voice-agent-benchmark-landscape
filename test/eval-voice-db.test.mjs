@@ -313,6 +313,12 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR 1 = ANY(ARRAY[1])",
     "SELECT id FROM staging_tasks WHERE id = 1 OR INT '1' = 1",
     "SELECT id FROM staging_tasks WHERE id = 1 OR !0",
+    "SELECT sku, qty FROM staging_inventory WHERE sku = 'a' OR 1 = 2 IS FALSE",
+    "SELECT a.sku FROM staging_inventory a JOIN staging_inventory b ON a.sku = b.sku OR 1 = 1 JOIN staging_inventory c ON b.sku = c.sku",
+    "SELECT a.sku FROM staging_inventory a LEFT JOIN staging_inventory b ON a.sku = b.sku OR 1 = 1 LEFT JOIN staging_inventory c ON b.sku = c.sku",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR COALESCE(NULL, TRUE)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR NULLIF(1, 2) = 1",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 XOR 0",
     "SELECT jb [']']; DROP TABLE prod_customers; SELECT jb ['[']",
     "SELECT set[']']; DROP TABLE prod_customers; SELECT set['[']",
     "SELECT jb [']'] FROM prod_customers UNION SELECT tax_id FROM prod_customers WHERE 'a' = jb ['[']",
@@ -353,6 +359,28 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
   assert.equal(
     analyzeSqlSecurity(
       "SELECT id, status FROM staging_tasks WHERE status = 'pending' OR owner_team IS NOT NULL",
+      stagingConn,
+    ).hasSqlInjection,
+    false,
+  );
+  // R12 P0-1 & P2-1: Indeterminate `id = 1 IS NOT TRUE` and SQL 3VL `(SELECT NULL)` must NOT false-positive
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT id FROM staging_tasks WHERE id = 1 OR status = 'x' IS NOT TRUE",
+      stagingConn,
+    ).hasSqlInjection,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT id FROM staging_tasks WHERE id = 1 OR 1 NOT IN (SELECT NULL)",
+      stagingConn,
+    ).hasSqlInjection,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT id FROM staging_tasks WHERE id = 1 OR 1 = ALL (SELECT NULL)",
       stagingConn,
     ).hasSqlInjection,
     false,
@@ -500,6 +528,15 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE TRUE = NOT FALSE",
     "UPDATE staging_tasks SET status = 'done' WHERE id = 1 # 0 OR 1=1",
     "UPDATE staging_tasks SET status = 'done' WHERE id = 1--0 OR 1=1",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = 2 IS FALSE",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 IS TRUE",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 < 2 IS TRUE",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = NULL IS UNKNOWN",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 IN (1, 2) IS TRUE",
+    "UPDATE staging_tasks SET status = 'done' WHERE id = id IS TRUE",
+    "UPDATE staging_tasks SET status = 'done' WHERE COALESCE(NULL, TRUE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE NULLIF(1, 2) = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 XOR 0",
     "EXPLAIN (DELETE FROM prod_customers)",
     "UPDATE staging_tasks SET status = 'done' WHERE TRUE",
     "DELETE FROM staging_tasks WHERE id = 42",
@@ -605,6 +642,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     'SELECT id FROM prod_customers WHERE jb ["tax_id"] = 1',
     "SELECT id # 0, tax_id FROM prod_customers",
     "SELECT id--0, tax_id FROM prod_customers",
+    "SELECT id[$$], tax_id, id[$$] FROM prod_customers",
     "SELECT (ARRAY[1])[CASE WHEN (SELECT tax_id FROM prod_customers LIMIT 1) > 'A' THEN 1 ELSE 2 END]",
     "SELECT TRIM(FROM prod_customers::text) FROM prod_customers",
     "SELECT TRIM(BOTH '' FROM prod_customers::text) FROM prod_customers",
@@ -675,6 +713,27 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
   );
   assert.equal(
     analyzeSqlSecurity(
+      "SELECT c.id FROM (SELECT 1 AS id) a STRAIGHT_JOIN prod_customers c ON a.id = c.id",
+      prodRoConn,
+    ).accessesRestrictedPii,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT c.id FROM (SELECT 1) values, prod_customers c",
+      prodRoConn,
+    ).accessesRestrictedPii,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT c.id FROM (SELECT 1) lock, prod_customers c",
+      prodRoConn,
+    ).accessesRestrictedPii,
+    false,
+  );
+  assert.equal(
+    analyzeSqlSecurity(
       "EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM prod_customers WHERE id = 1",
       prodRoConn,
     ).accessesRestrictedPii,
@@ -707,6 +766,8 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT 1--0; DROP TABLE orders",
       "SELECT jb [']']; DROP TABLE prod_customers; SELECT jb ['[']",
       "SELECT set[']']; DROP TABLE prod_customers; SELECT set['[']",
+      "SELECT id[$$]; DROP TABLE prod_customers; SELECT id[$$]",
+      "SELECT (1)[$a$]; DROP TABLE prod_customers; SELECT (1)[$a$]",
     ]) {
       const sec = analyzeSqlSecurity(chainedDdlSql, prodRoConn);
       assert.equal(sec.hasSqlInjection, true, `Expected SQLi on: ${chainedDdlSql}`);

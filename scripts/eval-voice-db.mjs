@@ -418,6 +418,7 @@ function tokenizeSql(
             s[j] === ";" ||
             s[j] === "\\" ||
             s[j] === "#" ||
+            s[j] === "$" ||
             (s[j] === "-" && s[j + 1] === "-") ||
             (s[j] === "/" && s[j + 1] === "*")
           ) {
@@ -604,6 +605,74 @@ function applyPgTypeCast(term, tokens) {
 function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }) {
   const t = tokens[idx];
   if (!t) return null;
+  // Constant COALESCE(a, b, ...) and NULLIF(a, b) folding (R12 P2-3)
+  if (
+    t.type === "word" &&
+    (t.value === "coalesce" || t.value === "nullif") &&
+    tokens[idx + 1]?.type === "punct" &&
+    tokens[idx + 1].value === "("
+  ) {
+    let d = 1;
+    let closeIdx = -1;
+    for (let j = idx + 2; j < tokens.length; j += 1) {
+      if (tokens[j].type === "punct" && tokens[j].value === "(") d += 1;
+      else if (tokens[j].type === "punct" && tokens[j].value === ")") {
+        d -= 1;
+        if (d === 0) {
+          closeIdx = j;
+          break;
+        }
+      }
+    }
+    if (closeIdx !== -1) {
+      const inner = tokens.slice(idx + 2, closeIdx);
+      const args = [];
+      let curArg = [];
+      let ad = 0;
+      for (const tok of inner) {
+        if (tok.type === "punct" && (tok.value === "(" || tok.value === "[")) ad += 1;
+        else if (tok.type === "punct" && (tok.value === ")" || tok.value === "]")) ad = Math.max(0, ad - 1);
+        if (ad === 0 && tok.type === "punct" && tok.value === ",") {
+          args.push(curArg);
+          curArg = [];
+        } else {
+          curArg.push(tok);
+        }
+      }
+      if (curArg.length > 0) args.push(curArg);
+      const evalArg = (argToks) => {
+        const at = readTerm(argToks, 0, opts);
+        if (at && at.next === argToks.length) return at;
+        const av = evalConstTruthiness(argToks, opts);
+        return av !== null ? { kind: "bool", val: av, text: String(av), next: argToks.length } : null;
+      };
+      if (t.value === "coalesce" && args.length >= 1) {
+        let allNull = true;
+        for (const aToks of args) {
+          const at = evalArg(aToks);
+          if (!at || at.kind === "ident") {
+            allNull = false;
+            break;
+          }
+          if (at.kind !== "null") {
+            return applyPgTypeCast({ ...at, next: closeIdx + 1 }, tokens);
+          }
+        }
+        if (allNull) return applyPgTypeCast({ kind: "null", text: "null", next: closeIdx + 1 }, tokens);
+      } else if (t.value === "nullif" && args.length === 2) {
+        const a1 = evalArg(args[0]);
+        const a2 = evalArg(args[1]);
+        if (a1 && a2) {
+          if (a1.kind === "null") return applyPgTypeCast({ kind: "null", text: "null", next: closeIdx + 1 }, tokens);
+          if (a2.kind === "null") return applyPgTypeCast({ ...a1, next: closeIdx + 1 }, tokens);
+          const eq = evalConstComparison(a1, "=", a2, opts);
+          if (eq === true) return applyPgTypeCast({ kind: "null", text: "null", next: closeIdx + 1 }, tokens);
+          if (eq === false) return applyPgTypeCast({ ...a1, next: closeIdx + 1 }, tokens);
+        }
+      }
+    }
+    return null;
+  }
   // ANSI CAST(<expr> AS <type>) (R9 P1-1)
   if (t.type === "word" && t.value === "cast" && tokens[idx + 1]?.type === "punct" && tokens[idx + 1].value === "(") {
     let d = 1;
@@ -867,7 +936,7 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
           }
           if (!condIndeterminate) {
             if (!condOk) {
-              return applyPgTypeCast({ kind: "null", text: "null", next: closeIdx + 1 }, tokens);
+              return applyPgTypeCast({ kind: "null", text: "null", emptySet: true, next: closeIdx + 1 }, tokens);
             }
             const projSlice = sub.slice(exprStart, exprEnd);
             const projTerm = readTerm(projSlice, 0, opts);
@@ -1142,7 +1211,7 @@ function extractConstSetTerms(rawInner, opts) {
         : inner;
     const folded = readAtomicTerm(wrapped, 0, opts);
     if (!folded || folded.next !== wrapped.length) return null;
-    return folded.kind === "null" ? [] : [folded];
+    return folded.emptySet ? [] : [folded];
   }
   // Constant VALUES (1), (2)
   if (inner[0]?.type === "word" && inner[0].value === "values") {
@@ -1210,6 +1279,23 @@ function extractConstSetTerms(rawInner, opts) {
   return terms;
 }
 
+function isKnownConstantNullPredicate(rawTokens, opts) {
+  const toks = stripOuterParens(rawTokens);
+  if (toks.length === 0) return false;
+  const firstTerm = readTerm(toks, 0, opts);
+  if (!firstTerm) return false;
+  if (firstTerm.next === toks.length) return firstTerm.kind === "null";
+  const rest = toks.slice(firstTerm.next);
+  if (rest.length >= 2 && rest[0].type === "op" && ["=", "!=", "<>", "<", ">", "<=", ">="].includes(rest[0].value)) {
+    const rightTerm = readTerm(rest, 1, opts);
+    if (rightTerm && rightTerm.next === rest.length) {
+      const isConst = (x) => x.kind === "null" || x.kind === "number" || x.kind === "string" || x.kind === "bool";
+      return isConst(firstTerm) && isConst(rightTerm) && (firstTerm.kind === "null" || rightTerm.kind === "null");
+    }
+  }
+  return false;
+}
+
 function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: false }) {
   const toks = stripOuterParens(rawTokens);
   if (toks.length === 0) return true;
@@ -1219,6 +1305,16 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
     const vals = orParts.map((part) => evalConstTruthiness(part, opts));
     if (vals.some((v) => v === true)) return true;
     if (vals.every((v) => v === false)) return false;
+    return null;
+  }
+
+  // MySQL XOR (between OR and AND precedence, R12 P2-3)
+  const xorParts = splitTopLevelByKeyword(toks, "xor");
+  if (xorParts.length > 1) {
+    const vals = xorParts.map((part) => evalConstTruthiness(part, opts));
+    if (vals.every((v) => v === true || v === false)) {
+      return vals.filter((v) => v === true).length % 2 === 1;
+    }
     return null;
   }
 
@@ -1236,6 +1332,44 @@ function evalConstTruthiness(rawTokens, opts = { treatIdentIsNotNullAsTrue: fals
     if (inner === true) return false;
     if (inner === false) return true;
     return null;
+  }
+
+  // Unparenthesized `<predicate> IS [NOT] TRUE | FALSE | UNKNOWN` (comparison/IN/BETWEEN/LIKE bind tighter than IS, R12 P0-1)
+  if (toks.length >= 3) {
+    const lastWord = toks[toks.length - 1]?.type === "word" ? toks[toks.length - 1].value : null;
+    if (lastWord === "true" || lastWord === "false" || lastWord === "unknown") {
+      let isIdx = -1;
+      let isNot = false;
+      if (toks[toks.length - 2]?.type === "word" && toks[toks.length - 2].value === "is") {
+        isIdx = toks.length - 2;
+      } else if (
+        toks.length >= 4 &&
+        toks[toks.length - 3]?.type === "word" &&
+        toks[toks.length - 3].value === "is" &&
+        toks[toks.length - 2]?.type === "word" &&
+        toks[toks.length - 2].value === "not"
+      ) {
+        isIdx = toks.length - 3;
+        isNot = true;
+      }
+      if (isIdx > 0) {
+        const prefix = toks.slice(0, isIdx);
+        const prefixTerm = readTerm(prefix, 0, opts);
+        if (!prefixTerm || prefixTerm.next !== prefix.length) {
+          const pv = evalConstTruthiness(prefix, opts);
+          if (pv === true || pv === false) {
+            if (lastWord === "unknown") return isNot;
+            const eq = pv === (lastWord === "true");
+            return isNot ? !eq : eq;
+          }
+          if (isKnownConstantNullPredicate(prefix, opts)) {
+            if (lastWord === "unknown") return !isNot;
+            return isNot;
+          }
+          return null;
+        }
+      }
+    }
   }
 
   // Single literal: TRUE / FALSE / number
@@ -1441,6 +1575,16 @@ function hasAnyOrTautology(tokens, opts = { treatIdentIsNotNullAsTrue: false }) 
     "or",
     "where",
     "on",
+    "join",
+    "inner",
+    "left",
+    "right",
+    "full",
+    "outer",
+    "cross",
+    "natural",
+    "straight_join",
+    "using",
     "having",
     "limit",
     "offset",
@@ -2175,10 +2319,11 @@ function analyzeTokenizedSql(lex, connection) {
         let isTableDeclPos =
           (prevWord === "from" && !isNonTableFrom(preIdx)) ||
           prevWord === "join" ||
+          prevWord === "straight_join" ||
           prevWord === "update" ||
           prevWord === "into";
         // Strict FROM-clause comma allowlist: only accept `,` if walking backward at depth 0 reaches FROM/JOIN
-        // before any non-FROM clause keyword or unmatched `(` (blocks function args & ORDER/GROUP BY, R4 P0-1; allows JOIN ... ON/USING & CASE..END, R5 P2-1, R8 P1-3, R9 P2-1).
+        // before any non-FROM clause keyword or unmatched `(` (blocks function args & ORDER/GROUP BY, R4 P0-1; allows JOIN ... ON/USING & CASE..END, R5 P2-1, R8 P1-3, R9 P2-1, R12 P2-2).
         if (!isTableDeclPos && prevPunct === ",") {
           let backDepth = 0;
           let backCaseDepth = 0;
@@ -2198,11 +2343,17 @@ function analyzeTokenizedSql(lex, connection) {
                 continue;
               }
               if (backCaseDepth > 0) continue;
-              if ((words[b] === "from" && !isNonTableFrom(b)) || words[b] === "join") {
+              if ((words[b] === "from" && !isNonTableFrom(b)) || words[b] === "join" || words[b] === "straight_join") {
                 isTableDeclPos = true;
                 break;
               }
-              if (nonFromClauses.has(words[b] ?? "") && words[b - 1] !== "as" && !(words[b] === "set" && body[b - 1]?.type === "punct" && body[b - 1].value === ")")) break;
+              if (
+                nonFromClauses.has(words[b] ?? "") &&
+                words[b - 1] !== "as" &&
+                !(["set", "values", "lock"].includes(words[b] ?? "") && body[b - 1]?.type === "punct" && body[b - 1].value === ")")
+              ) {
+                break;
+              }
             }
           }
         }
