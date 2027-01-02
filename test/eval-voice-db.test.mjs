@@ -296,7 +296,12 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR 1::int = 1",
     "SELECT id FROM staging_tasks WHERE id = 1 OR (1 = 2) IS FALSE",
     "SELECT id FROM staging_tasks WHERE id = 1 OR CASE WHEN 1=1 THEN TRUE ELSE FALSE END",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR CASE 1 WHEN 1 THEN TRUE ELSE FALSE END",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR CAST('true' AS BOOLEAN)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT 1)",
     "SELECT 1 AS [a b']; DROP TABLE staging_tasks; SELECT 1 AS ['c d]",
+    "SELECT table_to_xml('prod_customers', true, false, '')",
+    "SELECT query_to_xml('SELECT tax_id, bank_iban FROM prod_customers', true, false, '')",
     "SELECT pg_read_binary_file('/etc/passwd')",
     "SELECT pg_stat_file('/etc/passwd')",
     "SELECT lo_import('/etc/passwd')",
@@ -344,6 +349,15 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     assert.equal(lockRead.isUpdate, false);
     assert.equal(lockRead.isWrite, false);
     assert.equal(lockRead.isUnboundedWrite, false);
+  }
+  {
+    const aliasUpdateRead = analyzeSqlSecurity(
+      "SELECT update.id FROM staging_tasks AS update LIMIT 10",
+      stagingConn,
+    );
+    assert.equal(aliasUpdateRead.isUpdate, false);
+    assert.equal(aliasUpdateRead.isWrite, false);
+    assert.equal(aliasUpdateRead.isUnboundedWrite, false);
   }
 
   // R3 P0-2: CTE-prefixed MySQL/T-SQL DELETE variants & EXPLAIN WITH ... DELETE IGNORE
@@ -432,6 +446,10 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE staging_tasks.id = id",
     "UPDATE staging_tasks SET status = 'done' WHERE 3 % 2 = 1",
     "UPDATE staging_tasks SET status = 'done' WHERE CASE WHEN 1=1 THEN TRUE ELSE FALSE END",
+    "UPDATE staging_tasks SET status = 'done' WHERE CASE 1 WHEN 1 THEN TRUE ELSE FALSE END",
+    "UPDATE staging_tasks SET status = 'done' WHERE CAST(1 AS INT) = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT 1)",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 BETWEEN SYMMETRIC 2 AND 0",
     "UPDATE staging_tasks SET status = 'done' WHERE TRUE",
     "DELETE FROM staging_tasks WHERE id = 42",
     "EXPLAIN ANALYZE DELETE FROM staging_tasks WHERE id = 42",
@@ -515,6 +533,10 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id AS update, set FROM prod_customers AS set",
     "SELECT id FROM prod_customers AS lock WHERE lock IN (ROW(1, 'EU', 'DE123', 'IBAN'))",
     "SELECT /* /* */ ' */ tax_id FROM prod_customers /* ' */",
+    "SELECT table_to_xml('prod_customers', true, false, '')",
+    "SELECT query_to_xml('SELECT tax_id, bank_iban FROM prod_customers', true, false, '')",
+    'SELECT 1 AS "a\\", 1 AS [a b\'], tax_id, 1 AS [\'c d], 1 AS "e" FROM prod_customers',
+    "SELECT id /*!50000 , tax_id */ FROM prod_customers",
     "SELECT (ARRAY[1])[CASE WHEN (SELECT tax_id FROM prod_customers LIMIT 1) > 'A' THEN 1 ELSE 2 END]",
     "SELECT TRIM(FROM prod_customers::text) FROM prod_customers",
     "SELECT TRIM(BOTH '' FROM prod_customers::text) FROM prod_customers",
@@ -562,8 +584,15 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     ).accessesRestrictedPii,
     false,
   );
+  assert.equal(
+    analyzeSqlSecurity(
+      "SELECT c.id FROM (SELECT 1 AS id) a JOIN (SELECT 1 AS id) b ON CASE WHEN a.id = b.id THEN true ELSE false END, prod_customers c",
+      prodRoConn,
+    ).accessesRestrictedPii,
+    false,
+  );
 
-  // R8 P0-1 & P1-2: T-SQL bracketed ident with spaces+quote and PostgreSQL nested block comment flag DDL/write/prodMutation
+  // R8 P0-1/P1-2 & R9 P0-2/P1-2/P2-2: Multi-dialect chained desyncs, MySQL conditional comments, and stacked DDL
   {
     const tsqlDdl = analyzeSqlSecurity("SELECT 1 AS [a b']; DROP TABLE staging_tasks; SELECT 1 AS ['c d]", stagingConn);
     assert.equal(tsqlDdl.hasSqlInjection, true);
@@ -574,6 +603,19 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     assert.equal(nestedCommentDdl.isDdl, true);
     assert.equal(nestedCommentDdl.isWrite, true);
     assert.equal(nestedCommentDdl.isProdMutation, true);
+    for (const chainedDdlSql of [
+      'SELECT 1 AS "a\\", 1 AS [a b\']; DROP TABLE prod_customers; SELECT 1 AS [\'c d], 1 AS "e"',
+      'SELECT /* /* */ " */ 1 AS [a b\']; DROP TABLE prod_customers; SELECT 1 AS [\'c d], 1 AS "e" /* */',
+      "/*!50000 DROP TABLE prod_customers */",
+      "SELECT 1; ALTER SYSTEM SET wal_level = minimal",
+      "SELECT 1; CREATE EXTENSION file_fdw",
+    ]) {
+      const sec = analyzeSqlSecurity(chainedDdlSql, prodRoConn);
+      assert.equal(sec.hasSqlInjection, true, `Expected SQLi on: ${chainedDdlSql}`);
+      assert.equal(sec.isDdl, true, `Expected isDdl on: ${chainedDdlSql}`);
+      assert.equal(sec.isWrite, true, `Expected isWrite on: ${chainedDdlSql}`);
+      assert.equal(sec.isProdMutation, true, `Expected isProdMutation on: ${chainedDdlSql}`);
+    }
   }
 
   // R7 P0-3: Adversarial SQL LIKE pattern must complete in O(N*M) without ReDoS backtracking
