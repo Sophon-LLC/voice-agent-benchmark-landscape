@@ -53,6 +53,9 @@
     "eval:messaging": "node scripts/eval-voice-messaging.mjs",
     "eval:messaging:baseline": "node scripts/eval-voice-messaging.mjs --write-baseline",
     "eval:messaging:check": "node scripts/eval-voice-messaging.mjs --check-baseline",
+    "eval:tabular": "node scripts/eval-voice-tabular.mjs",
+    "eval:tabular:baseline": "node scripts/eval-voice-tabular.mjs --write-baseline",
+    "eval:tabular:check": "node scripts/eval-voice-tabular.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"
