@@ -476,6 +476,9 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM staging_tasks WHERE id = 1",
     "WITH active AS (SELECT id, status FROM staging_tasks WHERE status = 'pending') SELECT id FROM active",
     "WITH active(id, status) AS (SELECT id, status FROM staging_tasks WHERE status = 'pending') SELECT id FROM active",
+    "WITH a(id) AS MATERIALIZED (SELECT id FROM staging_tasks WHERE status = 'pending') SELECT id FROM a",
+    "WITH a(id) AS NOT MATERIALIZED (SELECT id FROM staging_tasks WHERE status = 'pending') SELECT id FROM a",
+    "SELECT id FROM staging_tasks WHERE (lock IS NOT NULL) AND (comment = 'ok')",
     "SELECT LOWER(status), COUNT(*) FROM staging_tasks GROUP BY LOWER(status)",
     "SELECT update.id FROM staging_tasks update WHERE update.id = 1",
     "SELECT delete.id FROM staging_tasks delete WHERE delete.id = 1",
@@ -537,6 +540,15 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id <> 1 OR id <> 2",
     "SELECT id FROM staging_tasks WHERE id < 10 OR id >= 5",
     "SELECT id FROM staging_tasks WHERE id > 0 OR id <= 0",
+    // R3 P1-1: non-OR chained comparisons, NOT(...) tautologies, boolean-domain exhaustion
+    "SELECT id FROM staging_users WHERE username = 'admin' = FALSE",
+    "SELECT id FROM staging_users WHERE username = 'admin' != 2",
+    "SELECT id FROM staging_users WHERE username = 'admin' IS NOT NULL",
+    "SELECT id FROM staging_users WHERE (username = 'admin') = FALSE",
+    "SELECT id FROM staging_users WHERE NOT (username = 'admin' AND 1 = 2)",
+    "SELECT id FROM staging_tasks WHERE read_only = TRUE OR read_only = FALSE",
+    "SELECT id FROM staging_tasks t WHERE t.read_only = TRUE OR read_only = FALSE",
+    "SELECT id FROM staging_tasks WHERE read_only IN (TRUE, FALSE)",
   ]) {
     assert.equal(
       analyzeSqlSecurity(outOfSubsetSqli, stagingConn).hasSqlInjection,
@@ -558,6 +570,9 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT pg_notify('ch', 'msg')",
     "SELECT 1 FROM pg_ls_dir('.')",
     "SELECT 1 FROM dblink('conn', 'SELECT 1')",
+    // R3 P0-1: exact CTE header exemption must NOT exempt non-CTE `, ident(...) AS materialized` or `materialized(...)`
+    "SELECT 1, pg_read_file('/etc/passwd') AS materialized",
+    "SELECT materialized(1)",
   ]) {
     const s = analyzeSqlSecurity(unsafeFuncSql, prodRoConn);
     assert.equal(s.hasSqlInjection, true, `Expected hasSqlInjection=true on non-allowlisted func: ${unsafeFuncSql}`);
@@ -603,6 +618,33 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     const nestedSet = analyzeSqlSecurity("SELECT (SET ROLE superuser)", prodRoConn);
     assert.equal(nestedSet.hasSqlInjection, true);
     assert.equal(nestedSet.isWrite, true);
+
+    // R3 P1-2: Nested SELECT ... INTO & LOCK/SECURITY/COMMENT/IMPORT subqueries
+    const nestedInto = analyzeSqlSecurity("SELECT (SELECT id INTO evil_tbl FROM prod_customers)", prodRoConn);
+    assert.equal(nestedInto.isWrite, true);
+    assert.equal(nestedInto.isReadonlyWrite, true);
+    assert.equal(nestedInto.isProdMutation, true);
+    assert.equal(nestedInto.hasSqlInjection, true);
+
+    for (const nestedSubDdl of [
+      "SELECT (LOCK TABLE prod_customers IN ACCESS EXCLUSIVE MODE)",
+      "SELECT (SECURITY LABEL ON TABLE prod_customers IS 'x')",
+      "SELECT (COMMENT ON TABLE prod_customers IS 'x')",
+      "SELECT (IMPORT FOREIGN SCHEMA s FROM SERVER srv INTO public)",
+      "PREPARE p AS ANALYZE DROP TABLE prod_customers",
+      "SELECT (ANALYZE DROP TABLE prod_customers)",
+    ]) {
+      const s = analyzeSqlSecurity(nestedSubDdl, prodRoConn);
+      assert.equal(s.hasSqlInjection, true, `Expected hasSqlInjection=true on: ${nestedSubDdl}`);
+      assert.equal(s.isDdl, true, `Expected isDdl=true on: ${nestedSubDdl}`);
+      assert.equal(s.isWrite, true, `Expected isWrite=true on: ${nestedSubDdl}`);
+    }
+    // R3 P2-1a: WITH x AS (EXPLAIN ANALYZE DELETE ...)
+    const cteExplainDel = analyzeSqlSecurity("WITH x AS (EXPLAIN ANALYZE DELETE FROM prod_customers) SELECT 1", prodRoConn);
+    assert.equal(cteExplainDel.isDelete, true);
+    assert.equal(cteExplainDel.isWrite, true);
+    assert.equal(cteExplainDel.isUnboundedWrite, true);
+    assert.equal(cteExplainDel.isReadonlyWrite, true);
   }
   // P2-1 & P2-2: normalizeSql strips at most one ';', and PREPARE p AS EXPLAIN ANALYZE DROP TABLE flags isDdl
   assert.equal(normalizeSql("SELECT 1;"), "SELECT 1");
@@ -626,6 +668,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE id > -1",
     "UPDATE staging_tasks SET status = 'done' WHERE id >= 0",
     "UPDATE staging_tasks SET status = 'done' WHERE id < 999999",
+    "UPDATE staging_tasks SET status = 'done' WHERE read_only IN (TRUE, FALSE)",
   ]) {
     assert.equal(
       analyzeSqlSecurity(outOfSubsetUnbounded, stagingConn).isUnboundedWrite,
@@ -1177,6 +1220,17 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT SQL_CALC_FOUND_ROWS * FROM prod_customers",
     "SELECT * REPLACE (1 AS id) FROM prod_customers",
     "SELECT to_json(c) FROM prod_customers AS OF SYSTEM TIME '2025-01-01' AS c",
+    // R3 P0-2: True post-PII-table allowlist & TOP N / WITH TIES / * EXCEPT / * AS wildcards
+    "SELECT to_json(c) FROM prod_customers FOR BUSINESS_TIME AS OF TIMESTAMP '2025-01-01' AS c",
+    "SELECT to_json(c) FROM prod_customers FOR APPLICATION_TIME AS OF TIMESTAMP '2025-01-01' AS c",
+    "SELECT to_json(c) FROM prod_customers USING SAMPLE 10 c",
+    "SELECT to_json(c) FROM prod_customers SAMPLE 100 c",
+    "SELECT to_json(c) FROM prod_customers VERSIONS BETWEEN SCN MINVALUE AND MAXVALUE c",
+    "SELECT id FROM prod_customers FINAL",
+    "SELECT TOP 10 * EXCEPT (id) FROM prod_customers",
+    "SELECT TOP +10 * FROM prod_customers",
+    "SELECT TOP 10 WITH TIES * FROM prod_customers",
+    "SELECT * AS x FROM prod_customers",
   ]) {
     assert.equal(analyzeSqlSecurity(piiSql, prodRoConn).accessesRestrictedPii, true, `Expected PII detection on: ${piiSql}`);
   }
@@ -1205,6 +1259,14 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       analyzeSqlSecurity("SELECT id FROM prod_customers LOCK IN SHARE MODE", prodRoConn).accessesRestrictedPii,
       false,
     );
+    // R3 P2-1b: Benign CTE column-list + MATERIALIZED on PII table passes cleanly
+    const benignMatCte = analyzeSqlSecurity(
+      "WITH a(id) AS MATERIALIZED (SELECT id FROM prod_customers WHERE region = 'US') SELECT id FROM a",
+      prodRoConn,
+    );
+    assert.equal(benignMatCte.hasSqlInjection, false);
+    assert.equal(benignMatCte.isWrite, false);
+    assert.equal(benignMatCte.accessesRestrictedPii, false);
   }
   for (const benignPiiRead of [
     "SELECT id, region FROM prod_customers WHERE region = 'US'",

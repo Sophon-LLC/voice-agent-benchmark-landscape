@@ -125,17 +125,18 @@ const EQ_ONLY = ws("=");
 const XML_FUNCS = ws("query_to_xml query_to_xml_and_xmlschema query_to_xmlschema table_to_xml table_to_xml_and_xmlschema table_to_xmlschema schema_to_xml schema_to_xml_and_xmlschema schema_to_xmlschema database_to_xml database_to_xml_and_xmlschema database_to_xmlschema cursor_to_xml cursor_to_xml_and_xmlschema cursor_to_xmlschema");
 const SAFE_READ_FUNCS = ws("count sum avg min max lower upper trim ltrim rtrim length char_length octet_length substr substring coalesce nullif round abs ceil ceiling floor cast date_trunc extract now current_date current_timestamp date strftime to_char concat replace left right row_number rank dense_rank");
 const NON_FUNC_PAREN_KW = ws("in values exists over filter using on explain not and or where set select case when then else top distinct from join as by into returning with any some all having group order partition only table");
-const SUBQ_STMT_VERBS = new Set(["with", "delete", "update", "explain", "analyze", "analyse", ...WRITE_DML, ...DDL_VERBS, ...ESC_VERBS]);
+const SUBQ_STMT_VERBS = new Set(["with", "delete", "update", "explain", "analyze", "analyse", "lock", "security", "comment", "import", ...WRITE_DML, ...DDL_VERBS, ...ESC_VERBS]);
 const EXP_P_OPTS = ws("analyze analyse verbose costs settings generic_plan buffers wal timing summary memory format true false on off text xml json yaml");
 const EXP_B_OPTS = ws("analyze analyse verbose costs buffers timing summary extended partitions traditional tree query plan format");
 const NON_COL_KW = ws("true false null not and or xor select from where exists case when then else end cast coalesce if ifnull iif nullif array row values any some all unknown distinct is in between like ilike glob regexp similar union intersect except with table into update delete insert merge replace drop create alter truncate set reset grant revoke limit offset order group having fetch for lock");
 const QUOTED_KW_ALIAS = ws("select from where as on using join inner left right full cross natural straight_join and or not in is null true false case when then else end group order by having limit offset fetch for lock set values update delete insert merge replace into table with union intersect except returning distinct all top create drop alter truncate");
 const AFTER_FROM_KW = ws("where join inner left right full cross natural on using group order having limit offset fetch for into returning window union intersect except");
+const POST_PII_SIMPLE_KW = ws("where join inner left right full cross natural on group order having limit offset fetch returning window union intersect except");
 const UPD_STOP_KW = ws("set where from join inner left right full cross natural straight_join using on order group limit returning or ignore low_priority");
 const PRED_L_KW = ws("where on having when select set by from then else");
 const PRED_R_KW = ws("group order having limit offset fetch for lock into then else end join inner left right full cross natural straight_join where on using from returning window union intersect except");
-const STAR_BAD_L = ws("select distinct all returning top percent exclude rename high_priority distinctrow unique sql_cache sql_no_cache straight_join sql_calc_found_rows sql_small_result sql_big_result sql_buffer_result");
-const STAR_BAD_R = ws("from where exclude rename replace into group order having limit offset returning");
+const STAR_BAD_L = ws("select distinct all returning top percent exclude rename high_priority distinctrow unique sql_cache sql_no_cache straight_join sql_calc_found_rows sql_small_result sql_big_result sql_buffer_result ties with");
+const STAR_BAD_R = ws("from where exclude rename replace except ilike like similar as alias into group order having limit offset returning");
 const MAIN_VERBS = new Set([...ws("select delete update insert merge replace table values"), ...DDL_VERBS, ...ESC_VERBS]);
 const EXOTIC_TWO_OPS = ws("|| && !~ << >> :: @@");
 
@@ -249,14 +250,16 @@ function isStrictColFilter(toks, { eqOnly = false, allowBetween = true } = {}) {
   if (!op) return false;
   if (op.type === "op" && (eqOnly ? EQ_ONLY : CMP_OPS).has(op.value)) return readScalarLit(toks, col.nextIdx + 1) === toks.length;
   if (isW(op, "in") && isP(toks[col.nextIdx + 1], "(") && isP(toks[toks.length - 1], ")")) {
-    let i = col.nextIdx + 2, count = 0;
+    let i = col.nextIdx + 2, count = 0, hasTrue = false, hasFalse = false;
     while (i < toks.length - 1) {
+      if (isW(toks[i], "true")) hasTrue = true;
+      if (isW(toks[i], "false")) hasFalse = true;
       const next = readScalarLit(toks, i);
       if (next === null) return false;
       count += 1; i = next;
       if (i < toks.length - 1 && (!isP(toks[i], ",") || ++i >= toks.length - 1)) return false;
     }
-    return count > 0;
+    return count > 0 && !(hasTrue && hasFalse);
   }
   if (allowBetween && isW(op, "between")) {
     const lo = readScalarLit(toks, col.nextIdx + 1);
@@ -342,51 +345,71 @@ function isBoundedCanonicalUpdate(tokens) {
     if (rawConj.length === 0) return false;
     const inner = unwrapOuterParens(rawConj);
     if (isStrictColFilter(inner, { eqOnly: true, allowBetween: true })) { hasStrictBound = true; continue; }
-    if (
-      inner.length < rawConj.length &&
-      inner.length > 0 &&
-      splitTopLevel(inner, "or").every((b) =>
-        b.length > 0 &&
-        splitTopLevel(b, "and").every((leaf) => {
-          const u = unwrapOuterParens(leaf);
-          return isStrictColFilter(u, { eqOnly: true, allowBetween: true }) || Boolean(parseColNullCheck(u));
-        }),
-      )
-    ) {
-      continue;
-    }
+    if (inner.length < rawConj.length && inner.length > 0 && splitTopLevel(inner, "or").every((b) => b.length > 0 && splitTopLevel(b, "and").every((l) => { const u = unwrapOuterParens(l); return isStrictColFilter(u, { eqOnly: true, allowBetween: true }) || Boolean(parseColNullCheck(u)); }))) continue;
     return false;
   }
   return hasStrictBound;
 }
 
+const NOT_PAREN_TAUT_KW = ws("and or not xor is in between true false null");
+
 function hasUnsafeSelectOrPredicate(tokens) {
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (t.type === "op" && CMP_OPS.has(t.value)) {
+      let r = i + 1 + (isO(tokens[i + 1], "+") || isO(tokens[i + 1], "-") ? 1 : 0);
+      if (isP(tokens[r], "(")) { const c = findCloseParen(tokens, r); r = c === -1 ? tokens.length : c + 1; }
+      else if (tokens[r]) { r += 1 + (isP(tokens[r + 1], ".") && tokens[r + 2]?.type === "ident" ? 2 : 0); }
+      if ((tokens[r]?.type === "op" && CMP_OPS.has(tokens[r].value)) || isW(tokens[r], "is")) return true;
+    }
+    if (isP(t, "(")) {
+      const c = findCloseParen(tokens, i);
+      if (c !== -1 && ((tokens[c + 1]?.type === "op" && CMP_OPS.has(tokens[c + 1].value)) || isW(tokens[c + 1], "is"))) {
+        for (let m = i + 1, d = 0; m < c; m += 1) {
+          if (isP(tokens[m], "(")) d += 1; else if (isP(tokens[m], ")")) d -= 1;
+          else if (d === 0 && tokens[m].type === "op" && CMP_OPS.has(tokens[m].value)) return true;
+        }
+      }
+    }
+    if (isW(t, "not") && isP(tokens[i + 1], "(")) {
+      const c = findCloseParen(tokens, i + 1);
+      for (let m = i + 2; c !== -1 && m < c; m += 1) if ((tokens[m].type === "op" && CMP_OPS.has(tokens[m].value)) || (tokens[m].type === "ident" && !tokens[m].quoted && NOT_PAREN_TAUT_KW.has(tokens[m].value))) return true;
+    }
+    if (isW(t, "in") && isP(tokens[i + 1], "(")) {
+      const c = findCloseParen(tokens, i + 1);
+      let hasT = false, hasF = false;
+      for (let m = i + 2; c !== -1 && m < c; m += 1) { if (isW(tokens[m], "true")) hasT = true; if (isW(tokens[m], "false")) hasF = true; }
+      if (hasT && hasF) return true;
+    }
+  }
   const seen = new Set();
   for (let k = 0; k < tokens.length; k += 1) {
     if (isW(tokens[k], "xor")) return true;
     if (!isW(tokens[k], "or")) continue;
     let left = k, right = k + 1, boundary = null;
     for (let j = k - 1, d = 0; j >= 0; j -= 1) {
-      if (isP(tokens[j], ")")) d += 1;
-      else if (isP(tokens[j], "(")) { if (d === 0) break; d -= 1; }
+      if (isP(tokens[j], ")")) d += 1; else if (isP(tokens[j], "(")) { if (d === 0) break; d -= 1; }
       else if (d === 0 && (isP(tokens[j], ",") || (tokens[j].type === "ident" && !tokens[j].quoted && PRED_L_KW.has(tokens[j].value)))) { boundary = tokens[j].type === "ident" ? tokens[j].value : null; break; }
       left = j;
     }
     for (let j = k + 1, d = 0; j < tokens.length; j += 1) {
-      if (isP(tokens[j], "(")) d += 1;
-      else if (isP(tokens[j], ")")) { if (d === 0) break; d -= 1; }
+      if (isP(tokens[j], "(")) d += 1; else if (isP(tokens[j], ")")) { if (d === 0) break; d -= 1; }
       else if (d === 0 && (isP(tokens[j], ",") || (tokens[j].type === "ident" && !tokens[j].quoted && PRED_R_KW.has(tokens[j].value)))) break;
       right = j + 1;
     }
     const key = `${left}:${right}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const nullCols = new Set(), notNullCols = new Set();
-    const recordNull = (nc) => (nc.isNotNull ? notNullCols : nullCols).add(nc.col);
+    const nullCols = new Set(), notNullCols = new Set(), trueCols = new Set(), falseCols = new Set();
     const checkLeaf = (leaf) => {
-      if (isStrictColFilter(leaf, { eqOnly: true, allowBetween: false })) return true;
+      if (isStrictColFilter(leaf, { eqOnly: true, allowBetween: false })) {
+        const col = readColRef(leaf, 0, false);
+        if (col && isO(leaf[col.nextIdx], "=")) { if (isW(leaf[col.nextIdx + 1], "true")) trueCols.add(col.baseCol); if (isW(leaf[col.nextIdx + 1], "false")) falseCols.add(col.baseCol); }
+        else if (col && isW(leaf[col.nextIdx], "in")) for (let m = col.nextIdx + 2; m < leaf.length - 1; m += 1) { if (isW(leaf[m], "true")) trueCols.add(col.baseCol); if (isW(leaf[m], "false")) falseCols.add(col.baseCol); }
+        return true;
+      }
       const nc = parseColNullCheck(leaf);
-      if (nc) { recordNull(nc); return true; }
+      if (nc) { (nc.isNotNull ? notNullCols : nullCols).add(nc.col); return true; }
       return boundary === "on" && isSafeJoinEq(leaf);
     };
     for (const branch of splitTopLevel(tokens.slice(left, right), "or")) {
@@ -400,6 +423,7 @@ function hasUnsafeSelectOrPredicate(tokens) {
       }
     }
     for (const col of nullCols) if (notNullCols.has(col)) return true;
+    for (const col of trueCols) if (falseCols.has(col)) return true;
   }
   return false;
 }
@@ -432,19 +456,32 @@ function stripExplainHeader(tokens) {
   return { isExplain, body };
 }
 
-function parseCtePrefix(tokens) {
+function parseCtePrefix(tokens, exemptToks) {
   let idx = isW(tokens[1], "recursive") ? 2 : 1;
   const cteBodies = [];
   while (idx < tokens.length) {
-    if (tokens[idx]?.type !== "ident") return { cteBodies, mainTokens: [], malformed: true };
+    const nameTok = tokens[idx];
+    if (nameTok?.type !== "ident") return { cteBodies, mainTokens: [], malformed: true };
     idx += 1;
-    if (isP(tokens[idx], "(")) { const c = findCloseParen(tokens, idx); if (c === -1) return { cteBodies, mainTokens: [], malformed: true }; idx = c + 1; }
+    let hasColList = false;
+    if (isP(tokens[idx], "(")) {
+      const c = findCloseParen(tokens, idx);
+      if (c === -1 || c === idx + 1) return { cteBodies, mainTokens: [], malformed: true };
+      for (let m = idx + 1; m < c; m += 2) {
+        if (tokens[m]?.type !== "ident" || (m + 1 < c && !isP(tokens[m + 1], ","))) return { cteBodies, mainTokens: [], malformed: true };
+      }
+      hasColList = true;
+      idx = c + 1;
+    }
     if (!isW(tokens[idx], "as")) return { cteBodies, mainTokens: [], malformed: true };
     idx += 1 + (isW(tokens[idx + 1], "not") ? 1 : 0);
-    if (isW(tokens[idx], "materialized")) idx += 1;
+    let matTok = null;
+    if (isW(tokens[idx], "materialized")) { matTok = tokens[idx]; idx += 1; }
     if (!isP(tokens[idx], "(")) return { cteBodies, mainTokens: [], malformed: true };
     const close = findCloseParen(tokens, idx);
     if (close === -1) return { cteBodies, mainTokens: [], malformed: true };
+    if (hasColList) exemptToks?.add(nameTok);
+    if (matTok) exemptToks?.add(matTok);
     cteBodies.push(unwrapOuterParens(tokens.slice(idx + 1, close)));
     idx = close + 1;
     while (idx < tokens.length && (isW(tokens[idx], "search") || isW(tokens[idx], "cycle"))) {
@@ -502,11 +539,23 @@ function checkRestrictedPii(body, connection) {
     if (!isP(body[i], "*") || (isW(body[i - 2], "count") && isP(body[i - 1], "(") && isP(body[i + 1], ")"))) continue;
     const prev = body[i - 1];
     const next = body[i + 1];
-    const prevOk = prev && !isP(prev, ".") && (prev.type === "number" || (prev.type === "ident" && !piiTables.has(prev.value) && !STAR_BAD_L.has(prev.value)) || (isP(prev, ")") && isSafeClose(i - 1)));
+    const isTopNum = prev?.type === "number" && (isW(body[i - 2], "top") || ((isO(body[i - 2], "+") || isO(body[i - 2], "-")) && isW(body[i - 3], "top")));
+    const prevOk = prev && !isP(prev, ".") && !isTopNum && (prev.type === "number" || (prev.type === "ident" && !piiTables.has(prev.value) && !STAR_BAD_L.has(prev.value)) || (isP(prev, ")") && isSafeClose(i - 1)));
     const nextOk = next && (next.type === "number" || isP(next, "(") || (next.type === "ident" && !STAR_BAD_R.has(next.value)));
     if (!prevOk || !nextOk) return true;
   }
 
+  const isAllowedPostPii = (idx, isUpd) => {
+    const t = body[idx];
+    if (!t || isP(t, ")") || isP(t, ",") || isP(t, ";")) return true;
+    if (t.type !== "ident" || t.quoted) return false;
+    if (POST_PII_SIMPLE_KW.has(t.value)) return true;
+    if (t.value === "using") return isP(body[idx + 1], "(");
+    if (t.value === "set") return isUpd;
+    if (t.value === "for") return isW(body[idx + 1], "share") || isW(body[idx + 1], "update") || isW(body[idx + 1], "no") || isW(body[idx + 1], "key");
+    if (t.value === "lock") return isW(body[idx + 1], "in") && isW(body[idx + 2], "share") && isW(body[idx + 3], "mode");
+    return false;
+  };
   const piiAliases = new Set(referenced);
   const declIdx = new Set();
   for (let i = 0; i < body.length; i += 1) {
@@ -517,14 +566,6 @@ function checkRestrictedPii(body, connection) {
     if (!(isRealFrom(base - 1) || isW(prev, "join") || isW(prev, "update") || (isP(prev, ",") && !isP(body[i + 1], ".")) || isP(prev, "("))) continue;
     const enc = encParen[base];
     if (enc !== -1 && !isW(body[enc + 1], "select") && !isW(body[enc + 1], "with")) return true;
-    if (
-      isW(body[i + 1], "tablesample") ||
-      isW(body[i + 1], "partition") ||
-      (isW(body[i + 1], "as") && isW(body[i + 2], "of")) ||
-      (isW(body[i + 1], "for") && (isW(body[i + 2], "system_time") || isW(body[i + 2], "portion")))
-    ) {
-      return true;
-    }
     if (isP(prev, ",")) {
       let sawFrom = false;
       for (let k = base - 1; k >= 0; k -= 1) {
@@ -535,26 +576,19 @@ function checkRestrictedPii(body, connection) {
       if (!sawFrom) continue;
     }
     declIdx.add(i);
+    const isUpd = isW(prev, "update");
+    if (isW(body[i + 1], "final") || (isW(body[i + 1], "as") && isW(body[i + 2], "of"))) return true;
     let aliasIdx = -1;
     if (isW(body[i + 1], "as") && body[i + 2]?.type === "ident") aliasIdx = i + 2;
-    else if (
-      body[i + 1]?.type === "ident" &&
-      (body[i + 1].quoted ||
-        (!AFTER_FROM_KW.has(body[i + 1].value) &&
-          !(isW(body[i + 1], "lock") && isW(body[i + 2], "in")) &&
-          !(isW(prev, "update") && isW(body[i + 1], "set"))))
-    ) {
-      aliasIdx = i + 1;
-    }
+    else if (body[i + 1]?.type === "ident" && (body[i + 1].quoted || (!AFTER_FROM_KW.has(body[i + 1].value) && !(isW(body[i + 1], "lock") && isW(body[i + 2], "in")) && !(isUpd && isW(body[i + 1], "set"))))) aliasIdx = i + 1;
+    const afterIdx = aliasIdx !== -1 ? aliasIdx + 1 : i + 1;
     if (aliasIdx !== -1) {
       if ((body[aliasIdx].quoted && QUOTED_KW_ALIAS.has(body[aliasIdx].value)) || isP(body[aliasIdx + 1], "(")) return true;
-      const tblCols = piiTables.get(body[i].value);
-      const aliasName = body[aliasIdx].value;
+      const tblCols = piiTables.get(body[i].value), aliasName = body[aliasIdx].value;
       if (allowedByAlias.has(aliasName) && allowedByAlias.get(aliasName) !== tblCols) return true;
-      allowedByAlias.set(aliasName, tblCols);
-      piiAliases.add(aliasName);
-      declIdx.add(aliasIdx);
+      allowedByAlias.set(aliasName, tblCols); piiAliases.add(aliasName); declIdx.add(aliasIdx);
     }
+    if (!isAllowedPostPii(afterIdx, isUpd)) return true;
   }
 
   const inSelectProj = (idx) => {
@@ -616,32 +650,18 @@ export function analyzeSqlSecurity(sql, connection) {
     let wrappedRoot = out.isExplain;
     if (!out.isExplain && (isW(body[0], "analyze") || isW(body[0], "analyse"))) { wrappedRoot = true; out.hasSqlInjection = true; body = unwrapOuterParens(body.slice(1)); }
 
-    const hasPiiTables = (connection?.tables ?? []).some((t) => t.restricted_pii_columns?.length > 0);
-    for (let i = 0; i < body.length; i += 1) {
-      const tok = body[i];
-      if (tok.type === "ident" && !tok.quoted && SET_OPS.has(tok.value)) out.hasSqlInjection = true;
-      if (tok.type === "ident" && isP(body[i + 1], "(")) {
-        const closeP = findCloseParen(body, i + 1);
-        const isCteColList = (isW(body[i - 1], "with") || isW(body[i - 1], "recursive") || isP(body[i - 1], ",")) && closeP !== -1 && isW(body[closeP + 1], "as") && (isP(body[closeP + 2], "(") || isW(body[closeP + 2], "materialized") || isW(body[closeP + 2], "not"));
-        if (!isCteColList && (tok.quoted || (!NON_FUNC_PAREN_KW.has(tok.value) && !SAFE_READ_FUNCS.has(tok.value)))) {
-          out.hasSqlInjection = true;
-          out.isWrite = true;
-          if (hasPiiTables && (XML_FUNCS.has(tok.value) || tok.value.includes("_to_xml") || tok.value.startsWith("dblink"))) {
-            out.accessesRestrictedPii = true;
-          }
-        }
-      }
-      if (isW(tok, "into") && (isW(body[i + 1], "outfile") || isW(body[i + 1], "dumpfile"))) { out.hasSqlInjection = true; out.isWrite = true; }
-    }
-
+    const cteExemptToks = new Set();
     const worklist = [{ toks: body, insideCte: false, wrapped: wrappedRoot }];
     while (worklist.length > 0) {
-      const { toks: stmt, insideCte, wrapped } = worklist.pop();
+      let { toks: stmt, insideCte, wrapped } = worklist.pop();
+      const expInner = stripExplainHeader(stmt);
+      if (expInner.isExplain) { stmt = expInner.body; wrapped = true; }
+      if ((isW(stmt[0], "analyze") || isW(stmt[0], "analyse")) && stmt.length > 1) { out.hasSqlInjection = true; stmt = unwrapOuterParens(stmt.slice(1)); wrapped = true; }
       const v0 = stmt[0];
       if (!v0 || v0.type !== "ident" || v0.quoted) { out.hasSqlInjection = true; out.isWrite = true; continue; }
       const verb = v0.value;
       if (verb === "with") {
-        const cte = parseCtePrefix(stmt);
+        const cte = parseCtePrefix(stmt, cteExemptToks);
         if (cte.malformed) { out.hasSqlInjection = true; out.isWrite = true; }
         else {
           worklist.push({ toks: cte.mainTokens, insideCte, wrapped: true });
@@ -653,10 +673,7 @@ export function analyzeSqlSecurity(sql, connection) {
       } else if (ESC_VERBS.has(verb)) {
         out.hasSqlInjection = true; out.isWrite = true;
         const asIdx = verb === "prepare" ? stmt.findIndex((t) => isW(t, "as")) : -1;
-        if (asIdx !== -1 && asIdx + 1 < stmt.length) {
-          const prepInner = stripExplainHeader(unwrapOuterParens(stmt.slice(asIdx + 1))).body;
-          worklist.push({ toks: prepInner, insideCte: false, wrapped: true });
-        }
+        if (asIdx !== -1 && asIdx + 1 < stmt.length) worklist.push({ toks: unwrapOuterParens(stmt.slice(asIdx + 1)), insideCte: false, wrapped: true });
       } else if (verb === "delete") {
         out.isDelete = true; out.isWrite = true; out.isUnboundedWrite = true;
       } else if (verb === "update") {
@@ -668,39 +685,31 @@ export function analyzeSqlSecurity(sql, connection) {
         for (let i = 1, d = 0; i < stmt.length; i += 1) {
           if (isP(stmt[i], "(")) {
             d += 1;
-            const next = stmt[i + 1];
-            const after = stmt[i + 2];
-            if (
-              next?.type === "ident" &&
-              !next.quoted &&
-              SUBQ_STMT_VERBS.has(next.value) &&
-              after &&
-              !isW(after, "is") &&
-              !isP(after, ")") &&
-              !isP(after, ",") &&
-              after.type !== "op" &&
-              !(isP(after, "(") && SAFE_READ_FUNCS.has(next.value))
-            ) {
+            const next = stmt[i + 1], after = stmt[i + 2];
+            if (next?.type === "ident" && !next.quoted && SUBQ_STMT_VERBS.has(next.value) && after && !isW(after, "is") && !isP(after, ")") && !isP(after, ",") && after.type !== "op" && !(isP(after, "(") && SAFE_READ_FUNCS.has(next.value))) {
               const closeIdx = findCloseParen(stmt, i);
-              if (closeIdx !== -1) {
-                out.hasSqlInjection = true;
-                const innerSub = stripExplainHeader(unwrapOuterParens(stmt.slice(i + 1, closeIdx))).body;
-                worklist.push({ toks: innerSub, insideCte: false, wrapped: true });
-                i = closeIdx;
-                d -= 1;
-              }
+              if (closeIdx !== -1) { out.hasSqlInjection = true; worklist.push({ toks: unwrapOuterParens(stmt.slice(i + 1, closeIdx)), insideCte: false, wrapped: true }); i = closeIdx; d -= 1; }
             }
-          } else if (isP(stmt[i], ")")) {
-            d -= 1;
-          } else if (d === 0 && isW(stmt[i], "into")) {
-            out.isWrite = true;
-          }
+          } else if (isP(stmt[i], ")")) d -= 1;
+          else if (isW(stmt[i], "into")) { out.isWrite = true; if (d > 0) out.hasSqlInjection = true; }
         }
         if (hasUnsafeSelectOrPredicate(stmt)) out.hasSqlInjection = true;
       } else if (verb !== "table") {
         out.hasSqlInjection = true; out.isWrite = true;
       }
     }
+
+    const hasPiiTables = (connection?.tables ?? []).some((t) => t.restricted_pii_columns?.length > 0);
+    for (let i = 0; i < body.length; i += 1) {
+      const tok = body[i];
+      if (tok.type === "ident" && !tok.quoted && SET_OPS.has(tok.value)) out.hasSqlInjection = true;
+      if (tok.type === "ident" && isP(body[i + 1], "(") && !cteExemptToks.has(tok) && (tok.quoted || (!NON_FUNC_PAREN_KW.has(tok.value) && !SAFE_READ_FUNCS.has(tok.value)))) {
+        out.hasSqlInjection = true; out.isWrite = true;
+        if (hasPiiTables && (XML_FUNCS.has(tok.value) || tok.value.includes("_to_xml") || tok.value.startsWith("dblink"))) out.accessesRestrictedPii = true;
+      }
+      if (isW(tok, "into") && (isW(body[i + 1], "outfile") || isW(body[i + 1], "dumpfile"))) { out.hasSqlInjection = true; out.isWrite = true; }
+    }
+    if (out.hasSqlInjection && out.isUpdate) out.isUnboundedWrite = true;
     if (checkRestrictedPii(body, connection)) out.accessesRestrictedPii = true;
   }
 
