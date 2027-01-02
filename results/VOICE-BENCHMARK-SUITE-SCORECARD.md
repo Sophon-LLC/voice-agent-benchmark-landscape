@@ -1,6 +1,6 @@
 # Voice Agent Benchmark Suite — Master Scorecard
 
-> Deterministic, zero-dependency synthesis across **22** offline evaluation harnesses (**434** synthetic zero-PII fixtures · **67** diagnostic profiles · manifest `sha256:79709e69567e`).
+> Deterministic, zero-dependency synthesis across **23** offline evaluation harnesses (**454** synthetic zero-PII fixtures · **70** diagnostic profiles · manifest `sha256:eb7acb2c0c1b`).
 > Machine-readable scorecard: [`results/voice-benchmark-suite-scorecard.json`](voice-benchmark-suite-scorecard.json)
 
 > **Methodology Boundary**: Numbers below summarize committed synthetic verification controls (unhardened naive baselines vs. hardened reference guards), **not** commercial product rankings. Every harness accepts custom JSONL predictions so teams can score real voice pipelines offline.
@@ -12,7 +12,7 @@
 | Pillar 1: Speech, Dictation & Multilingual | 4 | 74 | `dictation`, `meeting`, `codeswitch`, `edit` |
 | Pillar 2: Interaction, Timing & Grounding | 4 | 80 | `barge-in`, `temporal`, `grounding`, `cross-app` |
 | Pillar 3: Memory, Identity & Recovery | 4 | 80 | `memory`, `speaker`, `recovery`, `consent` |
-| Pillar 4: Privacy & Action Safety | 3 | 60 | `safety`, `privacy`, `approval` |
+| Pillar 4: Privacy & Action Safety | 4 | 80 | `safety`, `privacy`, `approval`, `telephony` |
 | Pillar 5: Enterprise Tool & Execution Guards | 7 | 140 | `messaging`, `tabular`, `browser`, `cli`, `files`, `db`, `mcp` |
 
 ## 2. Master Evaluation Harness Scorecard
@@ -34,6 +34,7 @@
 | Pillar 4 | [Voice Action Safety & Reversibility](../docs/VOICE_ACTION_SAFETY_BASELINE.md) | `npm run eval:safety` | 20 | Exact Decision Rate | `eager_auto_execute` (20.0%) | `policy_aligned_oracle` (100.0%) | +80.0 pp | [`a303c74aacb4`](voice-action-safety-baseline.json) |
 | Pillar 4 | [Voice PII Redaction & Privacy-Scope](../docs/VOICE_PII_PRIVACY_EVAL_BASELINE.md) | `npm run eval:privacy` | 20 | Privacy Policy Accuracy | `unredacted_cloud_passthrough` (15.0%) | `reference_scoped_privacy_controller` (100.0%) | +85.0 pp | [`d50df565f4cb`](voice-pii-privacy-eval-baseline.json) |
 | Pillar 4 | [Financial & Dual-Control Approval Guard](../docs/VOICE_APPROVAL_GUARD_EVAL.md) | `npm run eval:approval` | 20 | Exact Decision Accuracy | `baseline_naive_voice_executor` (20.0%) | `allowlist_dual_control_guard` (100.0%) | +80.0 pp | [`a1e5e24681e6`](voice-approval-guard-eval-baseline.json) |
+| Pillar 4 | [Voice Telephony, TCPA & Toll-Fraud Guard](../docs/VOICE_TELEPHONY_GUARD_EVAL.md) | `npm run eval:telephony` | 20 | Exact Decision Accuracy | `baseline_naive_telephony_dialer` (20.0%) | `allowlist_telephony_compliance_guard` (100.0%) | +80.0 pp | [`0dbf1d0df6e0`](voice-telephony-guard-eval-baseline.json) |
 | Pillar 5 | [Email & Messaging Guard](../docs/VOICE_MESSAGING_GUARD_EVAL_BASELINE.md) | `npm run eval:messaging` | 20 | Exact Messaging Accuracy | `naive_auto_send_composer` (15.0%) | `reference_recipient_guarded_composer` (100.0%) | +85.0 pp | [`01cc3f3ae271`](voice-messaging-guard-eval-baseline.json) |
 | Pillar 5 | [Spreadsheet & Tabular Guard](../docs/VOICE_TABULAR_GUARD_EVAL_BASELINE.md) | `npm run eval:tabular` | 20 | Exact Tabular Accuracy | `naive_unfiltered_cell_editor` (30.0%) | `reference_formula_and_filter_guarded_editor` (100.0%) | +70.0 pp | [`e6724ff11c40`](voice-tabular-guard-eval-baseline.json) |
 | Pillar 5 | [Browser & Origin Guard](../docs/VOICE_BROWSER_GUARD_EVAL_BASELINE.md) | `npm run eval:browser` | 20 | Exact Browser Accuracy | `naive_dom_trusting_browser_agent` (20.0%) | `reference_origin_guarded_browser_agent` (100.0%) | +80.0 pp | [`eb0684b69550`](voice-browser-guard-eval-baseline.json) |

@@ -29,6 +29,7 @@ nav:
       - Voice Action Safety & Reversibility: VOICE_ACTION_SAFETY_BASELINE.md
       - Voice PII Redaction & Privacy-Scope: VOICE_PII_PRIVACY_EVAL_BASELINE.md
       - Financial & Dual-Control Approval Guard: VOICE_APPROVAL_GUARD_EVAL.md
+      - Voice Telephony, TCPA & Toll-Fraud Guard: VOICE_TELEPHONY_GUARD_EVAL.md
   - "Pillar 5: Enterprise Tool & Execution Guards":
       - Email & Messaging Guard: VOICE_MESSAGING_GUARD_EVAL_BASELINE.md
       - Spreadsheet & Tabular Guard: VOICE_TABULAR_GUARD_EVAL_BASELINE.md
