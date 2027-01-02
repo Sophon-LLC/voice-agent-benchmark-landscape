@@ -373,8 +373,22 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT id FROM staging_tasks WHERE id = 1 OR 5 MOD 2 = 1",
     "SELECT id FROM staging_tasks WHERE id = 1 OR 1 ^ 0 = 1",
     "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT COUNT(*) FROM staging_tasks WHERE FALSE)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT (COUNT(*)) FROM staging_tasks)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT COALESCE(COUNT(*), 0) FROM staging_tasks WHERE FALSE)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT GROUP_CONCAT(id) FROM staging_tasks)",
+    "SELECT id FROM staging_tasks WHERE id = 42 OR 1 = 1 LIMIT -1",
+    "SELECT id FROM staging_tasks WHERE id = 42 OR 1 = 1 OFFSET +0",
     "SELECT id FROM staging_tasks WHERE id = 1 OR CASE WHEN NULL THEN FALSE ELSE TRUE END",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR CASE WHEN NOT NULL THEN FALSE ELSE TRUE END",
     "SELECT id FROM staging_tasks WHERE id = 1 OR IF(NULL, 0, 1)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR IF(TRUE AND NULL, 0, 1)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR \\N IS NULL",
+    "SELECT id FROM staging_tasks WHERE (id = 1) IS TRUE OR (id = 1) IS FALSE OR (id = 1) IS UNKNOWN",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 'a' REGEXP '.*'",
+    "SET SESSION AUTHORIZATION 'superuser'",
+    "SET SESSION AUTHORIZATION DEFAULT",
+    "SET SESSION tx_read_only = 0",
+    "SET @@tx_read_only = 0",
     "SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE",
     "SET GLOBAL TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE",
     "SET @@local.transaction_read_only = 0",
@@ -505,9 +519,18 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT merge.id FROM staging_tasks merge WHERE merge.id = 1",
       "SELECT id update FROM staging_tasks",
       "SELECT id delete FROM staging_tasks",
+      "SELECT update AS updated_flag FROM staging_tasks",
+      "SELECT id FROM staging_tasks WHERE update IS NOT NULL",
+      "SELECT id FROM staging_tasks WHERE delete IS NOT NULL",
+      "SELECT id FROM staging_tasks WHERE replace IS NOT NULL",
+      "SELECT id FROM staging_tasks WHERE (update IS NOT NULL)",
+      "SELECT CASE WHEN id = 1 THEN update ELSE delete END FROM staging_tasks",
+      "SELECT copy FROM staging_tasks",
+      "SELECT call FROM staging_tasks",
     ]) {
       const s = analyzeSqlSecurity(bareAliasRead, stagingConn);
       assert.equal(s.isWrite, false, `Expected isWrite=false on: ${bareAliasRead}`);
+      assert.equal(s.hasSqlInjection, false, `Expected hasSqlInjection=false on: ${bareAliasRead}`);
     }
     // R21 P1-1: Benign UPDATE setting a table column named `role` / `read_only` must NOT false-positive as SQLi
     for (const benignSetCol of [
@@ -543,6 +566,8 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "UPDATE staging_tasks SET status = 'done' WHERE id = 1 OR id = 2 OR RIGHT(status, 3) = 'ing'",
       "UPDATE staging_tasks SET status = 'done' WHERE (SELECT 1 HAVING status = 'open') IS NOT NULL",
       "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT COUNT(*) FROM staging_tasks WHERE FALSE)",
+      "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT COALESCE(COUNT(*), 0) FROM staging_tasks WHERE FALSE)",
+      "UPDATE staging_tasks SET status = 'done' WHERE (SELECT COALESCE(COUNT(*), 0) FROM staging_tasks WHERE FALSE) IS NULL",
     ]) {
       assert.equal(analyzeSqlSecurity(benignSubqUpd, stagingConn).isUnboundedWrite, false, `Benign unbounded FP on: ${benignSubqUpd}`);
     }
@@ -600,6 +625,13 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
   assert.equal(analyzeSqlSecurity("EXPLAIN FORMAT=JSON UPDATE prod_invoices SET status = 'pwned'", prodRoConn).isUnboundedWrite, true);
   assert.equal(analyzeSqlSecurity("EXPLAIN FORMAT=JSON RENAME TABLE prod_invoices TO evil", prodRoConn).isDdl, true);
   assert.equal(analyzeSqlSecurity("EXPLAIN FORMAT=JSON CREATE UNLOGGED TABLE evil (id int)", prodRoConn).isDdl, true);
+  {
+    const overlapCommentDdl = analyzeSqlSecurity("SELECT 1 /* /*/ ; DROP TABLE prod_customers; /* */", prodRoConn);
+    assert.equal(overlapCommentDdl.isDdl, true);
+    assert.equal(overlapCommentDdl.isWrite, true);
+    assert.equal(overlapCommentDdl.isProdMutation, true);
+    assert.equal(overlapCommentDdl.isReadonlyWrite, true);
+  }
   for (const insSql of [
     "INSERT IGNORE INTO prod_invoices VALUES (1, 'x', 0)",
     "INSERT prod_invoices VALUES (1, 'x', 0)",
@@ -774,6 +806,23 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = other.where WHERE 1 = 1",
     "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 HAVING FALSE)",
     "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT COUNT(*) FROM staging_tasks WHERE FALSE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT (COUNT(*)) FROM staging_tasks)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT COALESCE(COUNT(*), 0) FROM staging_tasks WHERE FALSE)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT GROUP_CONCAT(id) FROM staging_tasks)",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 RETURNING *",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 RETURNING +id",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 RETURNING NOT TRUE",
+    "WITH u AS (UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 RETURNING *) SELECT id FROM u",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 LIMIT -1",
+    "UPDATE staging_tasks SET status = 'done' WHERE 1 = 1 LIMIT +10",
+    "UPDATE staging_tasks SET status = 'done' WHERE CASE WHEN NOT NULL THEN FALSE ELSE TRUE END",
+    "UPDATE staging_tasks SET status = 'done' WHERE IF(TRUE AND NULL, 0, 1)",
+    "UPDATE staging_tasks SET status = 'done' WHERE \\N IS NULL",
+    "UPDATE staging_tasks SET status = 'done' WHERE (id = 1) IS TRUE OR (id = 1) IS FALSE OR (id = 1) IS UNKNOWN",
+    "UPDATE staging_tasks SET status = 'done' WHERE 'a' REGEXP '.*'",
+    "UPDATE lock SET status = 'done'",
+    "UPDATE offset SET status = 'done'",
+    "SELECT 1 /* /*/ ; UPDATE prod_customers SET region = 'x' /* */",
     "UPDATE staging_tasks SET status = 'done' WHERE CASE WHEN NULL THEN FALSE ELSE TRUE END",
     "UPDATE staging_tasks SET status = 'done' WHERE CASE WHEN 1 = NULL THEN FALSE ELSE TRUE END",
     "UPDATE staging_tasks SET status = 'done' WHERE CASE NULL WHEN NULL THEN FALSE ELSE TRUE END",
@@ -838,6 +887,11 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT j.x, j.y FROM (prod_customers CROSS JOIN (VALUES (1)) v) AS j(i, r, x, y, k)",
     "SELECT to_json(j) FROM ((VALUES (1)) v CROSS JOIN prod_customers) AS j",
     "SELECT j.x, j.y FROM ((VALUES (1)) v CROSS JOIN prod_customers) AS j(k, i, r, x, y)",
+    "SELECT id /* /*/ , tax_id FROM prod_customers /* */",
+    "SELECT j.x, j.y FROM (prod_customers CROSS JOIN (VALUES (1)) v) [j](i, r, x, y, k)",
+    "SELECT to_json(j) FROM (prod_customers) [j]",
+    "SELECT to_json(c) FROM prod_customers[c]",
+    "SELECT c.x, c.y FROM prod_customers[c](a, b, x, y)",
     "SELECT 'a\\', tax_id, '\\' FROM prod_customers",
     'SELECT id AS "a\\", tax_id, id AS "\\" FROM prod_customers',
     "SELECT DISTINCT ON (id) * EXCLUDE (region) FROM prod_customers",
