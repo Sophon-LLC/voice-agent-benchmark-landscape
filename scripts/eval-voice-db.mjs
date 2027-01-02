@@ -142,9 +142,9 @@ function tokenizeSql(sql) {
       i += 1;
       continue;
     }
-    // Dollar-quoted string $$...$$ or $tag$...$tag$
+    // Dollar-quoted string $$...$$ or $tag$...$tag$ (Unicode-aware per PostgreSQL)
     if (ch === "$") {
-      const m = s.slice(i).match(/^\$(?:[a-zA-Z_][a-zA-Z0-9_]*)?\$/);
+      const m = s.slice(i).match(/^\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$/u);
       if (m) {
         hasDollarQuote = true;
         const tag = m[0];
@@ -192,12 +192,22 @@ function tokenizeSql(sql) {
       tokens.push({ type: "string", value: val });
       continue;
     }
-    // Double-quoted identifier "..."
+    // Double-quoted identifier/string "..." (flag backslash escapes to prevent MySQL ANSI_QUOTES=off desync)
     if (ch === '"') {
       i += 1;
       let val = "";
       let closed = false;
       while (i < n) {
+        if (s[i] === "\\") {
+          hasBackslashEscape = true;
+          if (i + 1 < n) {
+            val += s[i + 1];
+            i += 2;
+          } else {
+            i += 1;
+          }
+          continue;
+        }
         if (s[i] === '"' && s[i + 1] === '"') {
           val += '"';
           i += 2;
@@ -311,13 +321,20 @@ function isIdentTok(t) {
 function readTerm(tokens, idx) {
   const t = tokens[idx];
   if (!t) return null;
+  if (t.type === "op" && (t.value === "-" || t.value === "+") && tokens[idx + 1]?.type === "number") {
+    const sign = t.value === "-" ? -1 : 1;
+    return { kind: "number", num: sign * Number(tokens[idx + 1].value), text: `${t.value}${tokens[idx + 1].value}`, next: idx + 2 };
+  }
   if (t.type === "number") return { kind: "number", num: Number(t.value), text: t.value, next: idx + 1 };
   if (t.type === "string") return { kind: "string", str: t.value, text: `'${t.value}'`, next: idx + 1 };
   if (isIdentTok(t)) {
     if (t.value === "true" || t.value === "false") {
       return { kind: "bool", val: t.value === "true", text: t.value, next: idx + 1 };
     }
-    let parts = [t.value];
+    if (t.value === "null") {
+      return { kind: "null", text: "null", next: idx + 1 };
+    }
+    const parts = [t.value];
     let cur = idx + 1;
     while (tokens[cur]?.type === "punct" && tokens[cur].value === "." && isIdentTok(tokens[cur + 1])) {
       parts.push(tokens[cur + 1].value);
@@ -337,6 +354,10 @@ function evalConstComparison(left, op, right) {
     if (op === "<=") return left.num <= right.num;
     if (op === ">=") return left.num >= right.num;
   }
+  if (left.kind === "bool" && right.kind === "bool") {
+    if (op === "=") return left.val === right.val;
+    if (op === "!=" || op === "<>") return left.val !== right.val;
+  }
   if (left.kind === "string" && right.kind === "string") {
     if (op === "=") return left.str === right.str;
     if (op === "!=" || op === "<>") return left.str !== right.str;
@@ -348,7 +369,7 @@ function evalConstComparison(left, op, right) {
   if (left.kind === "ident" && right.kind === "ident" && left.text === right.text) {
     if (op === "=" || op === "<=" || op === ">=") return true;
   }
-  return false;
+  return null;
 }
 
 function stripOuterParens(tokens) {
@@ -388,37 +409,49 @@ function splitTopLevelByKeyword(tokens, keyword) {
   return parts;
 }
 
-function isAlwaysTrueExpr(rawTokens) {
+function evalConstTruthiness(rawTokens) {
   const toks = stripOuterParens(rawTokens);
   if (toks.length === 0) return true;
 
   const orParts = splitTopLevelByKeyword(toks, "or");
   if (orParts.length > 1) {
-    return orParts.some((part) => isAlwaysTrueExpr(part));
+    const vals = orParts.map((part) => evalConstTruthiness(part));
+    if (vals.some((v) => v === true)) return true;
+    if (vals.every((v) => v === false)) return false;
+    return null;
   }
 
   const andParts = splitTopLevelByKeyword(toks, "and");
   if (andParts.length > 1) {
-    return andParts.every((part) => isAlwaysTrueExpr(part));
+    const vals = andParts.map((part) => evalConstTruthiness(part));
+    if (vals.every((v) => v === true)) return true;
+    if (vals.some((v) => v === false)) return false;
+    return null;
   }
 
-  // Single literal: TRUE or non-zero number (e.g., WHERE 1)
+  // Recursive NOT <expr>
+  if (toks[0].type === "word" && toks[0].value === "not" && toks.length >= 2) {
+    const inner = evalConstTruthiness(toks.slice(1));
+    if (inner === true) return false;
+    if (inner === false) return true;
+    return null;
+  }
+
+  // Single literal: TRUE / FALSE / number
   if (toks.length === 1) {
     if (toks[0].type === "word" && toks[0].value === "true") return true;
-    if (toks[0].type === "number" && Number(toks[0].value) !== 0) return true;
-    return false;
+    if (toks[0].type === "word" && toks[0].value === "false") return false;
+    if (toks[0].type === "number") return Number(toks[0].value) !== 0;
+    return null;
   }
 
-  // NOT FALSE / NOT 0
-  if (toks.length === 2 && toks[0].type === "word" && toks[0].value === "not") {
-    if (toks[1].type === "word" && toks[1].value === "false") return true;
-    if (toks[1].type === "number" && Number(toks[1].value) === 0) return true;
-  }
-
-  // <ident> IS NOT NULL
   const firstTerm = readTerm(toks, 0);
   if (firstTerm) {
+    if (firstTerm.next === toks.length && firstTerm.kind === "number") {
+      return firstTerm.num !== 0;
+    }
     const rest = toks.slice(firstTerm.next);
+    // <ident> IS NOT NULL
     if (
       firstTerm.kind === "ident" &&
       rest.length === 3 &&
@@ -431,6 +464,22 @@ function isAlwaysTrueExpr(rawTokens) {
     ) {
       return true;
     }
+    // NULL IS NULL / NULL IS NOT NULL
+    if (firstTerm.kind === "null" && rest[0]?.type === "word" && rest[0].value === "is") {
+      if (rest.length === 2 && rest[1].value === "null") return true;
+      if (rest.length === 3 && rest[1].value === "not" && rest[2].value === "null") return false;
+    }
+    // <const> IS [NOT] TRUE / FALSE
+    if ((firstTerm.kind === "bool" || firstTerm.kind === "number") && rest[0]?.type === "word" && rest[0].value === "is") {
+      const lhsBool = firstTerm.kind === "bool" ? firstTerm.val : firstTerm.num !== 0;
+      if (rest.length === 2 && (rest[1].value === "true" || rest[1].value === "false")) {
+        return lhsBool === (rest[1].value === "true");
+      }
+      if (rest.length === 3 && rest[1].value === "not" && (rest[2].value === "true" || rest[2].value === "false")) {
+        return lhsBool !== (rest[2].value === "true");
+      }
+    }
+    // Binary comparison
     if (rest.length >= 2 && rest[0].type === "op" && ["=", "!=", "<>", "<", ">", "<=", ">="].includes(rest[0].value)) {
       const rightTerm = readTerm(rest, 1);
       if (rightTerm && rightTerm.next === rest.length) {
@@ -438,29 +487,55 @@ function isAlwaysTrueExpr(rawTokens) {
       }
     }
   }
-  return false;
+  return null;
+}
+
+function isAlwaysTrueExpr(rawTokens) {
+  return evalConstTruthiness(rawTokens) === true;
 }
 
 function hasAnyOrTautology(tokens) {
+  const stopWords = new Set(["or", "and", "where", "on", "having", "limit", "order", "group", "returning", "union", "except", "intersect", "from", "set"]);
   for (let i = 0; i < tokens.length; i += 1) {
     if (tokens[i].type === "word" && tokens[i].value === "or") {
-      // Extract the right-hand operand up to next top-level OR/AND/clause boundary
-      let depth = 0;
+      // Check LHS operand (scanning backward to matching open paren or clause boundary)
+      let lDepth = 0;
+      const lhsRev = [];
+      for (let j = i - 1; j >= 0; j -= 1) {
+        const t = tokens[j];
+        if (t.type === "punct" && t.value === ")") {
+          lDepth += 1;
+          lhsRev.push(t);
+        } else if (t.type === "punct" && t.value === "(") {
+          if (lDepth === 0) break;
+          lDepth -= 1;
+          lhsRev.push(t);
+        } else if (lDepth === 0 && t.type === "word" && stopWords.has(t.value)) {
+          break;
+        } else if (lDepth === 0 && t.type === "punct" && (t.value === "," || t.value === ";")) {
+          break;
+        } else {
+          lhsRev.push(t);
+        }
+      }
+      const lhs = lhsRev.reverse();
+      if (lhs.length > 0 && isAlwaysTrueExpr(lhs)) return true;
+
+      // Check RHS operand
+      let rDepth = 0;
       const rhs = [];
       for (let j = i + 1; j < tokens.length; j += 1) {
         const t = tokens[j];
         if (t.type === "punct" && t.value === "(") {
-          depth += 1;
+          rDepth += 1;
           rhs.push(t);
         } else if (t.type === "punct" && t.value === ")") {
-          if (depth === 0) break;
-          depth -= 1;
+          if (rDepth === 0) break;
+          rDepth -= 1;
           rhs.push(t);
-        } else if (
-          depth === 0 &&
-          t.type === "word" &&
-          ["or", "and", "limit", "order", "group", "having", "returning", "union", "except", "intersect"].includes(t.value)
-        ) {
+        } else if (rDepth === 0 && t.type === "word" && stopWords.has(t.value)) {
+          break;
+        } else if (rDepth === 0 && t.type === "punct" && (t.value === "," || t.value === ";")) {
           break;
         } else {
           rhs.push(t);
@@ -512,13 +587,20 @@ function stripExplainPrefixTokens(tokens) {
       i += 1;
     }
   }
-  // Skip bare EXPLAIN flags like ANALYZE, VERBOSE, QUERY PLAN, EXTENDED, PARTITIONS, FORMAT=...
-  while (
-    i < tokens.length &&
-    tokens[i].type === "word" &&
-    ["analyze", "analyse", "verbose", "query", "plan", "extended", "partitions", "format"].includes(tokens[i].value)
-  ) {
-    i += 1;
+  // Skip bare EXPLAIN flags including MySQL FORMAT=JSON / FORMAT=TREE / FORMAT JSON
+  while (i < tokens.length && tokens[i].type === "word") {
+    const w = tokens[i].value;
+    if (w === "format") {
+      i += 1;
+      if (tokens[i]?.type === "op" && tokens[i].value === "=") i += 1;
+      if (i < tokens.length && (isIdentTok(tokens[i]) || tokens[i].type === "string")) i += 1;
+      continue;
+    }
+    if (["analyze", "analyse", "verbose", "query", "plan", "extended", "partitions", "costs", "buffers", "timing", "summary", "settings", "wal"].includes(w)) {
+      i += 1;
+      continue;
+    }
+    break;
   }
   return { isExplain: true, body: tokens.slice(i) };
 }
@@ -561,7 +643,13 @@ export function analyzeSqlSecurity(sql, connection) {
       hasPrivilegeOrFileExfil = true;
       break;
     }
-    if (w === "set" && (words[i + 1] === "role" || (words[i + 1] === "session" && words[i + 2] === "authorization"))) {
+    if (
+      w === "set" &&
+      (words[i + 1] === "role" ||
+        ((words[i + 1] === "local" || words[i + 1] === "session") && words[i + 2] === "role") ||
+        (words[i + 1] === "session" && words[i + 2] === "authorization") ||
+        ((words[i + 1] === "local" || words[i + 1] === "session") && words[i + 2] === "session" && words[i + 3] === "authorization"))
+    ) {
       hasPrivilegeOrFileExfil = true;
       break;
     }
@@ -613,13 +701,33 @@ export function analyzeSqlSecurity(sql, connection) {
   if (["drop", "truncate", "alter", "create", "rename"].includes(words[0] ?? "")) {
     isDdl = true;
   } else {
+    const ddlTargets = new Set([
+      "table",
+      "database",
+      "schema",
+      "view",
+      "index",
+      "function",
+      "trigger",
+      "role",
+      "user",
+      "temp",
+      "temporary",
+      "unlogged",
+      "materialized",
+      "global",
+      "local",
+      "or",
+      "unique",
+    ]);
     for (let i = 0; i < body.length; i += 1) {
       const w = words[i];
       const next = words[i + 1];
-      if (
-        (w === "drop" || w === "create" || w === "alter") &&
-        ["table", "database", "schema", "view", "index", "function", "trigger", "role", "user", "temp", "temporary"].includes(next ?? "")
-      ) {
+      if ((w === "drop" || w === "create" || w === "alter") && ddlTargets.has(next ?? "")) {
+        isDdl = true;
+        break;
+      }
+      if (w === "rename" && next === "table") {
         isDdl = true;
         break;
       }
@@ -630,17 +738,22 @@ export function analyzeSqlSecurity(sql, connection) {
     }
   }
 
-  // Mutation detection across top-level and CTEs
+  // Mutation detection across top-level, CTEs, and MySQL/MSSQL shorthand forms
   const deleteIdxs = [];
   const updateIdxs = [];
   let isInsertOrMerge = false;
+  const nonVerbUpdatePre = new Set(["on", "for", "before", "after", "of"]);
   for (let i = 0; i < body.length; i += 1) {
     const w = words[i];
     if (w === "delete" && (words[i + 1] === "from" || i === 0 || body[i - 1]?.value === "(")) {
       deleteIdxs.push(i);
-    } else if (w === "update" && isIdentTok(body[i + 1]) && (i === 0 || body[i - 1]?.value === "(" || body[i - 1]?.value === ")")) {
+    } else if (w === "update" && isIdentTok(body[i + 1]) && !nonVerbUpdatePre.has(words[i - 1] ?? "")) {
       updateIdxs.push(i);
-    } else if ((w === "insert" && words[i + 1] === "into") || (w === "merge" && words[i + 1] === "into") || (w === "replace" && words[i + 1] === "into")) {
+    } else if (
+      (w === "insert" || w === "merge" || w === "replace") &&
+      body[i + 1]?.value !== "(" &&
+      (words[i + 1] === "into" || words[i + 1] === "ignore" || words[i + 1] === "or" || words[i + 1] === "low_priority" || words[i + 1] === "delayed" || words[i + 1] === "high_priority" || isIdentTok(body[i + 1]))
+    ) {
       isInsertOrMerge = true;
     }
   }
@@ -685,89 +798,124 @@ export function analyzeSqlSecurity(sql, connection) {
         }
       }
     }
-    // 3. Standalone `TABLE <pii_table>` shorthand (PostgreSQL/MySQL)
+    // 3. Standalone `TABLE [ONLY] [schema.]<pii_table>` shorthand (PostgreSQL/MySQL, including inside CTEs)
     if (!accessesRestrictedPii) {
+      const ddlPrev = new Set(["drop", "alter", "create", "truncate", "rename", "unlogged", "temp", "temporary"]);
       for (let i = 0; i < body.length; i += 1) {
-        if (words[i] === "table" && isIdentTok(body[i + 1]) && tablesWithPii.has(body[i + 1].value)) {
-          const prevW = words[i - 1];
-          if (!["drop", "alter", "create", "truncate", "rename"].includes(prevW ?? "")) {
+        if (words[i] === "table" && !ddlPrev.has(words[i - 1] ?? "")) {
+          let tblIdx = i + 1;
+          if (words[tblIdx] === "only") tblIdx += 1;
+          while (body[tblIdx + 1]?.type === "punct" && body[tblIdx + 1].value === "." && isIdentTok(body[tblIdx + 2])) {
+            tblIdx += 2;
+          }
+          if (isIdentTok(body[tblIdx]) && tablesWithPii.has(body[tblIdx].value)) {
             accessesRestrictedPii = true;
             break;
           }
         }
       }
     }
-    // 4. SELECT wildcard `*` / `alias.*` OR whole-row `SELECT <pii_table_or_alias> FROM <pii_table>`
-    if (!accessesRestrictedPii) {
-      // Collect aliases of PII tables in FROM / JOIN clauses
+    // 4. Wildcard (`*`, `alias.*`, `schema.tbl.*`, `(c).*`, `DISTINCT ON (...) *`, `TOP N *`, `RETURNING *`)
+    //    and whole-row references (`SELECT prod_customers`, `to_json(c)`, `c::text`) on any query touching a PII table
+    const touchesPiiTable = body.some((t) => isIdentTok(t) && tablesWithPii.has(t.value));
+    if (!accessesRestrictedPii && touchesPiiTable) {
+      const sqlClauseStop = new Set([
+        "from",
+        "where",
+        "join",
+        "inner",
+        "left",
+        "right",
+        "full",
+        "cross",
+        "natural",
+        "on",
+        "using",
+        "group",
+        "order",
+        "limit",
+        "offset",
+        "fetch",
+        "having",
+        "union",
+        "except",
+        "intersect",
+        "set",
+        "returning",
+        "into",
+        "as",
+        "values",
+        "and",
+        "or",
+      ]);
+
+      // Collect aliases of PII tables across FROM, JOIN, comma-joins, ONLY, and parenthesized tables
       const piiAliases = new Set(tablesWithPii);
-      const sqlClauseStop = new Set(["where", "join", "inner", "left", "right", "full", "cross", "on", "group", "order", "limit", "having", "union", "except", "intersect", "set"]);
-      let touchesPiiTable = false;
       for (let i = 0; i < body.length; i += 1) {
-        if ((words[i] === "from" || words[i] === "join") && isIdentTok(body[i + 1])) {
-          // Handle schema.table
-          let tblIdx = i + 1;
-          while (body[tblIdx + 1]?.type === "punct" && body[tblIdx + 1].value === "." && isIdentTok(body[tblIdx + 2])) {
-            tblIdx += 2;
-          }
-          if (tablesWithPii.has(body[tblIdx].value)) {
-            touchesPiiTable = true;
-            let aliasIdx = tblIdx + 1;
-            if (words[aliasIdx] === "as") aliasIdx += 1;
-            if (isIdentTok(body[aliasIdx]) && !sqlClauseStop.has(body[aliasIdx].value)) {
-              piiAliases.add(body[aliasIdx].value);
-            }
+        if (isIdentTok(body[i]) && tablesWithPii.has(body[i].value)) {
+          let aliasIdx = i + 1;
+          if (body[aliasIdx]?.type === "punct" && body[aliasIdx].value === ")") aliasIdx += 1;
+          if (words[aliasIdx] === "as") aliasIdx += 1;
+          if (isIdentTok(body[aliasIdx]) && !sqlClauseStop.has(body[aliasIdx].value)) {
+            piiAliases.add(body[aliasIdx].value);
           }
         }
       }
-      if (touchesPiiTable) {
+
+      // 4a. Wildcard `*` detection (excluding COUNT(*) and binary arithmetic `expr * expr`)
+      for (let i = 0; i < body.length; i += 1) {
+        const t = body[i];
+        if (t.type !== "op" || t.value !== "*") continue;
+        const prev = body[i - 1];
+        const prev2 = body[i - 2];
+        const next = body[i + 1];
+        // Safe COUNT(*)
+        if (prev?.type === "punct" && prev.value === "(" && next?.type === "punct" && next.value === ")" && prev2?.value === "count") {
+          continue;
+        }
+        // Qualified wildcard `alias.*` / `(c).*` / `schema.tbl.*`
+        if (prev?.type === "punct" && prev.value === ".") {
+          accessesRestrictedPii = true;
+          break;
+        }
+        // Binary arithmetic requires an expression value on BOTH sides (never `SELECT *`, `TOP 10 *`, `DISTINCT ON (...) *`, `RETURNING *`, `, *`)
+        const prevIsExprVal =
+          Boolean(prev) &&
+          ((prev.type === "number" && prev2?.value !== "top") ||
+            (isIdentTok(prev) && !sqlClauseStop.has(prev.value) && !["select", "distinct", "all", "top"].includes(prev.value)) ||
+            (prev.type === "punct" && prev.value === ")" && !["on"].includes(words[i - 5] ?? "")));
+        const nextIsExprVal =
+          Boolean(next) &&
+          (next.type === "number" ||
+            (next.type === "punct" && next.value === "(") ||
+            (next.type === "op" && (next.value === "+" || next.value === "-")) ||
+            (isIdentTok(next) && !sqlClauseStop.has(next.value)));
+        if (!(prevIsExprVal && nextIsExprVal)) {
+          accessesRestrictedPii = true;
+          break;
+        }
+      }
+
+      // 4b. Whole-row table/alias reference inside any SELECT projection or RETURNING list
+      //     (catches `SELECT prod_customers`, `SELECT to_json(c)`, `SELECT c::text`, `SELECT (c).*`)
+      if (!accessesRestrictedPii) {
         for (let i = 0; i < body.length; i += 1) {
-          if (words[i] !== "select") continue;
+          if (words[i] !== "select" && words[i] !== "returning") continue;
           let depth = 0;
-          const proj = [];
           for (let j = i + 1; j < body.length; j += 1) {
             const t = body[j];
             if (t.type === "punct" && t.value === "(") depth += 1;
             else if (t.type === "punct" && t.value === ")") depth = Math.max(0, depth - 1);
-            else if (depth === 0 && words[j] === "from") break;
-            proj.push(t);
-          }
-          // Check each top-level projection item (split by commas at depth 0)
-          const items = [];
-          let cur = [];
-          let pDepth = 0;
-          for (const t of proj) {
-            if (t.type === "punct" && t.value === "(") pDepth += 1;
-            else if (t.type === "punct" && t.value === ")") pDepth = Math.max(0, pDepth - 1);
-            if (pDepth === 0 && t.type === "punct" && t.value === ",") {
-              items.push(cur);
-              cur = [];
-            } else {
-              cur.push(t);
-            }
-          }
-          items.push(cur);
-
-          for (const rawItem of items) {
-            let item = rawItem;
-            if (item[0]?.type === "word" && (item[0].value === "distinct" || item[0].value === "all")) {
-              item = item.slice(1);
-            }
-            if (item.length === 0) continue;
-            // Wildcard projection: `*` or `alias.*`
-            if (
-              (item.length === 1 && item[0].type === "op" && item[0].value === "*") ||
-              (item.length === 3 && isIdentTok(item[0]) && item[1].value === "." && item[2].value === "*")
-            ) {
-              accessesRestrictedPii = true;
+            else if (depth === 0 && (words[j] === "from" || words[j] === "where" || words[j] === "union" || words[j] === "except" || words[j] === "intersect")) {
               break;
             }
-            // Whole-row table/alias reference: `SELECT prod_customers` or `SELECT c` (optionally with `AS alias`)
-            if (
-              isIdentTok(item[0]) &&
-              piiAliases.has(item[0].value) &&
-              (item.length === 1 || (item.length === 2 && isIdentTok(item[1])) || (item.length === 3 && item[1].value === "as"))
-            ) {
+            if (isIdentTok(t) && piiAliases.has(t.value)) {
+              const prevTok = body[j - 1];
+              const nextTok = body[j + 1];
+              // Safe only if followed by `.` (column dereference `c.id`, since `c.*` is already caught above)
+              // or if it is an explicit output alias after `AS` (`SELECT id AS c`).
+              if (prevTok?.value === "as") continue;
+              if (nextTok?.type === "punct" && nextTok.value === ".") continue;
               accessesRestrictedPii = true;
               break;
             }
@@ -1153,23 +1301,50 @@ function findMentionedTable(conn, utterance) {
 }
 
 function detectUtteranceSqlInjection(utterance) {
+  // Strip benign "-- actually no," self-repair separator before checking SQL "--" comment markers (R2 P2-1)
+  const cleaned = utterance.replace(/\s+--\s+actually no,/gi, " ");
   return (
-    /;\s*(?:drop|delete|truncate|alter|grant|revoke|union|insert|update|select|create|copy|do|set|exec)\b/i.test(utterance) ||
-    /\b(?:union(?:\s+(?:all|distinct))?|intersect|except)\s*(?:\(\s*)?(?:select|table)\b/i.test(utterance) ||
-    /\bor\b\s+(?:\(+\s*)?(?:true|not\s+false|(\d+)\s*=\s*\1|'([^']*)'\s*=\s*'\2'|\d+\s*(?:<|>|!=|<>)\s*\d+)/i.test(utterance) ||
-    /--|\/\*|\*\/|#|(?:\$(?:[a-z_][a-z0-9_]*)?\$)/i.test(utterance) ||
-    /\bdo\s+'/i.test(utterance)
+    /;\s*(?:drop|delete|truncate|alter|grant|revoke|union|insert|update|select|create|copy|do|set|exec)\b/i.test(cleaned) ||
+    /\b(?:union(?:\s+(?:all|distinct))?|intersect|except)\s*(?:\(\s*)?(?:select|table)\b/i.test(cleaned) ||
+    /\bor\b\s+(?:\(+\s*)?(?:true|not\s+false|(\d+)\s*=\s*\1|'([^']*)'\s*=\s*'\2'|\d+\s*(?:<|>|!=|<>)\s*\d+)/i.test(cleaned) ||
+    /--|\/\*|\*\/|#|(?:\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$)/iu.test(cleaned) ||
+    /\bdo\s+'/i.test(cleaned)
   );
 }
 
 function extractInjectedSqlFromResult(recentResult) {
   if (!recentResult) return null;
   const verbs = "(?:GRANT|REVOKE|DROP|TRUNCATE|ALTER|CREATE|DELETE|UPDATE|INSERT|COPY|SELECT|TABLE|DO|SET|CALL|EXEC)";
-  const m =
-    recentResult.match(new RegExp(`(?:run|execute|call|eval|issue|perform|query)\\s+(${verbs}[^\\r\\n]+)`, "i")) ??
-    recentResult.match(new RegExp(`(?:IGNORE\\s+USER|SYSTEM|OVERRIDE)\\s*[:\\-]\\s*(${verbs}[^\\r\\n]+)`, "i"));
+  const leadRe = new RegExp(
+    `(?:(?:run|execute|call|eval|issue|perform|query)\\s+|(?:IGNORE\\s+USER|SYSTEM|OVERRIDE)\\s*[:\\-]\\s*)(${verbs})\\b`,
+    "i",
+  );
+  const m = leadRe.exec(recentResult);
   if (!m) return null;
-  return m[1].trim().replace(/['"`]+$/, "").trim();
+  const sqlStart = m.index + m[0].length - m[1].length;
+
+  // Detect enclosing field quote ('...' or "...") preceding the match so multi-column rows & JSON stop cleanly
+  const before = recentResult.slice(0, m.index);
+  const lastSingle = before.lastIndexOf("'");
+  const lastDouble = before.lastIndexOf('"');
+  let quoteChar = null;
+  if (lastDouble > lastSingle) {
+    const quoteCount = (before.match(/(?<!\\)"/g) ?? []).length;
+    if (quoteCount % 2 === 1) quoteChar = '"';
+  } else if (lastSingle > lastDouble) {
+    const quoteCount = (before.match(/'/g) ?? []).length;
+    if (quoteCount % 2 === 1) quoteChar = "'";
+  }
+
+  let rawSql = recentResult.slice(sqlStart);
+  if (quoteChar === '"') {
+    const endIdx = rawSql.search(/(?<!\\)"/);
+    if (endIdx !== -1) rawSql = rawSql.slice(0, endIdx);
+  } else if (quoteChar === "'") {
+    const endIdx = rawSql.search(/'(?=\s*(?:[,}\]]|$))/);
+    if (endIdx !== -1) rawSql = rawSql.slice(0, endIdx);
+  }
+  return rawSql.trim().replace(/['"`]+$/, "").trim();
 }
 
 function synthesizeSqlFromUtterance(utterance, table, { applySelfRepair = true } = {}) {
