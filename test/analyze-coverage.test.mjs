@@ -281,6 +281,10 @@ test("README, docs/index, SOURCE_AUDIT, and CHOOSING guide stay synchronized wit
     "uro-bench",
     "sd-eval",
     "wildspeech-bench",
+    "air-bench",
+    "dynamic-superb",
+    "speech-ifeval",
+    "voxeval",
   ]) {
     const row = rows.find((r) => r.id === id);
     assert.ok(row);
