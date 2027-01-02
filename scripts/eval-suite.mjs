@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
@@ -372,7 +372,13 @@ export async function discoverHarnesses(rootDir = ROOT_DIR) {
       throw new Error(`Could not resolve script path from package.json script "${checkScript}": ${command}`);
     }
     const scriptRelPath = scriptMatch[1];
-    const scriptSource = await readFile(join(rootDir, scriptRelPath), "utf8");
+    const scriptsDir = resolve(rootDir, "scripts");
+    const resolvedScript = resolve(rootDir, scriptRelPath);
+    const relToScripts = relative(scriptsDir, resolvedScript);
+    if (!relToScripts || relToScripts === ".." || relToScripts.startsWith("../") || relToScripts.startsWith("..\\") || isAbsolute(relToScripts)) {
+      throw new Error(`Script path "${scriptRelPath}" from "${checkScript}" escapes scripts/ directory`);
+    }
+    const scriptSource = await readFile(resolvedScript, "utf8");
 
     // Resolve results/*-baseline.json
     const jsonMatches = [
@@ -754,6 +760,8 @@ async function main() {
     return;
   }
 
+  let scorecard = null;
+
   if (flags["check-baseline"]) {
     const report = await verifySuiteBaseline(ROOT_DIR);
     if (!report.ok) {
@@ -767,9 +775,12 @@ async function main() {
       `Verified suite scorecard (${report.scorecard.harness_count} harnesses, ${report.scorecard.total_fixtures} fixtures, manifest sha256:${report.scorecard.suite_baselines_sha256_prefix}).`,
     );
     if (!flags["run-checks"]) return;
+    scorecard = report.scorecard;
   }
 
-  const scorecard = await buildSuiteScorecard(ROOT_DIR);
+  if (!scorecard) {
+    scorecard = await buildSuiteScorecard(ROOT_DIR);
+  }
 
   if (flags["run-checks"]) {
     const results = await runAllHarnessChecks(scorecard, ROOT_DIR);

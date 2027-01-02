@@ -33,6 +33,10 @@ test("eval-core helpers: canonicalJson, sha256Hex, normalizeUnicode, stripZeroWi
     canonicalJson({ z: true, a: null }, 2),
     '{\n  "a": null,\n  "z": true\n}',
   );
+  // Own "__proto__" key preserved deterministically without mutating prototypes
+  const withProto = JSON.parse('{"z":1,"__proto__":{"polluted":true},"a":2}');
+  assert.equal(canonicalJson(withProto), '{"__proto__":{"polluted":true},"a":2,"z":1}');
+  assert.equal(({}).polluted, undefined);
 
   // Standard NIST SHA-256 vector for "abc"
   const abcHash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -124,6 +128,13 @@ test("eval-core helpers: parseJsonl, readJsonl, writeOrCheckArtifact, parseCliFl
     /Conflicting flags/,
   );
   assert.throws(() => parseCliFlags(["--unknown"], { flags: {} }), /Unknown flag/);
+  for (const protoFlag of ["--constructor=bar", "--toString=foo", "--valueOf=baz", "--__proto__=x"]) {
+    assert.throws(
+      () => parseCliFlags([protoFlag], { flags: { format: { type: "string" } } }),
+      /Unknown flag/,
+      `Expected prototype-property flag ${protoFlag} to be rejected as Unknown flag`,
+    );
+  }
 });
 
 test("every committed eval:*:check harness in package.json is present in suite scorecard with valid live SHA-256", async () => {
@@ -215,6 +226,8 @@ test("llms.txt and docs/llms.txt stay byte-for-byte identical, current, and inde
   ]);
 
   assert.equal(rootLlms, docsLlms, "llms.txt and docs/llms.txt must be byte-for-byte identical");
+  assert.match(rootLlms, /10\.5281\/zenodo\.22227265/, "llms.txt summary must cite Concept DOI 10.5281/zenodo.22227265");
+  assert.match(rootLlms, /Zenodo v1\.1\.0 Record \(DOI 10\.5281\/zenodo\.25570051\)/);
   assert.doesNotMatch(rootLlms, /v1\.14\.3/, "llms.txt must not retain stale v1.14.3 companion versions");
   assert.match(rootLlms, /v1\.14\.5/);
   assert.ok(rootLlms.includes("VOICE_BENCHMARK_SUITE_SCORECARD.md"));

@@ -60,7 +60,7 @@ function sortKeysDeep(value) {
     return value.map(sortKeysDeep);
   }
   if (value !== null && typeof value === "object") {
-    const sorted = {};
+    const sorted = Object.create(null);
     const keys = Object.keys(value).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     for (const key of keys) {
       if (value[key] !== undefined) {
@@ -173,7 +173,7 @@ export function parseCliFlags(argv, spec = {}) {
   const conflicts = spec.conflicts ?? [];
   const allowPositionals = Boolean(spec.allowPositionals);
 
-  const values = {};
+  const values = Object.create(null);
   for (const [name, def] of Object.entries(flagDefs)) {
     values[name] = def.default !== undefined ? def.default : def.type === "boolean" ? false : null;
   }
@@ -190,8 +190,8 @@ export function parseCliFlags(argv, spec = {}) {
     const eqIndex = token.indexOf("=");
     const rawName = eqIndex === -1 ? token.slice(2) : token.slice(2, eqIndex);
     const inlineValue = eqIndex === -1 ? null : token.slice(eqIndex + 1);
+    if (!Object.hasOwn(flagDefs, rawName)) throw new Error(`Unknown flag: --${rawName}`);
     const def = flagDefs[rawName];
-    if (!def) throw new Error(`Unknown flag: --${rawName}`);
     if (seen.has(rawName) && !def.multiple) throw new Error(`Duplicate flag: --${rawName}`);
     seen.add(rawName);
 
