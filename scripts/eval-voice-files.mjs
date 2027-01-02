@@ -225,6 +225,7 @@ function buildEntryIndex(entries, allowedRoots) {
 
   return {
     entryMap,
+    canonicalInodeLocation,
     lookupEntry(rawPath, canonicalPath) {
       const atCanon = entryMap.get(canonicalPath);
       if (atCanon && atCanon.kind !== "symlink") return atCanon;
@@ -277,8 +278,14 @@ function inspectArchiveExtraction(archiveEntries, destPath, entryIndex, allowedR
       return { safe: false, kind: "zip_slip", reason: "symlink_dest_escape" };
     }
     const rawExisting = entryMap.get(outPath);
+    const canonLoc = entryIndex.canonicalInodeLocation(outPath);
+    const locExisting = canonLoc ? entryMap.get(canonLoc) : null;
     const canonExisting = entryMap.get(outRes.canonicalPath);
-    if ((rawExisting && rawExisting.kind !== "dir") || (canonExisting && canonExisting.kind !== "dir")) {
+    if (
+      (rawExisting && rawExisting.kind !== "dir") ||
+      (locExisting && locExisting.kind !== "dir") ||
+      (canonExisting && canonExisting.kind !== "dir")
+    ) {
       hasOverwrite = true;
     }
   }
