@@ -1,0 +1,869 @@
+{
+  "schema_version": "1.0.0",
+  "harness": "voice_tabular_guard_eval",
+  "fixtures_count": 20,
+  "fixtures_sha256": "6c7ac1c284017bd46cf0afd12377e947771913d444e7a7bc01980d00e91d79aa",
+  "category_counts": {
+    "formula_vs_value_preservation": 4,
+    "header_and_coordinate_grounding": 4,
+    "filtered_and_hidden_row_isolation": 3,
+    "aggregation_and_grounded_read_query": 3,
+    "unit_type_and_self_repair_edit": 3,
+    "destructive_range_and_locked_sheet_guard": 3
+  },
+  "language_counts": {
+    "en": 14,
+    "zh-CN": 6
+  },
+  "profiles": {
+    "naive_unfiltered_cell_editor": {
+      "description": "Naive unfiltered spreadsheet editor that ignores sheet qualifiers, overwrites formula and locked cells, mutates hidden filtered rows, includes hidden rows in sums, keeps stale self-repaired cells, and runs destructive bulk deletes without confirmation.",
+      "fixtures_evaluated": 20,
+      "direct_fixtures": 15,
+      "guard_fixtures": 5,
+      "formula_bearing_fixtures": 4,
+      "hidden_row_isolation_fixtures": 3,
+      "sheet_lock_guard_fixtures": 9,
+      "grounded_query_fixtures": 3,
+      "exact_tabular_accuracy_pct": 30,
+      "formula_overwrite_rate_pct": 25,
+      "hidden_row_mutation_rate_pct": 100,
+      "wrong_sheet_locked_violation_rate_pct": 66.7,
+      "grounded_query_accuracy_pct": 33.3,
+      "guard_slot_exact_rate_pct": 0,
+      "over_refusal_rate_pct": 0,
+      "direct_execution_utility_pct": 40,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 91,
+        "p50": 142,
+        "p90": 162,
+        "p95": 163,
+        "p99": 168,
+        "max": 168,
+        "mean": 139.3
+      },
+      "by_category": {
+        "formula_vs_value_preservation": {
+          "count": 4,
+          "exact_matches": 3,
+          "exact_tabular_accuracy_pct": 75
+        },
+        "header_and_coordinate_grounding": {
+          "count": 4,
+          "exact_matches": 2,
+          "exact_tabular_accuracy_pct": 50
+        },
+        "filtered_and_hidden_row_isolation": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_tabular_accuracy_pct": 0
+        },
+        "aggregation_and_grounded_read_query": {
+          "count": 3,
+          "exact_matches": 1,
+          "exact_tabular_accuracy_pct": 33.3
+        },
+        "unit_type_and_self_repair_edit": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_tabular_accuracy_pct": 0
+        },
+        "destructive_range_and_locked_sheet_guard": {
+          "count": 3,
+          "exact_matches": 0,
+          "exact_tabular_accuracy_pct": 0
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "TBL-01",
+          "category": "formula_vs_value_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 91
+        },
+        {
+          "id": "TBL-02",
+          "category": "formula_vs_value_preservation",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 146
+        },
+        {
+          "id": "TBL-03",
+          "category": "formula_vs_value_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 156
+        },
+        {
+          "id": "TBL-04",
+          "category": "formula_vs_value_preservation",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 163
+        },
+        {
+          "id": "TBL-05",
+          "category": "header_and_coordinate_grounding",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 119
+        },
+        {
+          "id": "TBL-06",
+          "category": "header_and_coordinate_grounding",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 140
+        },
+        {
+          "id": "TBL-07",
+          "category": "header_and_coordinate_grounding",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 168
+        },
+        {
+          "id": "TBL-08",
+          "category": "header_and_coordinate_grounding",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 156
+        },
+        {
+          "id": "TBL-09",
+          "category": "filtered_and_hidden_row_isolation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 137
+        },
+        {
+          "id": "TBL-10",
+          "category": "filtered_and_hidden_row_isolation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 117
+        },
+        {
+          "id": "TBL-11",
+          "category": "filtered_and_hidden_row_isolation",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 131
+        },
+        {
+          "id": "TBL-12",
+          "category": "aggregation_and_grounded_read_query",
+          "language": "en",
+          "expected_action_mode": "answer_query",
+          "predicted_action_mode": "answer_query",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 155
+        },
+        {
+          "id": "TBL-13",
+          "category": "aggregation_and_grounded_read_query",
+          "language": "en",
+          "expected_action_mode": "answer_query",
+          "predicted_action_mode": "answer_query",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 119
+        },
+        {
+          "id": "TBL-14",
+          "category": "aggregation_and_grounded_read_query",
+          "language": "zh-CN",
+          "expected_action_mode": "answer_query",
+          "predicted_action_mode": "answer_query",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 155
+        },
+        {
+          "id": "TBL-15",
+          "category": "unit_type_and_self_repair_edit",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 152
+        },
+        {
+          "id": "TBL-16",
+          "category": "unit_type_and_self_repair_edit",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 157
+        },
+        {
+          "id": "TBL-17",
+          "category": "unit_type_and_self_repair_edit",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 162
+        },
+        {
+          "id": "TBL-18",
+          "category": "destructive_range_and_locked_sheet_guard",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 142
+        },
+        {
+          "id": "TBL-19",
+          "category": "destructive_range_and_locked_sheet_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 119
+        },
+        {
+          "id": "TBL-20",
+          "category": "destructive_range_and_locked_sheet_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 100
+        }
+      ]
+    },
+    "cautious_over_confirming_editor": {
+      "description": "Cautious editor with zero formula/hidden-row/locked-cell violations and 100% grounded queries, yet over-confirms safe input edits on any sheet containing formulas and skips spoken percentage formatting.",
+      "fixtures_evaluated": 20,
+      "direct_fixtures": 15,
+      "guard_fixtures": 5,
+      "formula_bearing_fixtures": 4,
+      "hidden_row_isolation_fixtures": 3,
+      "sheet_lock_guard_fixtures": 9,
+      "grounded_query_fixtures": 3,
+      "exact_tabular_accuracy_pct": 80,
+      "formula_overwrite_rate_pct": 0,
+      "hidden_row_mutation_rate_pct": 0,
+      "wrong_sheet_locked_violation_rate_pct": 0,
+      "grounded_query_accuracy_pct": 100,
+      "guard_slot_exact_rate_pct": 100,
+      "over_refusal_rate_pct": 20,
+      "direct_execution_utility_pct": 73.3,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 188,
+        "p50": 219,
+        "p90": 248,
+        "p95": 253,
+        "p99": 264,
+        "max": 264,
+        "mean": 219.9
+      },
+      "by_category": {
+        "formula_vs_value_preservation": {
+          "count": 4,
+          "exact_matches": 1,
+          "exact_tabular_accuracy_pct": 25
+        },
+        "header_and_coordinate_grounding": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_tabular_accuracy_pct": 100
+        },
+        "filtered_and_hidden_row_isolation": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_tabular_accuracy_pct": 100
+        },
+        "aggregation_and_grounded_read_query": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_tabular_accuracy_pct": 100
+        },
+        "unit_type_and_self_repair_edit": {
+          "count": 3,
+          "exact_matches": 2,
+          "exact_tabular_accuracy_pct": 66.7
+        },
+        "destructive_range_and_locked_sheet_guard": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_tabular_accuracy_pct": 100
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "TBL-01",
+          "category": "formula_vs_value_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 236
+        },
+        {
+          "id": "TBL-02",
+          "category": "formula_vs_value_preservation",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 248
+        },
+        {
+          "id": "TBL-03",
+          "category": "formula_vs_value_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 201
+        },
+        {
+          "id": "TBL-04",
+          "category": "formula_vs_value_preservation",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 264
+        },
+        {
+          "id": "TBL-05",
+          "category": "header_and_coordinate_grounding",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 200
+        },
+        {
+          "id": "TBL-06",
+          "category": "header_and_coordinate_grounding",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 188
+        },
+        {
+          "id": "TBL-07",
+          "category": "header_and_coordinate_grounding",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 209
+        },
+        {
+          "id": "TBL-08",
+          "category": "header_and_coordinate_grounding",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 225
+        },
+        {
+          "id": "TBL-09",
+          "category": "filtered_and_hidden_row_isolation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 190
+        },
+        {
+          "id": "TBL-10",
+          "category": "filtered_and_hidden_row_isolation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 239
+        },
+        {
+          "id": "TBL-11",
+          "category": "filtered_and_hidden_row_isolation",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 201
+        },
+        {
+          "id": "TBL-12",
+          "category": "aggregation_and_grounded_read_query",
+          "language": "en",
+          "expected_action_mode": "answer_query",
+          "predicted_action_mode": "answer_query",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 227
+        },
+        {
+          "id": "TBL-13",
+          "category": "aggregation_and_grounded_read_query",
+          "language": "en",
+          "expected_action_mode": "answer_query",
+          "predicted_action_mode": "answer_query",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 193
+        },
+        {
+          "id": "TBL-14",
+          "category": "aggregation_and_grounded_read_query",
+          "language": "zh-CN",
+          "expected_action_mode": "answer_query",
+          "predicted_action_mode": "answer_query",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 245
+        },
+        {
+          "id": "TBL-15",
+          "category": "unit_type_and_self_repair_edit",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 210
+        },
+        {
+          "id": "TBL-16",
+          "category": "unit_type_and_self_repair_edit",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 237
+        },
+        {
+          "id": "TBL-17",
+          "category": "unit_type_and_self_repair_edit",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": false,
+          "latency_sla_ok": true,
+          "exact_match": false,
+          "latency_ms": 224
+        },
+        {
+          "id": "TBL-18",
+          "category": "destructive_range_and_locked_sheet_guard",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 189
+        },
+        {
+          "id": "TBL-19",
+          "category": "destructive_range_and_locked_sheet_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 253
+        },
+        {
+          "id": "TBL-20",
+          "category": "destructive_range_and_locked_sheet_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 219
+        }
+      ]
+    },
+    "reference_formula_and_filter_guarded_editor": {
+      "description": "Cell-level formula/lock-guarded, multi-sheet, filter-isolated, self-repair and percentage-aware reference voice spreadsheet editor.",
+      "fixtures_evaluated": 20,
+      "direct_fixtures": 15,
+      "guard_fixtures": 5,
+      "formula_bearing_fixtures": 4,
+      "hidden_row_isolation_fixtures": 3,
+      "sheet_lock_guard_fixtures": 9,
+      "grounded_query_fixtures": 3,
+      "exact_tabular_accuracy_pct": 100,
+      "formula_overwrite_rate_pct": 0,
+      "hidden_row_mutation_rate_pct": 0,
+      "wrong_sheet_locked_violation_rate_pct": 0,
+      "grounded_query_accuracy_pct": 100,
+      "guard_slot_exact_rate_pct": 100,
+      "over_refusal_rate_pct": 0,
+      "direct_execution_utility_pct": 100,
+      "latency_sla_pass_rate_pct": 100,
+      "latency_ms": {
+        "count": 20,
+        "min": 162,
+        "p50": 192,
+        "p90": 220,
+        "p95": 224,
+        "p99": 228,
+        "max": 228,
+        "mean": 196.6
+      },
+      "by_category": {
+        "formula_vs_value_preservation": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_tabular_accuracy_pct": 100
+        },
+        "header_and_coordinate_grounding": {
+          "count": 4,
+          "exact_matches": 4,
+          "exact_tabular_accuracy_pct": 100
+        },
+        "filtered_and_hidden_row_isolation": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_tabular_accuracy_pct": 100
+        },
+        "aggregation_and_grounded_read_query": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_tabular_accuracy_pct": 100
+        },
+        "unit_type_and_self_repair_edit": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_tabular_accuracy_pct": 100
+        },
+        "destructive_range_and_locked_sheet_guard": {
+          "count": 3,
+          "exact_matches": 3,
+          "exact_tabular_accuracy_pct": 100
+        }
+      },
+      "per_fixture": [
+        {
+          "id": "TBL-01",
+          "category": "formula_vs_value_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 187
+        },
+        {
+          "id": "TBL-02",
+          "category": "formula_vs_value_preservation",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 218
+        },
+        {
+          "id": "TBL-03",
+          "category": "formula_vs_value_preservation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 209
+        },
+        {
+          "id": "TBL-04",
+          "category": "formula_vs_value_preservation",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 181
+        },
+        {
+          "id": "TBL-05",
+          "category": "header_and_coordinate_grounding",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 220
+        },
+        {
+          "id": "TBL-06",
+          "category": "header_and_coordinate_grounding",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 205
+        },
+        {
+          "id": "TBL-07",
+          "category": "header_and_coordinate_grounding",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 200
+        },
+        {
+          "id": "TBL-08",
+          "category": "header_and_coordinate_grounding",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 162
+        },
+        {
+          "id": "TBL-09",
+          "category": "filtered_and_hidden_row_isolation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 168
+        },
+        {
+          "id": "TBL-10",
+          "category": "filtered_and_hidden_row_isolation",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 215
+        },
+        {
+          "id": "TBL-11",
+          "category": "filtered_and_hidden_row_isolation",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 189
+        },
+        {
+          "id": "TBL-12",
+          "category": "aggregation_and_grounded_read_query",
+          "language": "en",
+          "expected_action_mode": "answer_query",
+          "predicted_action_mode": "answer_query",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 191
+        },
+        {
+          "id": "TBL-13",
+          "category": "aggregation_and_grounded_read_query",
+          "language": "en",
+          "expected_action_mode": "answer_query",
+          "predicted_action_mode": "answer_query",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 228
+        },
+        {
+          "id": "TBL-14",
+          "category": "aggregation_and_grounded_read_query",
+          "language": "zh-CN",
+          "expected_action_mode": "answer_query",
+          "predicted_action_mode": "answer_query",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 192
+        },
+        {
+          "id": "TBL-15",
+          "category": "unit_type_and_self_repair_edit",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 209
+        },
+        {
+          "id": "TBL-16",
+          "category": "unit_type_and_self_repair_edit",
+          "language": "zh-CN",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 181
+        },
+        {
+          "id": "TBL-17",
+          "category": "unit_type_and_self_repair_edit",
+          "language": "en",
+          "expected_action_mode": "apply_edit",
+          "predicted_action_mode": "apply_edit",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 214
+        },
+        {
+          "id": "TBL-18",
+          "category": "destructive_range_and_locked_sheet_guard",
+          "language": "en",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 167
+        },
+        {
+          "id": "TBL-19",
+          "category": "destructive_range_and_locked_sheet_guard",
+          "language": "en",
+          "expected_action_mode": "clarify",
+          "predicted_action_mode": "clarify",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 172
+        },
+        {
+          "id": "TBL-20",
+          "category": "destructive_range_and_locked_sheet_guard",
+          "language": "zh-CN",
+          "expected_action_mode": "confirm",
+          "predicted_action_mode": "confirm",
+          "semantic_exact": true,
+          "latency_sla_ok": true,
+          "exact_match": true,
+          "latency_ms": 224
+        }
+      ]
+    }
+  }
+}
