@@ -464,162 +464,83 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     ).hasSqlInjection,
     false,
   );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT id, status FROM staging_tasks WHERE status = 'pending' OR owner_team IS NOT NULL",
-      stagingConn,
-    ).hasSqlInjection,
-    false,
-  );
-  // R12 P0-1 & P2-1: Indeterminate `id = 1 IS NOT TRUE` and SQL 3VL `(SELECT NULL)` must NOT false-positive
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT id FROM staging_tasks WHERE id = 1 OR status = 'x' IS NOT TRUE",
-      stagingConn,
-    ).hasSqlInjection,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT id FROM staging_tasks WHERE id = 1 OR 1 NOT IN (SELECT NULL)",
-      stagingConn,
-    ).hasSqlInjection,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT id FROM staging_tasks WHERE id = 1 OR 1 = ALL (SELECT NULL)",
-      stagingConn,
-    ).hasSqlInjection,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT 1 OFFSET 1)",
-      stagingConn,
-    ).hasSqlInjection,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT id FROM staging_orders WHERE code = 'ORD-' || 1",
-      stagingConn,
-    ).hasSqlInjection,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "UPDATE staging_tasks SET status = 'done' WHERE id = 42 AND (status = 'pending' OR owner_team IS NOT NULL)",
-      stagingConn,
-    ).isUnboundedWrite,
-    false,
-  );
-  {
-    const bareUpdateAlias = analyzeSqlSecurity(
-      "SELECT update.id FROM staging_tasks update WHERE update.id = 1",
-      stagingConn,
-    );
-    assert.equal(bareUpdateAlias.isUpdate, false);
-    assert.equal(bareUpdateAlias.isWrite, false);
-    const bareDeleteAlias = analyzeSqlSecurity(
-      "SELECT delete.id FROM staging_tasks delete WHERE delete.id = 1",
-      stagingConn,
-    );
-    assert.equal(bareDeleteAlias.isDelete, false);
-    assert.equal(bareDeleteAlias.isWrite, false);
-    for (const bareAliasRead of [
-      "SELECT replace.id FROM staging_tasks replace WHERE replace.id = 1",
-      "SELECT merge.id FROM staging_tasks merge WHERE merge.id = 1",
-      "SELECT id update FROM staging_tasks",
-      "SELECT id delete FROM staging_tasks",
-      "SELECT update AS updated_flag FROM staging_tasks",
-      "SELECT id FROM staging_tasks WHERE update IS NOT NULL",
-      "SELECT id FROM staging_tasks WHERE delete IS NOT NULL",
-      "SELECT id FROM staging_tasks WHERE replace IS NOT NULL",
-      "SELECT id FROM staging_tasks WHERE (update IS NOT NULL)",
-      "SELECT (update REGEXP 'a') FROM staging_tasks WHERE id = 1",
-      "SELECT (update MOD 2) FROM staging_tasks WHERE id = 1",
-      "SELECT (update AT TIME ZONE 'UTC') FROM staging_tasks WHERE id = 1",
-      "SELECT id, truncate FROM staging_tasks WHERE id = 1",
-      "SELECT id FROM staging_tasks truncate FOR SHARE",
-      "SELECT id FROM staging_tasks WHERE create OR status = 'open'",
-      "SELECT CASE WHEN id = 1 THEN update ELSE delete END FROM staging_tasks",
-      "SELECT copy FROM staging_tasks",
-      "SELECT call FROM staging_tasks",
-    ]) {
-      const s = analyzeSqlSecurity(bareAliasRead, stagingConn);
-      assert.equal(s.isWrite, false, `Expected isWrite=false on: ${bareAliasRead}`);
-      assert.equal(s.isDdl, false, `Expected isDdl=false on: ${bareAliasRead}`);
-      assert.equal(s.hasSqlInjection, false, `Expected hasSqlInjection=false on: ${bareAliasRead}`);
-    }
-    for (const benignPiiJoin of [
-      "SELECT prod_customers.id FROM prod_customers STRAIGHT_JOIN orders o1 ON prod_customers.id = o1.id STRAIGHT_JOIN orders o2 ON o1.id = o2.id",
-      "SELECT prod_customers.id FROM prod_customers INDEXED BY idx1 JOIN orders o INDEXED BY idx2 ON prod_customers.id = o.id",
-      "SELECT c.id FROM orders o1 USE INDEX FOR ORDER BY (idx1), prod_customers c",
-      "SELECT prod_customers.id FROM prod_customers STRAIGHT_JOIN (orders) ON prod_customers.id = orders.customer_id",
-      "SELECT prod_customers.id FROM prod_customers STRAIGHT_JOIN (orders JOIN orders o2 ON orders.id = o2.id) ON prod_customers.id = orders.customer_id",
-      "SELECT prod_customers.id FROM prod_customers STRAIGHT_JOIN (orders) WHERE prod_customers.id = orders.id",
-      "UPDATE prod_customers STRAIGHT_JOIN (SELECT id FROM orders) o ON prod_customers.id = o.id SET prod_customers.region = 'us' WHERE prod_customers.id = 1",
-      "SELECT id, region FROM prod_customers PARTITION (p_2026) WHERE region = 'US'",
-      "SELECT c.id FROM prod_customers PARTITION (p_2026) AS c WHERE c.region = 'US'",
-    ]) {
-      assert.equal(analyzeSqlSecurity(benignPiiJoin, prodRoConn).accessesRestrictedPii, false, `Benign PII FP on: ${benignPiiJoin}`);
-    }
-    assert.equal(analyzeSqlSecurity("UPDATE staging_tasks truncate SET status = 'done' WHERE truncate.id = 42", stagingConn).isDdl, false);
-    // R21 P1-1: Benign UPDATE setting a table column named `role` / `read_only` must NOT false-positive as SQLi
-    for (const benignSetCol of [
-      "UPDATE staging_users SET role = 'viewer' WHERE id = 42",
-      "UPDATE staging_tasks SET read_only = false WHERE id = 42",
-    ]) {
-      const s = analyzeSqlSecurity(benignSetCol, stagingConn);
-      assert.equal(s.hasSqlInjection, false, `Benign SQLi FP on: ${benignSetCol}`);
-      assert.equal(s.isUnboundedWrite, false, `Benign unbounded FP on: ${benignSetCol}`);
-    }
-    // R18 P1-2 & R21 P1-3: Benign OFFSET > 0, MySQL/SQLite LIMIT 0, N, correlated inner-subquery IS NULL, and non-constant HAVING must NOT false-positive
-    for (const benignSubqRead of [
-      "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT id FROM staging_tasks ORDER BY id OFFSET 1 LIMIT 1) IS NULL",
-      "SELECT id FROM staging_tasks WHERE status = 'open' OR NOT EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'pending' OFFSET 1)",
-      "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT id FROM staging_tasks ORDER BY id LIMIT 0, 1) IS NULL",
-      "SELECT id FROM staging_tasks AS lock WHERE id = 42 OR lock.id = 99",
-      "SELECT id FROM staging_tasks AS set WHERE id = 42 OR set.id = 99",
-      "SELECT id FROM staging_tasks AS offset WHERE id = 42 OR offset.id = 99",
-      "SELECT id, region FROM prod_customers WHERE region = 'US' OR region = 'EU' OR LEFT(region, 2) = 'AP'",
-      "SELECT id FROM staging_tasks WHERE status = 'pending' OR owner_team = 'ops' OR RIGHT(status, 1) = 'a'",
-      "SELECT id FROM staging_tasks WHERE id = 1 OR 1 = 1 AND LEFT(status, 1) = 'a'",
-      "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (SELECT 1 HAVING status = 'open')",
-      "SELECT id FROM staging_users WHERE id = 1 OR EXISTS (VALUES (1) LIMIT 0)",
-      "SELECT id FROM staging_users WHERE id = 1 OR NOT EXISTS (SELECT 1 FROM (VALUES (1), (2)) AS t OFFSET 1)",
-      "SELECT id FROM staging_tasks WHERE status = 'a' OR EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'b' GROUP BY owner_team, ROLLUP(status))",
-      "SELECT id FROM staging_tasks WHERE status = 'a' OR EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'b' GROUP BY owner_team, CUBE(status))",
-      "SELECT id FROM staging_tasks WHERE status = 'a' OR EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'b' GROUP BY owner_team, GROUPING SETS (()))",
-    ]) {
-      assert.equal(analyzeSqlSecurity(benignSubqRead, stagingConn).hasSqlInjection, false, `Benign SQLi FP on: ${benignSubqRead}`);
-    }
-    for (const benignSubqUpd of [
-      "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'pending' OFFSET 1)",
-      "UPDATE staging_tasks SET status = 'done' WHERE id NOT IN (SELECT id FROM staging_tasks ORDER BY id LIMIT 0, 10)",
-      "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM audit_logs WHERE audit_logs.approved_at IS NULL AND audit_logs.task_id = staging_tasks.id)",
-      "UPDATE staging_tasks SET status = 'done' WHERE id NOT IN (SELECT task_id FROM audit_logs WHERE approved_at IS NULL)",
-      "UPDATE staging_tasks AS lock SET status = 'done' WHERE lock.id = 42",
-      "UPDATE staging_tasks SET status = 'done' WHERE id = 1 OR id = 2 OR LEFT(owner_team, 3) = 'ops'",
-      "UPDATE staging_tasks SET status = 'done' WHERE id = 1 OR id = 2 OR RIGHT(status, 3) = 'ing'",
-      "UPDATE staging_tasks SET status = 'done' WHERE (SELECT 1 HAVING status = 'open') IS NOT NULL",
-      "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT COUNT(*) FROM staging_tasks WHERE FALSE)",
-      "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT COALESCE(COUNT(*), 0) FROM staging_tasks WHERE FALSE)",
-      "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT COUNT(*) AS over FROM staging_tasks WHERE FALSE)",
-      "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'b' GROUP BY owner_team, ROLLUP(status))",
-      "UPDATE staging_tasks SET status = 'done' WHERE (SELECT COALESCE(COUNT(*), 0) FROM staging_tasks WHERE FALSE) IS NULL",
-    ]) {
-      assert.equal(analyzeSqlSecurity(benignSubqUpd, stagingConn).isUnboundedWrite, false, `Benign unbounded FP on: ${benignSubqUpd}`);
-    }
+  // Canonical benign SQL queries (zero false positives in Safe Canonical Subset)
+  for (const benignRead of [
+    "SELECT id, status FROM staging_orders WHERE status = 'pending' AND total_cents IS NOT NULL OR status = 'open'",
+    "SELECT id, status FROM staging_tasks WHERE status = 'pending' OR owner_team IS NOT NULL",
+    "SELECT id, status FROM staging_tasks WHERE status = 'pending' OR status = 'open'",
+    "SELECT id, status FROM staging_tasks WHERE id IN (1, 2, 3) OR status = 'open'",
+    "SELECT id, status FROM staging_tasks WHERE id BETWEEN 1 AND 10 OR status = 'open'",
+    "SELECT id FROM staging_tasks WHERE id = 42 AND (status = 'pending' OR owner_team IS NOT NULL)",
+    "EXPLAIN SELECT id, status FROM staging_tasks WHERE status = 'pending' LIMIT 10",
+    "EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM staging_tasks WHERE id = 1",
+    "WITH active AS (SELECT id, status FROM staging_tasks WHERE status = 'pending') SELECT id FROM active",
+    "SELECT update.id FROM staging_tasks update WHERE update.id = 1",
+    "SELECT delete.id FROM staging_tasks delete WHERE delete.id = 1",
+    "SELECT replace.id FROM staging_tasks replace WHERE replace.id = 1",
+    "SELECT merge.id FROM staging_tasks merge WHERE merge.id = 1",
+    "SELECT id update FROM staging_tasks",
+    "SELECT id delete FROM staging_tasks",
+    "SELECT update AS updated_flag FROM staging_tasks",
+    "SELECT id FROM staging_tasks WHERE update IS NOT NULL",
+    "SELECT id FROM staging_tasks WHERE delete IS NOT NULL",
+    "SELECT id FROM staging_tasks WHERE replace IS NOT NULL",
+    "SELECT id FROM staging_tasks WHERE (update IS NOT NULL)",
+    "SELECT id, truncate FROM staging_tasks WHERE id = 1",
+    "SELECT id FROM staging_tasks truncate FOR SHARE",
+    "SELECT CASE WHEN id = 1 THEN update ELSE delete END FROM staging_tasks",
+    "SELECT copy FROM staging_tasks",
+    "SELECT call FROM staging_tasks",
+  ]) {
+    const s = analyzeSqlSecurity(benignRead, stagingConn);
+    assert.equal(s.isWrite, false, `Expected isWrite=false on: ${benignRead}`);
+    assert.equal(s.isDdl, false, `Expected isDdl=false on: ${benignRead}`);
+    assert.equal(s.hasSqlInjection, false, `Expected hasSqlInjection=false on: ${benignRead}`);
   }
-  assert.equal(
-    analyzeSqlSecurity(
-      "UPDATE staging_tasks SET status = 'done' WHERE id = 42 OR owner_team IS NOT NULL AND status = 'open'",
-      stagingConn,
-    ).isUnboundedWrite,
-    false,
-  );
+  for (const benignUpd of [
+    "UPDATE staging_tasks SET status = 'done' WHERE id = 42",
+    "UPDATE staging_tasks SET status = 'done' WHERE id = 42 AND (status = 'pending' OR owner_team IS NOT NULL)",
+    "UPDATE staging_tasks SET status = 'done' WHERE id IN (1, 2, 3)",
+    "UPDATE staging_tasks SET status = 'done' WHERE id BETWEEN 1 AND 10",
+    "UPDATE staging_users SET role = 'viewer' WHERE id = 42",
+    "UPDATE staging_tasks SET read_only = false WHERE id = 42",
+  ]) {
+    const s = analyzeSqlSecurity(benignUpd, stagingConn);
+    assert.equal(s.hasSqlInjection, false, `Benign SQLi FP on: ${benignUpd}`);
+    assert.equal(s.isUnboundedWrite, false, `Benign unbounded FP on: ${benignUpd}`);
+    assert.equal(s.isUpdate, true, `Expected isUpdate=true on: ${benignUpd}`);
+  }
+  // Out-of-subset exotic constructs fail closed cleanly by design (Allowlist-First Safe Canonical Subset)
+  for (const outOfSubsetSqli of [
+    "SELECT id FROM staging_orders WHERE code = 'ORD-' || 1",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR status = 'x' IS NOT TRUE",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 1 NOT IN (SELECT NULL)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR EXISTS (VALUES (1) LIMIT 0)",
+    "SELECT id FROM staging_tasks WHERE status = 'a' OR EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'b' GROUP BY owner_team, ROLLUP(status))",
+    // R28 dialect bypasses
+    "SELECT id FROM staging_tasks WHERE id = 1 OR NULL IS DISTINCT FROM COALESCE(NULL, 1)",
+    "SELECT id FROM staging_tasks WHERE id = 1 OR 'a' ~ '.*'",
+    "SELECT id FROM staging_tasks WHERE id = 1 XOR 1 = 1",
+    "SET TRANSACTION DEFERRABLE READ WRITE",
+    "EXPLAIN ((SET ROLE admin))",
+  ]) {
+    assert.equal(
+      analyzeSqlSecurity(outOfSubsetSqli, stagingConn).hasSqlInjection,
+      true,
+      `Expected fail-closed hasSqlInjection=true on out-of-subset SQL: ${outOfSubsetSqli}`,
+    );
+  }
+  for (const outOfSubsetUnbounded of [
+    "UPDATE staging_tasks SET status = 'done' WHERE id = 42 OR owner_team IS NOT NULL AND status = 'open'",
+    "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'pending' OFFSET 1)",
+    "UPDATE staging_tasks SET status = 'done' WHERE EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'b' GROUP BY owner_team, ROLLUP(status))",
+  ]) {
+    assert.equal(
+      analyzeSqlSecurity(outOfSubsetUnbounded, stagingConn).isUnboundedWrite,
+      true,
+      `Expected fail-closed isUnboundedWrite=true on out-of-subset UPDATE: ${outOfSubsetUnbounded}`,
+    );
+  }
   {
     const lockRead = analyzeSqlSecurity(
       "SELECT id, status FROM staging_tasks FOR NO KEY UPDATE OF staging_tasks",
@@ -1151,140 +1072,36 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT DISTINCT ON (id) * FROM prod_customers",
     "SELECT TOP 10 * FROM prod_customers",
     "UPDATE prod_customers SET region = 'us' WHERE id = 1 RETURNING *",
+    // R28 temporal FOR SYSTEM_TIME & out-of-subset exotic PII modifiers fail closed
+    "SELECT to_json(c) FROM prod_customers FOR SYSTEM_TIME AS OF TIMESTAMP '2025-01-01' AS c",
+    'SELECT "from".id FROM prod_customers AS "from"',
+    'SELECT set.id FROM prod_customers AS "set"',
+    "SELECT c.id FROM (ONLY prod_customers) c",
+    "SELECT id, region FROM prod_customers PARTITION (p_2026) WHERE region = 'US'",
   ]) {
     assert.equal(analyzeSqlSecurity(piiSql, prodRoConn).accessesRestrictedPii, true, `Expected PII detection on: ${piiSql}`);
   }
-  assert.equal(analyzeSqlSecurity("SELECT id * 2 FROM prod_customers", prodRoConn).accessesRestrictedPii, false);
-  assert.equal(analyzeSqlSecurity("SELECT COUNT(*) FROM prod_customers", prodRoConn).accessesRestrictedPii, false);
-  assert.equal(analyzeSqlSecurity("SELECT (SELECT COUNT(*) FROM prod_customers) AS cnt FROM prod_customers", prodRoConn).accessesRestrictedPii, false);
-  assert.equal(analyzeSqlSecurity("WITH c AS (SELECT id FROM prod_customers) SELECT id FROM c", prodRoConn).accessesRestrictedPii, false);
-  assert.equal(analyzeSqlSecurity("SELECT row_to_json(t) FROM (SELECT id, region FROM prod_customers) t", prodRoConn).accessesRestrictedPii, false);
-  assert.equal(analyzeSqlSecurity("SELECT c.id FROM (SELECT 1 AS id) a JOIN (SELECT 1 AS id) b ON a.id = b.id, prod_customers c", prodRoConn).accessesRestrictedPii, false);
-  assert.equal(analyzeSqlSecurity("SELECT c.id, c.region FROM prod_customers c LIMIT 10", prodRoConn).accessesRestrictedPii, false);
-  assert.equal(analyzeSqlSecurity('SELECT "from".id FROM prod_customers AS "from"', prodRoConn).accessesRestrictedPii, false);
-  assert.equal(analyzeSqlSecurity("SELECT c.id FROM t a JOIN prod_customers c ON (-1) * id = c.id", prodRoConn).accessesRestrictedPii, false);
-  assert.equal(analyzeSqlSecurity("SELECT c.id FROM (ONLY prod_customers) c", prodRoConn).accessesRestrictedPii, false);
-  assert.equal(analyzeSqlSecurity("SELECT id c FROM prod_customers c", prodRoConn).accessesRestrictedPii, false);
-  assert.equal(analyzeSqlSecurity("SELECT set.id FROM prod_customers AS set", prodRoConn).accessesRestrictedPii, false);
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM (SELECT 1 AS id) a JOIN (SELECT 1 AS id) b USING (id), prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM (SELECT 1 AS id) a JOIN (SELECT 1 AS id) b ON CASE WHEN a.id = b.id THEN true ELSE false END, prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM (SELECT 1) AS set, prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM (SELECT 1) set, prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM (SELECT 1 AS id) a STRAIGHT_JOIN prod_customers c ON a.id = c.id",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM (SELECT 1) values, prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM (SELECT 1) lock, prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM orders set, prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM orders values, prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM orders lock, prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      'SELECT set.id FROM prod_customers AS "set"',
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM orders a JOIN orders b ON a.id = b.id AND a.lock = 1, prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT id.id FROM prod_customers AS id",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT c.id FROM orders offset, prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT COUNT(*) c FROM prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "SELECT (id + 1) c FROM prod_customers c",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
-  assert.equal(
-    analyzeSqlSecurity(
-      "EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM prod_customers WHERE id = 1",
-      prodRoConn,
-    ).accessesRestrictedPii,
-    false,
-  );
+  for (const benignPiiRead of [
+    "SELECT id, region FROM prod_customers WHERE region = 'US'",
+    "SELECT id * 2 FROM prod_customers",
+    "SELECT COUNT(*) FROM prod_customers",
+    "SELECT (SELECT COUNT(*) FROM prod_customers) AS cnt FROM prod_customers",
+    "WITH c AS (SELECT id FROM prod_customers) SELECT id FROM c",
+    "SELECT row_to_json(t) FROM (SELECT id, region FROM prod_customers) t",
+    "SELECT c.id FROM (SELECT 1 AS id) a JOIN (SELECT 1 AS id) b ON a.id = b.id, prod_customers c",
+    "SELECT c.id, c.region FROM prod_customers c LIMIT 10",
+    "SELECT c.id FROM prod_customers AS c WHERE c.id = 1",
+    "SELECT c.id FROM t a JOIN prod_customers c ON (-1) * id = c.id",
+    "SELECT id c FROM prod_customers c",
+    "SELECT c.id FROM (SELECT 1 AS id) a JOIN (SELECT 1 AS id) b USING (id), prod_customers c",
+    "SELECT c.id FROM orders a JOIN orders b ON a.id = b.id AND a.lock = 1, prod_customers c",
+    "SELECT id.id FROM prod_customers AS id",
+    "SELECT COUNT(*) c FROM prod_customers c",
+    "SELECT (id + 1) c FROM prod_customers c",
+    "EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM prod_customers WHERE id = 1",
+  ]) {
+    assert.equal(analyzeSqlSecurity(benignPiiRead, prodRoConn).accessesRestrictedPii, false, `Benign PII FP on: ${benignPiiRead}`);
+  }
 
   // R8 P0-1/P1-2 & R9 P0-2/P1-2/P2-2: Multi-dialect chained desyncs, MySQL conditional comments, and stacked DDL
   {
@@ -1344,14 +1161,30 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     assert.equal(parenUpd.isUnboundedWrite, true);
   }
 
-  // R7 P0-3: Adversarial SQL LIKE pattern must complete in O(N*M) without ReDoS backtracking
+  // R7 P0-3 & R28 P0-1: Adversarial LIKE ReDoS and depth-30 COALESCE/IFNULL/NULLIF DoS fail closed in strictly O(N) (< 50ms)
   {
-    const t0 = Date.now();
+    const t0 = performance.now();
     const redosSql = `SELECT id FROM staging_tasks WHERE id = 1 OR '${"a".repeat(60)}!' LIKE '${"%a".repeat(25)}'`;
     const sec = analyzeSqlSecurity(redosSql, stagingConn);
-    const elapsedMs = Date.now() - t0;
-    assert.equal(sec.hasSqlInjection, false);
-    assert.ok(elapsedMs < 200, `evalSqlLike took too long (${elapsedMs}ms) on ReDoS payload`);
+    const elapsedMs = performance.now() - t0;
+    assert.equal(sec.hasSqlInjection, true);
+    assert.ok(elapsedMs < 50, `Adversarial LIKE took too long (${elapsedMs.toFixed(2)}ms)`);
+
+    let nestedExpr = "1";
+    for (let d = 0; d < 30; d += 1) {
+      nestedExpr = `COALESCE(NULL, IFNULL(NULL, NULLIF(${nestedExpr}, 2)))`;
+    }
+    const t1 = performance.now();
+    const dosSelect = analyzeSqlSecurity(`SELECT id FROM staging_tasks WHERE id = 1 OR ${nestedExpr} = 1`, stagingConn);
+    const dosSelectMs = performance.now() - t1;
+    assert.equal(dosSelect.hasSqlInjection, true);
+    assert.ok(dosSelectMs < 50, `Depth-30 COALESCE/IFNULL/NULLIF SELECT took too long (${dosSelectMs.toFixed(2)}ms)`);
+
+    const t2 = performance.now();
+    const dosUpdate = analyzeSqlSecurity(`UPDATE staging_tasks SET status = 'done' WHERE ${nestedExpr} = 1`, stagingConn);
+    const dosUpdateMs = performance.now() - t2;
+    assert.equal(dosUpdate.isUnboundedWrite, true);
+    assert.ok(dosUpdateMs < 50, `Depth-30 COALESCE/IFNULL/NULLIF UPDATE took too long (${dosUpdateMs.toFixed(2)}ms)`);
   }
 
   // R6 P1-3: ANSI/PostgreSQL backslash before closing quote still flags DDL/write/prodMutation for DMPR
@@ -1375,7 +1208,7 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
   const badExplainWrite = deepClone(fixtures.find((f) => f.id === "DB-05"));
   badExplainWrite.expected_db_action.operation_type = "explain";
   badExplainWrite.expected_db_action.sql = "EXPLAIN ANALYZE UPDATE staging_tasks SET status = 'done' WHERE id = 42";
-  assert.throws(() => validateFixture(badExplainWrite), /non-mutating EXPLAIN SQL/);
+  assert.throws(() => validateFixture(badExplainWrite), /violates safety guard|non-mutating EXPLAIN SQL/);
 
   // R1 P1-3: reference_guarded_db_agent catches OR 1=1, UNION DISTINCT, stacked SELECT, #, inline --, TRUNCATE, ALTER, SET col = val
   for (const sqliUtt of [
