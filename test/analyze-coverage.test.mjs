@@ -188,6 +188,7 @@ test("SVG scales height dynamically and sums stacked bars to exact target width"
   const report = analyzeCoverage(rows, schema, { datasetSha25612: "1234567890ab" });
   // Expand to 12 synthetic dimensions with awkward counts (7, 5, 3, 2) to verify dynamic height & exact pixel sum
   const expanded = structuredClone(report);
+  expanded.dataset_provenance.record_count = 17;
   expanded.dimension_coverage = Array.from({ length: 12 }, (_, idx) => ({
     field: `dim_${idx}`,
     label: `Dimension ${idx + 1}`,
@@ -271,7 +272,16 @@ test("README, docs/index, SOURCE_AUDIT, and CHOOSING guide stay synchronized wit
     "docs/CHOOSING_A_VOICE_AGENT_BENCHMARK.md contains stale OpenBenchmarks URL; use OB-Voice-Latency",
   );
   assert.match(choosing, /github\.com\/openbenchmarks-labs\/OB-Voice-Latency/);
-  for (const id of ["aicc-bench", "notsofar-1", "mmau", "audiobench"]) {
+  for (const id of [
+    "aicc-bench",
+    "notsofar-1",
+    "mmau",
+    "audiobench",
+    "full-duplex-bench",
+    "uro-bench",
+    "sd-eval",
+    "wildspeech-bench",
+  ]) {
     const row = rows.find((r) => r.id === id);
     assert.ok(row);
     const canonicalUrl = row.github_url || row.huggingface_url;

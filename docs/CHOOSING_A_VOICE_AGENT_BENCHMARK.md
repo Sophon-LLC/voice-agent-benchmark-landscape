@@ -20,6 +20,7 @@ The core outcome metric should be successful task completion. Speech recognition
 | Dynamic user-agent-tool interaction | [tau2-bench / tau-Voice](https://github.com/sierra-research/tau2-bench) | Domain task success, tools, simulated users, and full-duplex voice evaluation |
 | Reproducible live harness over public domains | [NVIDIA NeMo Voice Agent Evaluation](https://github.com/NVIDIA-NeMo/labs-Voice-Agent) | Bot-to-bot audio runs, ported EVA and tau2 scenarios, state checks, and resumable artifacts |
 | Caller-perceived response latency | [OpenBenchmarks Voice Agent Latency](https://github.com/openbenchmarks-labs/OB-Voice-Latency) | Reproducible TTFAB measurement from real phone-call audio, with configurations and per-turn evidence |
+| Full-duplex turn-taking, overlap, and disfluent tool calls | [Full-Duplex-Bench](https://github.com/DanielLin94144/Full-Duplex-Bench) | v1/v1.5 turn-taking and overlap clips, v2 WebRTC multi-turn examiner, and v3 chained mock-API tool calling under human disfluency |
 
 Recommended product-specific additions:
 
@@ -46,6 +47,9 @@ Word error rate is necessary but not sufficient. Users experience the complete e
 | Spoken instruction following and reasoning | [VoiceBench](https://github.com/MatthewCYM/VoiceBench) | Public audio subsets for QA, instruction following, reasoning, safety, accents, and limited multi-turn testing |
 | Multi-task speech and audio reasoning QA | [MMAU](https://github.com/Sakshi113/MMAU) | 10,000 audio clips across 27 perception and reasoning skills (speech, environmental sound, and music) |
 | Unified speech, spoken QA, and paralinguistics harness | [AudioBench](https://github.com/AudioLLMs/AudioBench) | 8 task categories across 26 public speech and audio understanding datasets |
+| End-to-end speech-to-speech dialogue and paralinguistics | [URO-Bench](https://github.com/Ruiqi-Yan/URO-Bench) | 40 EN/ZH/multilingual speech-to-speech subsets scoring spoken quality (UTMOS, ASR-WER/CER), emotion/style generation, and cognitive QA |
+| Paralinguistic and environmental spoken dialogue understanding | [SD-Eval](https://github.com/AmphionTeam/SD-Eval) | 7,303 single-turn utterances evaluating response appropriateness across emotion, accent, age, and background sound |
+| In-the-wild speech-to-speech queries and checklists | [WildSpeech-Bench](https://github.com/Tencent/WildSpeech-Bench) | 1,100 human-audited spoken queries covering prosody, homophones, stuttering, and noise with per-query checklists and acoustic MOS |
 
 A practical voice-typing scorecard should include:
 

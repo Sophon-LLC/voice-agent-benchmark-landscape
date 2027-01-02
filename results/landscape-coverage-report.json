@@ -2,26 +2,27 @@
   "report": "Voice Agent Benchmark Landscape — Reproducible Coverage Gap & Open-Access Audit",
   "methodology_boundary": "Computed deterministically from data/benchmarks.jsonl after schema validation. Measures published evaluation scope and documented source/license strings across the catalog; does not rank benchmark or product quality and is not legal advice.",
   "dataset_provenance": {
-    "record_count": 17,
-    "dataset_sha256_12": "dd1ed85b20e2",
+    "record_count": 21,
+    "dataset_sha256_12": "63af1584a5f4",
     "earliest_verified": "2026-09-01",
-    "latest_verified": "2026-12-21",
+    "latest_verified": "2027-01-02",
     "verification_date_counts": {
       "2026-09-01": 13,
       "2026-12-18": 3,
-      "2026-12-21": 1
+      "2026-12-21": 1,
+      "2027-01-02": 4
     }
   },
   "dimension_coverage": [
     {
       "field": "audio_input",
       "label": "Spoken input",
-      "yes": 16,
+      "yes": 20,
       "partial": 0,
       "no": 1,
       "unclear": 0,
-      "yes_pct": 94.1,
-      "yes_or_partial_pct": 94.1,
+      "yes_pct": 95.2,
+      "yes_or_partial_pct": 95.2,
       "yes_ids": [
         "voiceagentbench",
         "audio2tool",
@@ -38,7 +39,11 @@
         "audio-agent-bench-suite",
         "notsofar-1",
         "mmau",
-        "audiobench"
+        "audiobench",
+        "full-duplex-bench",
+        "uro-bench",
+        "sd-eval",
+        "wildspeech-bench"
       ],
       "partial_ids": [],
       "unclear_ids": []
@@ -46,12 +51,12 @@
     {
       "field": "audio_output",
       "label": "Spoken output",
-      "yes": 7,
+      "yes": 10,
       "partial": 0,
-      "no": 9,
+      "no": 10,
       "unclear": 1,
-      "yes_pct": 41.2,
-      "yes_or_partial_pct": 41.2,
+      "yes_pct": 47.6,
+      "yes_or_partial_pct": 47.6,
       "yes_ids": [
         "eva",
         "aicc-bench",
@@ -59,7 +64,10 @@
         "voicecomputerbench-talkact",
         "tau2-bench",
         "nemo-voice-agent-evaluation",
-        "openbenchmarks-voice-agent-latency"
+        "openbenchmarks-voice-agent-latency",
+        "full-duplex-bench",
+        "uro-bench",
+        "wildspeech-bench"
       ],
       "partial_ids": [],
       "unclear_ids": [
@@ -69,12 +77,12 @@
     {
       "field": "multi_turn",
       "label": "Multi-turn",
-      "yes": 11,
-      "partial": 2,
-      "no": 4,
+      "yes": 12,
+      "partial": 3,
+      "no": 6,
       "unclear": 0,
-      "yes_pct": 64.7,
-      "yes_or_partial_pct": 76.5,
+      "yes_pct": 57.1,
+      "yes_or_partial_pct": 71.4,
       "yes_ids": [
         "voiceagentbench",
         "eva",
@@ -86,11 +94,13 @@
         "openbenchmarks-voice-agent-latency",
         "elitr-bench",
         "audio-agent-bench-suite",
-        "notsofar-1"
+        "notsofar-1",
+        "full-duplex-bench"
       ],
       "partial_ids": [
         "audio2tool",
-        "voicebench"
+        "voicebench",
+        "uro-bench"
       ],
       "unclear_ids": []
     },
@@ -98,11 +108,11 @@
       "field": "tool_use",
       "label": "Tool use",
       "yes": 8,
-      "partial": 0,
-      "no": 9,
+      "partial": 1,
+      "no": 12,
       "unclear": 0,
-      "yes_pct": 47.1,
-      "yes_or_partial_pct": 47.1,
+      "yes_pct": 38.1,
+      "yes_or_partial_pct": 42.9,
       "yes_ids": [
         "voiceagentbench",
         "audio2tool",
@@ -113,18 +123,20 @@
         "nemo-voice-agent-evaluation",
         "audio-agent-bench-suite"
       ],
-      "partial_ids": [],
+      "partial_ids": [
+        "full-duplex-bench"
+      ],
       "unclear_ids": []
     },
     {
       "field": "goal_completion",
       "label": "Goal completion",
       "yes": 4,
-      "partial": 4,
-      "no": 9,
+      "partial": 5,
+      "no": 12,
       "unclear": 0,
-      "yes_pct": 23.5,
-      "yes_or_partial_pct": 47.1,
+      "yes_pct": 19,
+      "yes_or_partial_pct": 42.9,
       "yes_ids": [
         "eva",
         "voicecomputerbench-talkact",
@@ -135,7 +147,8 @@
         "voiceagentbench",
         "aicc-bench",
         "elitr-bench",
-        "audio-agent-bench-suite"
+        "audio-agent-bench-suite",
+        "full-duplex-bench"
       ],
       "unclear_ids": []
     },
@@ -144,10 +157,10 @@
       "label": "Computer / browser action",
       "yes": 1,
       "partial": 0,
-      "no": 16,
+      "no": 20,
       "unclear": 0,
-      "yes_pct": 5.9,
-      "yes_or_partial_pct": 5.9,
+      "yes_pct": 4.8,
+      "yes_or_partial_pct": 4.8,
       "yes_ids": [
         "voicecomputerbench-talkact"
       ],
@@ -159,10 +172,10 @@
       "label": "Meeting / long-form",
       "yes": 3,
       "partial": 1,
-      "no": 13,
+      "no": 17,
       "unclear": 0,
-      "yes_pct": 17.6,
-      "yes_or_partial_pct": 23.5,
+      "yes_pct": 14.3,
+      "yes_or_partial_pct": 19,
       "yes_ids": [
         "openbench",
         "elitr-bench",
@@ -176,12 +189,12 @@
     {
       "field": "real_time",
       "label": "Real-time / streaming",
-      "yes": 7,
+      "yes": 8,
       "partial": 0,
-      "no": 9,
+      "no": 12,
       "unclear": 1,
-      "yes_pct": 41.2,
-      "yes_or_partial_pct": 41.2,
+      "yes_pct": 38.1,
+      "yes_or_partial_pct": 38.1,
       "yes_ids": [
         "eva",
         "aicc-bench",
@@ -189,7 +202,8 @@
         "tau2-bench",
         "nemo-voice-agent-evaluation",
         "openbench",
-        "openbenchmarks-voice-agent-latency"
+        "openbenchmarks-voice-agent-latency",
+        "full-duplex-bench"
       ],
       "partial_ids": [],
       "unclear_ids": [
@@ -199,11 +213,11 @@
     {
       "field": "public_data",
       "label": "Public data",
-      "yes": 16,
+      "yes": 20,
       "partial": 1,
       "no": 0,
       "unclear": 0,
-      "yes_pct": 94.1,
+      "yes_pct": 95.2,
       "yes_or_partial_pct": 100,
       "yes_ids": [
         "voiceagentbench",
@@ -221,7 +235,11 @@
         "elitr-bench",
         "notsofar-1",
         "mmau",
-        "audiobench"
+        "audiobench",
+        "full-duplex-bench",
+        "uro-bench",
+        "sd-eval",
+        "wildspeech-bench"
       ],
       "partial_ids": [
         "audio-agent-bench-suite"
@@ -234,8 +252,8 @@
       "id": "spoken_tool_use",
       "label": "Spoken input + tool use",
       "count": 8,
-      "total": 17,
-      "pct": 47.1,
+      "total": 21,
+      "pct": 38.1,
       "matched_ids": [
         "voiceagentbench",
         "audio2tool",
@@ -261,8 +279,8 @@
       "id": "spoken_e2e_realtime_tool_goal",
       "label": "Spoken in/out + real-time + tool + goal",
       "count": 4,
-      "total": 17,
-      "pct": 23.5,
+      "total": 21,
+      "pct": 19,
       "matched_ids": [
         "eva",
         "voicecomputerbench-talkact",
@@ -280,8 +298,8 @@
       "id": "spoken_tool_goal_permissive_licenses",
       "label": "Spoken + tool + goal (permissive code & data)",
       "count": 4,
-      "total": 17,
-      "pct": 23.5,
+      "total": 21,
+      "pct": 19,
       "matched_ids": [
         "eva",
         "voicecomputerbench-talkact",
@@ -299,8 +317,8 @@
       "id": "spoken_meeting_or_long_form",
       "label": "Spoken input + meeting / long-form",
       "count": 2,
-      "total": 17,
-      "pct": 11.8,
+      "total": 21,
+      "pct": 9.5,
       "matched_ids": [
         "openbench",
         "notsofar-1"
@@ -320,8 +338,8 @@
       "id": "spoken_computer_or_browser_action",
       "label": "Spoken input + computer / browser action",
       "count": 1,
-      "total": 17,
-      "pct": 5.9,
+      "total": 21,
+      "pct": 4.8,
       "matched_ids": [
         "voicecomputerbench-talkact"
       ],
@@ -333,7 +351,7 @@
       "id": "spoken_meeting_plus_tool_use",
       "label": "Spoken + meeting / long-form + tool use",
       "count": 0,
-      "total": 17,
+      "total": 21,
       "pct": 0,
       "matched_ids": [],
       "matched_names": []
@@ -342,7 +360,7 @@
       "id": "spoken_meeting_plus_goal_completion",
       "label": "Spoken + meeting / long-form + goal completion",
       "count": 0,
-      "total": 17,
+      "total": 21,
       "pct": 0,
       "matched_ids": [],
       "matched_names": []
@@ -351,31 +369,34 @@
       "id": "spoken_meeting_plus_computer_action",
       "label": "Spoken + meeting / long-form + computer action",
       "count": 0,
-      "total": 17,
+      "total": 21,
       "pct": 0,
       "matched_ids": [],
       "matched_names": []
     }
   ],
   "artifact_access": {
-    "github_url_count": 14,
-    "huggingface_url_count": 9,
-    "paper_url_count": 12,
-    "all_three_sources_count": 5,
+    "github_url_count": 18,
+    "huggingface_url_count": 12,
+    "paper_url_count": 16,
+    "all_three_sources_count": 8,
     "all_three_sources_ids": [
       "voiceagentbench",
       "eva",
       "voiceassistant-eval",
       "voicebench",
-      "mmau"
+      "mmau",
+      "uro-bench",
+      "sd-eval",
+      "wildspeech-bench"
     ],
-    "public_data_yes_count": 16,
+    "public_data_yes_count": 20,
     "public_data_partial_count": 1
   },
   "license_overview": {
     "note": "Conservative exact-allowlist classification of documented license metadata only; unrecognized compound expressions are treated as non-permissive. Always inspect upstream LICENSE files before reuse.",
     "code_license": {
-      "permissive_osi_count": 11,
+      "permissive_osi_count": 13,
       "permissive_osi_ids": [
         "eva",
         "voicebench",
@@ -387,13 +408,17 @@
         "mu-bench",
         "elitr-bench",
         "notsofar-1",
-        "mmau"
+        "mmau",
+        "uro-bench",
+        "sd-eval"
       ],
-      "custom_or_restricted_count": 3,
+      "custom_or_restricted_count": 5,
       "custom_or_restricted_ids": [
         "voiceagentbench",
         "aicc-bench",
-        "audiobench"
+        "audiobench",
+        "full-duplex-bench",
+        "wildspeech-bench"
       ],
       "not_stated_count": 3,
       "not_stated_ids": [
@@ -403,7 +428,7 @@
       ]
     },
     "data_license": {
-      "permissive_open_count": 9,
+      "permissive_open_count": 10,
       "permissive_open_ids": [
         "eva",
         "voiceassistant-eval",
@@ -413,21 +438,25 @@
         "nemo-voice-agent-evaluation",
         "openbenchmarks-voice-agent-latency",
         "elitr-bench",
-        "audio-agent-bench-suite"
+        "audio-agent-bench-suite",
+        "uro-bench"
       ],
-      "non_commercial_or_restricted_count": 3,
+      "non_commercial_or_restricted_count": 5,
       "non_commercial_or_restricted_ids": [
         "audio2tool",
         "aicc-bench",
-        "mu-bench"
+        "mu-bench",
+        "full-duplex-bench",
+        "sd-eval"
       ],
-      "varies_or_other_count": 5,
+      "varies_or_other_count": 6,
       "varies_or_other_ids": [
         "voiceagentbench",
         "openbench",
         "notsofar-1",
         "mmau",
-        "audiobench"
+        "audiobench",
+        "wildspeech-bench"
       ]
     }
   }
