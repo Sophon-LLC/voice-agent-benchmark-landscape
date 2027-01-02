@@ -50,6 +50,10 @@ Word error rate is necessary but not sufficient. Users experience the complete e
 | End-to-end speech-to-speech dialogue and paralinguistics | [URO-Bench](https://github.com/Ruiqi-Yan/URO-Bench) | 40 EN/ZH/multilingual speech-to-speech subsets scoring spoken quality (UTMOS, ASR-WER/CER), emotion/style generation, and cognitive QA |
 | Paralinguistic and environmental spoken dialogue understanding | [SD-Eval](https://github.com/AmphionTeam/SD-Eval) | 7,303 single-turn utterances evaluating response appropriateness across emotion, accent, age, and background sound |
 | In-the-wild speech-to-speech queries and checklists | [WildSpeech-Bench](https://github.com/Tencent/WildSpeech-Bench) | 1,100 human-audited spoken queries covering prosody, homophones, stuttering, and noise with per-query checklists and acoustic MOS |
+| Generative audio comprehension and chat QA | [AIR-Bench](https://github.com/OFA-Sys/AIR-Bench) | ~19k single-choice Foundation questions (19 tasks) and 2k GPT-4-scored open-ended Chat items spanning speech, sound, music, and mixed audio |
+| Broad zero-shot speech instruction tuning | [Dynamic-SUPERB](https://github.com/dynamic-superb/dynamic-superb) | 180 community-contributed Phase-2 tasks across classification, regression, and sequence generation over speech, music, and environmental audio |
+| Verifiable spoken instruction following and forgetting | [Speech-IFEval](https://github.com/kehanlu/Speech-IFEval) | Quantifies constraint-following (`IFrate`) and catastrophic forgetting (`Delta`) vs. text-only backbones across closed-ended, creative-writing, and CoT splits |
+| End-to-end speech-to-speech knowledge and math QA | [VoxEval](https://github.com/dreamtheater123/VoxEval) | Pure speech-in, speech-out MMLU and spoken math QA across varied speaker timbres, speaking styles, and acoustic perturbations |
 
 A practical voice-typing scorecard should include:
 
