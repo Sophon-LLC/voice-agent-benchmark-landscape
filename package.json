@@ -56,6 +56,9 @@
     "eval:tabular": "node scripts/eval-voice-tabular.mjs",
     "eval:tabular:baseline": "node scripts/eval-voice-tabular.mjs --write-baseline",
     "eval:tabular:check": "node scripts/eval-voice-tabular.mjs --check-baseline",
+    "eval:browser": "node scripts/eval-voice-browser.mjs",
+    "eval:browser:baseline": "node scripts/eval-voice-browser.mjs --write-baseline",
+    "eval:browser:check": "node scripts/eval-voice-browser.mjs --check-baseline",
     "audit:links": "node scripts/audit-links.mjs",
     "query": "node scripts/query.mjs",
     "test": "npm run check && node --test"
