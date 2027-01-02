@@ -47,7 +47,7 @@ Archived release date: `2026-12-23`.
 from datasets import load_dataset
 
 landscape = load_dataset(
-    "chatjesus/voice-agent-benchmark-landscape",
+    "Sophon-LLC/voice-agent-benchmark-landscape",
     split="train",
 )
 
@@ -61,7 +61,7 @@ meeting = landscape.filter(lambda row: row["meeting_or_long_form"] == "yes")
 print(meeting.select_columns(["name", "primary_focus", "github_url", "paper_url"]))
 ```
 
-For shell workflows, the GitHub repository also includes a dependency-free query CLI with Markdown, JSON, JSONL, and CSV output.
+For shell workflows, the GitHub repository also includes a dependency-free query CLI with Markdown, JSON, JSONL, and CSV output, plus a 5-pillar suite of 20 offline zero-dependency evaluation harnesses (`npm run eval:suite`, documented in the [Master Suite Scorecard](https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_BENCHMARK_SUITE_SCORECARD.md)).
 
 ## Fields
 

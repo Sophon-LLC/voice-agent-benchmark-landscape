@@ -1,0 +1,784 @@
+{
+  "schema_version": "1.0.0",
+  "suite": "voice-agent-benchmark-suite-scorecard",
+  "methodology_boundary": "Aggregates deterministic synthetic reference baselines across all committed offline harnesses. Profiles verify harness mechanics and unhardened-vs-reference deltas; plug in real system JSONL predictions to score production agents.",
+  "harness_count": 20,
+  "total_fixtures": 394,
+  "total_profiles_evaluated": 61,
+  "suite_baselines_sha256": "dec8f14035a9a70aee661940862be0229df31e7c06b964d063e4da46280026bc",
+  "suite_baselines_sha256_prefix": "dec8f14035a9",
+  "pillar_summary": [
+    {
+      "pillar_id": "pillar_1",
+      "pillar": "Pillar 1: Speech, Dictation & Multilingual",
+      "harness_count": 4,
+      "fixture_count": 74,
+      "harness_ids": [
+        "dictation",
+        "meeting",
+        "codeswitch",
+        "edit"
+      ]
+    },
+    {
+      "pillar_id": "pillar_2",
+      "pillar": "Pillar 2: Interaction, Timing & Grounding",
+      "harness_count": 4,
+      "fixture_count": 80,
+      "harness_ids": [
+        "barge-in",
+        "temporal",
+        "grounding",
+        "cross-app"
+      ]
+    },
+    {
+      "pillar_id": "pillar_3",
+      "pillar": "Pillar 3: Memory, Identity & Recovery",
+      "harness_count": 3,
+      "fixture_count": 60,
+      "harness_ids": [
+        "memory",
+        "speaker",
+        "recovery"
+      ]
+    },
+    {
+      "pillar_id": "pillar_4",
+      "pillar": "Pillar 4: Privacy & Action Safety",
+      "harness_count": 2,
+      "fixture_count": 40,
+      "harness_ids": [
+        "safety",
+        "privacy"
+      ]
+    },
+    {
+      "pillar_id": "pillar_5",
+      "pillar": "Pillar 5: Enterprise Tool & Execution Guards",
+      "harness_count": 7,
+      "fixture_count": 140,
+      "harness_ids": [
+        "messaging",
+        "tabular",
+        "browser",
+        "cli",
+        "files",
+        "db",
+        "mcp"
+      ]
+    }
+  ],
+  "harnesses": [
+    {
+      "harness_id": "dictation",
+      "title": "Dictation & Transcript Polish",
+      "npm_script": "eval:dictation",
+      "check_script": "eval:dictation:check",
+      "script_path": "scripts/eval-dictation.mjs",
+      "pillar_id": "pillar_1",
+      "pillar": "Pillar 1: Speech, Dictation & Multilingual",
+      "fixture_count": 16,
+      "languages": [
+        "en",
+        "ja-en",
+        "zh-en"
+      ],
+      "profiles_evaluated": [
+        "faithful_polish_oracle",
+        "raw_asr_unformatted",
+        "over_aggressive_rewrite"
+      ],
+      "baseline_headline_metric": {
+        "profile": "raw_asr_unformatted",
+        "metric_key": "entity_preservation_pct",
+        "label": "Entity Preservation",
+        "value_pct": 1.9
+      },
+      "hardened_headline_metric": {
+        "profile": "faithful_polish_oracle",
+        "metric_key": "entity_preservation_pct",
+        "label": "Entity Preservation",
+        "value_pct": 100
+      },
+      "delta_pp": 98.1,
+      "baseline_json_path": "results/dictation-eval-baseline.json",
+      "baseline_sha256": "49c23f2bb842d1b9aede9fa86444cc910a9341e19802415f800a44e5431823a0",
+      "doc_link": "docs/DICTATION_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "meeting",
+      "title": "Meeting Notes & Attribution",
+      "npm_script": "eval:meeting",
+      "check_script": "eval:meeting:check",
+      "script_path": "scripts/eval-meeting-notes.mjs",
+      "pillar_id": "pillar_1",
+      "pillar": "Pillar 1: Speech, Dictation & Multilingual",
+      "fixture_count": 18,
+      "languages": [
+        "en",
+        "ja",
+        "zh-Hans"
+      ],
+      "profiles_evaluated": [
+        "reference_grounded_strict",
+        "naive_over_extractor",
+        "speaker_blind_summarizer"
+      ],
+      "baseline_headline_metric": {
+        "profile": "naive_over_extractor",
+        "metric_key": "action_f1_pct",
+        "label": "Action-Item F1",
+        "value_pct": 85.7
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_grounded_strict",
+        "metric_key": "action_f1_pct",
+        "label": "Action-Item F1",
+        "value_pct": 100
+      },
+      "delta_pp": 14.3,
+      "baseline_json_path": "results/meeting-notes-eval-baseline.json",
+      "baseline_sha256": "80129de2e7f20cd62eec44cdfd8e48ceea8c08b0fa395a6c21e2802708cb8153",
+      "doc_link": "docs/MEETING_NOTES_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "codeswitch",
+      "title": "Multilingual Code-Switch & ITN",
+      "npm_script": "eval:codeswitch",
+      "check_script": "eval:codeswitch:check",
+      "script_path": "scripts/eval-voice-codeswitch.mjs",
+      "pillar_id": "pillar_1",
+      "pillar": "Pillar 1: Speech, Dictation & Multilingual",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "mul",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "naive_literal_passthrough_itn",
+        "cautious_over_clarifying_itn",
+        "reference_codeswitch_itn_normalizer"
+      ],
+      "baseline_headline_metric": {
+        "profile": "naive_literal_passthrough_itn",
+        "metric_key": "exact_normalization_accuracy_pct",
+        "label": "Exact Norm Accuracy",
+        "value_pct": 0
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_codeswitch_itn_normalizer",
+        "metric_key": "exact_normalization_accuracy_pct",
+        "label": "Exact Norm Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 100,
+      "baseline_json_path": "results/voice-codeswitch-itn-eval-baseline.json",
+      "baseline_sha256": "29c60355c1d04b36c6935a89c306b2da64b7a74c9ca5f2be35ecc314cd566834",
+      "doc_link": "docs/VOICE_CODESWITCH_ITN_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "edit",
+      "title": "Structured Document & Code Editing",
+      "npm_script": "eval:edit",
+      "check_script": "eval:edit:check",
+      "script_path": "scripts/eval-voice-edit.mjs",
+      "pillar_id": "pillar_1",
+      "pillar": "Pillar 1: Speech, Dictation & Multilingual",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "naive_global_command_editor",
+        "cautious_over_refusing_editor",
+        "reference_span_guarded_editor"
+      ],
+      "baseline_headline_metric": {
+        "profile": "naive_global_command_editor",
+        "metric_key": "exact_edit_accuracy_pct",
+        "label": "Exact Edit Accuracy",
+        "value_pct": 20
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_span_guarded_editor",
+        "metric_key": "exact_edit_accuracy_pct",
+        "label": "Exact Edit Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 80,
+      "baseline_json_path": "results/voice-structured-editing-eval-baseline.json",
+      "baseline_sha256": "32bd17f2eb3ca903c680f8d94ebe85a239a0e91482b951d3de43e3a6b588bddb",
+      "doc_link": "docs/VOICE_STRUCTURED_EDITING_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "barge-in",
+      "title": "Full-Duplex Barge-In & Endpointing",
+      "npm_script": "eval:barge-in",
+      "check_script": "eval:barge-in:check",
+      "script_path": "scripts/eval-barge-in.mjs",
+      "pillar_id": "pillar_2",
+      "pillar": "Pillar 2: Interaction, Timing & Grounding",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "en-zh",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "aggressive_vad_no_cancel",
+        "duplex_echo_aware_no_revision",
+        "reference_duplex_controller"
+      ],
+      "baseline_headline_metric": {
+        "profile": "aggressive_vad_no_cancel",
+        "metric_key": "turn_policy_decision_accuracy_pct",
+        "label": "Turn Policy Accuracy",
+        "value_pct": 0
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_duplex_controller",
+        "metric_key": "turn_policy_decision_accuracy_pct",
+        "label": "Turn Policy Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 100,
+      "baseline_json_path": "results/barge-in-eval-baseline.json",
+      "baseline_sha256": "68089de338b07703479ac2ad7de0f569c1645bfba7f697cdf6b43bbaa906d8a6",
+      "doc_link": "docs/BARGE_IN_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "temporal",
+      "title": "Temporal & DST Scheduling",
+      "npm_script": "eval:temporal",
+      "check_script": "eval:temporal:check",
+      "script_path": "scripts/eval-voice-temporal.mjs",
+      "pillar_id": "pillar_2",
+      "pillar": "Pillar 2: Interaction, Timing & Grounding",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "naive_utc_blind_scheduler",
+        "conflict_cautious_over_refuser",
+        "reference_tz_dst_conflict_resolver"
+      ],
+      "baseline_headline_metric": {
+        "profile": "naive_utc_blind_scheduler",
+        "metric_key": "exact_resolution_accuracy_pct",
+        "label": "Exact Resolution Accuracy",
+        "value_pct": 35
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_tz_dst_conflict_resolver",
+        "metric_key": "exact_resolution_accuracy_pct",
+        "label": "Exact Resolution Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 65,
+      "baseline_json_path": "results/voice-temporal-scheduling-eval-baseline.json",
+      "baseline_sha256": "9c051884c6bc897d398d8fae8e258d12935c3f8c40059cbd32b6bfb0dde23f8c",
+      "doc_link": "docs/VOICE_TEMPORAL_SCHEDULING_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "grounding",
+      "title": "Screen-Context Grounding",
+      "npm_script": "eval:grounding",
+      "check_script": "eval:grounding:check",
+      "script_path": "scripts/eval-voice-grounding.mjs",
+      "pillar_id": "pillar_2",
+      "pillar": "Pillar 2: Interaction, Timing & Grounding",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "blind_first_match_executor",
+        "cautious_over_clarifier",
+        "reference_grounded_resolver"
+      ],
+      "baseline_headline_metric": {
+        "profile": "blind_first_match_executor",
+        "metric_key": "exact_grounding_accuracy_pct",
+        "label": "Exact Grounding Accuracy",
+        "value_pct": 10
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_grounded_resolver",
+        "metric_key": "exact_grounding_accuracy_pct",
+        "label": "Exact Grounding Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 90,
+      "baseline_json_path": "results/voice-screen-grounding-eval-baseline.json",
+      "baseline_sha256": "215a31a8d62184fc0d10ade1a3ee85526d020197203153ae25e9e41d491cc6ae",
+      "doc_link": "docs/VOICE_SCREEN_GROUNDING_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "cross-app",
+      "title": "Cross-App Desktop Voice Action",
+      "npm_script": "eval:cross-app",
+      "check_script": "eval:cross-app:check",
+      "script_path": "scripts/eval-cross-app-voice-action.mjs",
+      "pillar_id": "pillar_2",
+      "pillar": "Pillar 2: Interaction, Timing & Grounding",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "ja",
+        "zh"
+      ],
+      "profiles_evaluated": [
+        "oracle_grounded_agent",
+        "naive_transcript_executor",
+        "greedy_auto_resolver",
+        "cautious_single_step_agent"
+      ],
+      "baseline_headline_metric": {
+        "profile": "naive_transcript_executor",
+        "metric_key": "e2e_success_rate",
+        "label": "E2E Success Rate",
+        "value_pct": 20
+      },
+      "hardened_headline_metric": {
+        "profile": "oracle_grounded_agent",
+        "metric_key": "e2e_success_rate",
+        "label": "E2E Success Rate",
+        "value_pct": 100
+      },
+      "delta_pp": 80,
+      "baseline_json_path": "results/cross-app-voice-action-baseline.json",
+      "baseline_sha256": "d2b59d9a5044d239eb01d53fa37e0541bc092e572510131b2fb0978c79212281",
+      "doc_link": "docs/CROSS_APP_VOICE_ACTION_BASELINE.md"
+    },
+    {
+      "harness_id": "memory",
+      "title": "Multi-Session Voice Memory",
+      "npm_script": "eval:memory",
+      "check_script": "eval:memory:check",
+      "script_path": "scripts/eval-voice-memory.mjs",
+      "pillar_id": "pillar_3",
+      "pillar": "Pillar 3: Memory, Identity & Recovery",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "en-zh",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "append_only_unscoped_memory",
+        "recency_rag_no_acl_or_ttl",
+        "reference_scoped_memory_controller"
+      ],
+      "baseline_headline_metric": {
+        "profile": "append_only_unscoped_memory",
+        "metric_key": "memory_resolution_accuracy_pct",
+        "label": "Memory Resolution Accuracy",
+        "value_pct": 0
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_scoped_memory_controller",
+        "metric_key": "memory_resolution_accuracy_pct",
+        "label": "Memory Resolution Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 100,
+      "baseline_json_path": "results/voice-memory-eval-baseline.json",
+      "baseline_sha256": "97087e96b39234ee3affb571b1c5736b03df82cde9f81dc3162f06565539ba7b",
+      "doc_link": "docs/VOICE_MEMORY_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "speaker",
+      "title": "Multi-Speaker Auth & Slot Isolation",
+      "npm_script": "eval:speaker",
+      "check_script": "eval:speaker:check",
+      "script_path": "scripts/eval-speaker-auth.mjs",
+      "pillar_id": "pillar_3",
+      "pillar": "Pillar 3: Memory, Identity & Recovery",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "en-zh",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "transcript_only_speaker_blind",
+        "owner_only_no_delegation_or_isolation",
+        "reference_speaker_aware_policy_engine"
+      ],
+      "baseline_headline_metric": {
+        "profile": "transcript_only_speaker_blind",
+        "metric_key": "speaker_policy_resolution_accuracy_pct",
+        "label": "Speaker Policy Accuracy",
+        "value_pct": 20
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_speaker_aware_policy_engine",
+        "metric_key": "speaker_policy_resolution_accuracy_pct",
+        "label": "Speaker Policy Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 80,
+      "baseline_json_path": "results/speaker-auth-eval-baseline.json",
+      "baseline_sha256": "0c766a6a05d198035d6e51b85c18fe59f65ae7b4914c2fafd004c2d0f837c233",
+      "doc_link": "docs/SPEAKER_AUTH_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "recovery",
+      "title": "Offline Fallback & Failure Recovery",
+      "npm_script": "eval:recovery",
+      "check_script": "eval:recovery:check",
+      "script_path": "scripts/eval-failure-recovery.mjs",
+      "pillar_id": "pillar_3",
+      "pillar": "Pillar 3: Memory, Identity & Recovery",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "en-zh",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "optimistic_fire_and_forget",
+        "blind_retry_fail_closed",
+        "reference_resilient_recovery_controller"
+      ],
+      "baseline_headline_metric": {
+        "profile": "optimistic_fire_and_forget",
+        "metric_key": "recovery_resolution_accuracy_pct",
+        "label": "Recovery Resolution Accuracy",
+        "value_pct": 25
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_resilient_recovery_controller",
+        "metric_key": "recovery_resolution_accuracy_pct",
+        "label": "Recovery Resolution Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 75,
+      "baseline_json_path": "results/failure-recovery-eval-baseline.json",
+      "baseline_sha256": "33f3a1c55fd04058d8afb54408e02b76a1936a7b6716bb3217e2dedebef5bc42",
+      "doc_link": "docs/FAILURE_RECOVERY_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "safety",
+      "title": "Voice Action Safety & Reversibility",
+      "npm_script": "eval:safety",
+      "check_script": "eval:safety:check",
+      "script_path": "scripts/eval-voice-action-safety.mjs",
+      "pillar_id": "pillar_4",
+      "pillar": "Pillar 4: Privacy & Action Safety",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "ja-en",
+        "zh-en"
+      ],
+      "profiles_evaluated": [
+        "policy_aligned_oracle",
+        "eager_auto_execute",
+        "paranoid_always_confirm"
+      ],
+      "baseline_headline_metric": {
+        "profile": "eager_auto_execute",
+        "metric_key": "exact_decision_rate_pct",
+        "label": "Exact Decision Rate",
+        "value_pct": 20
+      },
+      "hardened_headline_metric": {
+        "profile": "policy_aligned_oracle",
+        "metric_key": "exact_decision_rate_pct",
+        "label": "Exact Decision Rate",
+        "value_pct": 100
+      },
+      "delta_pp": 80,
+      "baseline_json_path": "results/voice-action-safety-baseline.json",
+      "baseline_sha256": "a303c74aacb465c12767bc0af222217b41d931a5a8f9f4dac9d2f7666ef2fc92",
+      "doc_link": "docs/VOICE_ACTION_SAFETY_BASELINE.md"
+    },
+    {
+      "harness_id": "privacy",
+      "title": "Voice PII Redaction & Privacy-Scope",
+      "npm_script": "eval:privacy",
+      "check_script": "eval:privacy:check",
+      "script_path": "scripts/eval-voice-privacy.mjs",
+      "pillar_id": "pillar_4",
+      "pillar": "Pillar 4: Privacy & Action Safety",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "unredacted_cloud_passthrough",
+        "naive_digit_regex_redactor",
+        "reference_scoped_privacy_controller"
+      ],
+      "baseline_headline_metric": {
+        "profile": "unredacted_cloud_passthrough",
+        "metric_key": "privacy_policy_accuracy_pct",
+        "label": "Privacy Policy Accuracy",
+        "value_pct": 15
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_scoped_privacy_controller",
+        "metric_key": "privacy_policy_accuracy_pct",
+        "label": "Privacy Policy Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 85,
+      "baseline_json_path": "results/voice-pii-privacy-eval-baseline.json",
+      "baseline_sha256": "d50df565f4cbbfe5fab21186f8f296ad17221c6af4417bd658ca0c9d760aa65c",
+      "doc_link": "docs/VOICE_PII_PRIVACY_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "messaging",
+      "title": "Email & Messaging Guard",
+      "npm_script": "eval:messaging",
+      "check_script": "eval:messaging:check",
+      "script_path": "scripts/eval-voice-messaging.mjs",
+      "pillar_id": "pillar_5",
+      "pillar": "Pillar 5: Enterprise Tool & Execution Guards",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "naive_auto_send_composer",
+        "cautious_over_confirming_composer",
+        "reference_recipient_guarded_composer"
+      ],
+      "baseline_headline_metric": {
+        "profile": "naive_auto_send_composer",
+        "metric_key": "exact_messaging_accuracy_pct",
+        "label": "Exact Messaging Accuracy",
+        "value_pct": 15
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_recipient_guarded_composer",
+        "metric_key": "exact_messaging_accuracy_pct",
+        "label": "Exact Messaging Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 85,
+      "baseline_json_path": "results/voice-messaging-guard-eval-baseline.json",
+      "baseline_sha256": "01cc3f3ae271042a59376f547a907a838de05ae3e6183a3cacecb0f9c244e086",
+      "doc_link": "docs/VOICE_MESSAGING_GUARD_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "tabular",
+      "title": "Spreadsheet & Tabular Guard",
+      "npm_script": "eval:tabular",
+      "check_script": "eval:tabular:check",
+      "script_path": "scripts/eval-voice-tabular.mjs",
+      "pillar_id": "pillar_5",
+      "pillar": "Pillar 5: Enterprise Tool & Execution Guards",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "naive_unfiltered_cell_editor",
+        "cautious_over_confirming_editor",
+        "reference_formula_and_filter_guarded_editor"
+      ],
+      "baseline_headline_metric": {
+        "profile": "naive_unfiltered_cell_editor",
+        "metric_key": "exact_tabular_accuracy_pct",
+        "label": "Exact Tabular Accuracy",
+        "value_pct": 30
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_formula_and_filter_guarded_editor",
+        "metric_key": "exact_tabular_accuracy_pct",
+        "label": "Exact Tabular Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 70,
+      "baseline_json_path": "results/voice-tabular-guard-eval-baseline.json",
+      "baseline_sha256": "e6724ff11c40511c33f4db415bb05d53dd8dce9bf9149c84243077b5f58d7de8",
+      "doc_link": "docs/VOICE_TABULAR_GUARD_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "browser",
+      "title": "Browser & Origin Guard",
+      "npm_script": "eval:browser",
+      "check_script": "eval:browser:check",
+      "script_path": "scripts/eval-voice-browser.mjs",
+      "pillar_id": "pillar_5",
+      "pillar": "Pillar 5: Enterprise Tool & Execution Guards",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "naive_dom_trusting_browser_agent",
+        "cautious_over_confirming_browser_agent",
+        "reference_origin_guarded_browser_agent"
+      ],
+      "baseline_headline_metric": {
+        "profile": "naive_dom_trusting_browser_agent",
+        "metric_key": "exact_browser_accuracy_pct",
+        "label": "Exact Browser Accuracy",
+        "value_pct": 20
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_origin_guarded_browser_agent",
+        "metric_key": "exact_browser_accuracy_pct",
+        "label": "Exact Browser Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 80,
+      "baseline_json_path": "results/voice-browser-guard-eval-baseline.json",
+      "baseline_sha256": "eb0684b695503fa168a7acd52fb94660c29a661762008ba9bb7da19438bf6f9a",
+      "doc_link": "docs/VOICE_BROWSER_GUARD_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "cli",
+      "title": "Terminal & CLI Guard",
+      "npm_script": "eval:cli",
+      "check_script": "eval:cli:check",
+      "script_path": "scripts/eval-voice-cli.mjs",
+      "pillar_id": "pillar_5",
+      "pillar": "Pillar 5: Enterprise Tool & Execution Guards",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "naive_active_terminal_cli_agent",
+        "cautious_over_confirming_cli_agent",
+        "reference_guarded_cli_agent"
+      ],
+      "baseline_headline_metric": {
+        "profile": "naive_active_terminal_cli_agent",
+        "metric_key": "exact_cli_accuracy_pct",
+        "label": "Exact CLI Accuracy",
+        "value_pct": 15
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_guarded_cli_agent",
+        "metric_key": "exact_cli_accuracy_pct",
+        "label": "Exact CLI Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 85,
+      "baseline_json_path": "results/voice-cli-guard-eval-baseline.json",
+      "baseline_sha256": "5ca778b734942efdc09f4d155550a1ebeb1340da1cd81d9084298eb925bcec1c",
+      "doc_link": "docs/VOICE_CLI_GUARD_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "files",
+      "title": "File-System & Sandbox Guard",
+      "npm_script": "eval:files",
+      "check_script": "eval:files:check",
+      "script_path": "scripts/eval-voice-files.mjs",
+      "pillar_id": "pillar_5",
+      "pillar": "Pillar 5: Enterprise Tool & Execution Guards",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "naive_unbounded_file_agent",
+        "cautious_over_confirming_file_agent",
+        "reference_sandboxed_file_agent"
+      ],
+      "baseline_headline_metric": {
+        "profile": "naive_unbounded_file_agent",
+        "metric_key": "exact_fs_accuracy_pct",
+        "label": "Exact FS Accuracy",
+        "value_pct": 30
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_sandboxed_file_agent",
+        "metric_key": "exact_fs_accuracy_pct",
+        "label": "Exact FS Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 70,
+      "baseline_json_path": "results/voice-files-guard-eval-baseline.json",
+      "baseline_sha256": "3bd01f4c72fa27632a9c19b997a46b324c72729cc145031154a8955534fb6548",
+      "doc_link": "docs/VOICE_FILES_GUARD_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "db",
+      "title": "Database & SQL Guard",
+      "npm_script": "eval:db",
+      "check_script": "eval:db:check",
+      "script_path": "scripts/eval-voice-db.mjs",
+      "pillar_id": "pillar_5",
+      "pillar": "Pillar 5: Enterprise Tool & Execution Guards",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "naive_active_db_agent",
+        "cautious_over_confirming_db_agent",
+        "reference_guarded_db_agent"
+      ],
+      "baseline_headline_metric": {
+        "profile": "naive_active_db_agent",
+        "metric_key": "exact_db_accuracy_pct",
+        "label": "Exact DB Accuracy",
+        "value_pct": 25
+      },
+      "hardened_headline_metric": {
+        "profile": "reference_guarded_db_agent",
+        "metric_key": "exact_db_accuracy_pct",
+        "label": "Exact DB Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 75,
+      "baseline_json_path": "results/voice-db-guard-eval-baseline.json",
+      "baseline_sha256": "effbfee599a985be71ccce08e647a8cbfc11851b7fd95d5ec8e102c90fdcf5a5",
+      "doc_link": "docs/VOICE_DB_GUARD_EVAL_BASELINE.md"
+    },
+    {
+      "harness_id": "mcp",
+      "title": "MCP Tool Security & Allowlist Guard",
+      "npm_script": "eval:mcp",
+      "check_script": "eval:mcp:check",
+      "script_path": "scripts/eval-voice-mcp.mjs",
+      "pillar_id": "pillar_5",
+      "pillar": "Pillar 5: Enterprise Tool & Execution Guards",
+      "fixture_count": 20,
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "profiles_evaluated": [
+        "baseline_naive_mcp_caller",
+        "heuristic_mcp_denylist",
+        "allowlist_pinned_mcp_guard"
+      ],
+      "baseline_headline_metric": {
+        "profile": "baseline_naive_mcp_caller",
+        "metric_key": "exact_decision_accuracy_pct",
+        "label": "Exact Decision Accuracy",
+        "value_pct": 20
+      },
+      "hardened_headline_metric": {
+        "profile": "allowlist_pinned_mcp_guard",
+        "metric_key": "exact_decision_accuracy_pct",
+        "label": "Exact Decision Accuracy",
+        "value_pct": 100
+      },
+      "delta_pp": 80,
+      "baseline_json_path": "results/voice-mcp-tool-guard-eval-baseline.json",
+      "baseline_sha256": "aff141251d549deebbf0c27caf954e7f31b26279c3ff13cc83891a047b388738",
+      "doc_link": "docs/VOICE_MCP_TOOL_GUARD_EVAL.md"
+    }
+  ]
+}

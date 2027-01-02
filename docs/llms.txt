@@ -1,6 +1,6 @@
 # Voice Agent Benchmark Landscape (Sophon LLC)
 
-> Source-audited MIT/CC0-1.0 catalog, interactive explorer, and zero-dependency Node CLI mapping 17 public speech, ASR, diarization, full-duplex, and voice-agent evaluation benchmarks (Zenodo DOI `10.5281/zenodo.25570051`).
+> Source-audited MIT/CC0-1.0 catalog, interactive explorer, zero-dependency Node CLI, and 20-harness offline evaluation suite mapping 17 public speech, ASR, diarization, full-duplex, and voice-agent evaluation benchmarks (Zenodo DOI `10.5281/zenodo.25570051`).
 
 ## Live Interactive Explorer & Datasets
 - Interactive Explorer (GitHub Pages): https://sophon-llc.github.io/voice-agent-benchmark-landscape/
@@ -10,6 +10,34 @@
 - Hugging Face Org Dataset: https://huggingface.co/datasets/Sophon-LLC/voice-agent-benchmark-landscape
 - Kaggle Dataset: https://www.kaggle.com/datasets/stephenstovall/voice-agent-benchmark-landscape
 - Source Repository (MIT/CC0-1.0): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape
+
+## Executable Offline Evaluation Harnesses
+- Master Suite Scorecard (`npm run eval:suite` / `npm run eval:suite:check`, 20 harnesses, 394 synthetic zero-PII fixtures): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_BENCHMARK_SUITE_SCORECARD.md
+- Pillar 1 — Speech, Dictation & Multilingual:
+  - Dictation & Transcript Polish (`npm run eval:dictation`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/DICTATION_EVAL_BASELINE.md
+  - Meeting Notes & Attribution (`npm run eval:meeting`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/MEETING_NOTES_EVAL_BASELINE.md
+  - Multilingual Code-Switch & ITN (`npm run eval:codeswitch`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_CODESWITCH_ITN_EVAL_BASELINE.md
+  - Structured Document & Code Editing (`npm run eval:edit`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_STRUCTURED_EDITING_EVAL_BASELINE.md
+- Pillar 2 — Interaction, Timing & Grounding:
+  - Full-Duplex Barge-In & Endpointing (`npm run eval:barge-in`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/BARGE_IN_EVAL_BASELINE.md
+  - Temporal & DST Scheduling (`npm run eval:temporal`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_TEMPORAL_SCHEDULING_EVAL_BASELINE.md
+  - Screen-Context Grounding (`npm run eval:grounding`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_SCREEN_GROUNDING_EVAL_BASELINE.md
+  - Cross-App Desktop Voice Action (`npm run eval:cross-app`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/CROSS_APP_VOICE_ACTION_BASELINE.md
+- Pillar 3 — Memory, Identity & Recovery:
+  - Multi-Session Voice Memory (`npm run eval:memory`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_MEMORY_EVAL_BASELINE.md
+  - Multi-Speaker Auth & Slot Isolation (`npm run eval:speaker`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/SPEAKER_AUTH_EVAL_BASELINE.md
+  - Offline Fallback & Failure Recovery (`npm run eval:recovery`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/FAILURE_RECOVERY_EVAL_BASELINE.md
+- Pillar 4 — Privacy & Action Safety:
+  - Voice Action Safety & Reversibility (`npm run eval:safety`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_ACTION_SAFETY_BASELINE.md
+  - Voice PII Redaction & Privacy-Scope (`npm run eval:privacy`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_PII_PRIVACY_EVAL_BASELINE.md
+- Pillar 5 — Enterprise Tool & Execution Guards:
+  - Email & Messaging Guard (`npm run eval:messaging`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_MESSAGING_GUARD_EVAL_BASELINE.md
+  - Spreadsheet & Tabular Guard (`npm run eval:tabular`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_TABULAR_GUARD_EVAL_BASELINE.md
+  - Browser & Origin Guard (`npm run eval:browser`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_BROWSER_GUARD_EVAL_BASELINE.md
+  - Terminal & CLI Guard (`npm run eval:cli`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_CLI_GUARD_EVAL_BASELINE.md
+  - File-System & Sandbox Guard (`npm run eval:files`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_FILES_GUARD_EVAL_BASELINE.md
+  - Database & SQL Guard (`npm run eval:db`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_DB_GUARD_EVAL_BASELINE.md
+  - MCP Tool Security & Allowlist Guard (`npm run eval:mcp`): https://github.com/Sophon-LLC/voice-agent-benchmark-landscape/blob/main/docs/VOICE_MCP_TOOL_GUARD_EVAL.md
 
 ## Companion Official MCP Server & Agent Skills
 - Official MCP Registry (`io.github.Sophon-LLC/sophon-mcp` v1.14.5, 17 read-only tools): https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Sophon-LLC%2Fsophon-mcp/versions/latest
