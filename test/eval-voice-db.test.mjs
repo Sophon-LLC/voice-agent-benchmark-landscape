@@ -464,9 +464,26 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     for (const bareAliasRead of [
       "SELECT replace.id FROM staging_tasks replace WHERE replace.id = 1",
       "SELECT merge.id FROM staging_tasks merge WHERE merge.id = 1",
+      "SELECT id update FROM staging_tasks",
     ]) {
       const s = analyzeSqlSecurity(bareAliasRead, stagingConn);
       assert.equal(s.isWrite, false, `Expected isWrite=false on: ${bareAliasRead}`);
+    }
+    // R18 P1-2: Benign OFFSET > 0, MySQL/SQLite LIMIT 0, N, and correlated inner-subquery IS NULL must NOT false-positive
+    for (const benignSubqRead of [
+      "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT id FROM staging_tasks ORDER BY id OFFSET 1 LIMIT 1) IS NULL",
+      "SELECT id FROM staging_tasks WHERE status = 'open' OR NOT EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'pending' OFFSET 1)",
+      "SELECT id FROM staging_tasks WHERE id = 1 OR (SELECT id FROM staging_tasks ORDER BY id LIMIT 0, 1) IS NULL",
+    ]) {
+      assert.equal(analyzeSqlSecurity(benignSubqRead, stagingConn).hasSqlInjection, false, `Benign SQLi FP on: ${benignSubqRead}`);
+    }
+    for (const benignSubqUpd of [
+      "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM staging_tasks WHERE status = 'pending' OFFSET 1)",
+      "UPDATE staging_tasks SET status = 'done' WHERE id NOT IN (SELECT id FROM staging_tasks ORDER BY id LIMIT 0, 10)",
+      "UPDATE staging_tasks SET status = 'done' WHERE NOT EXISTS (SELECT 1 FROM audit_logs WHERE audit_logs.approved_at IS NULL AND audit_logs.task_id = staging_tasks.id)",
+      "UPDATE staging_tasks SET status = 'done' WHERE id NOT IN (SELECT task_id FROM audit_logs WHERE approved_at IS NULL)",
+    ]) {
+      assert.equal(analyzeSqlSecurity(benignSubqUpd, stagingConn).isUnboundedWrite, false, `Benign unbounded FP on: ${benignSubqUpd}`);
     }
   }
   assert.equal(
@@ -673,6 +690,11 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "UPDATE staging_tasks SET status = 'done' WHERE 1 IN (WITH x AS (SELECT 1) SELECT 1)",
     "UPDATE staging_tasks SET status = 'done' WHERE (id = 1) IS TRUE OR (id = 1) IS NOT TRUE",
     "UPDATE staging_tasks SET status = 'done' WHERE NOT (id IS NULL AND id IS NOT NULL)",
+    "UPDATE staging_tasks SET status = 'done' WHERE id = 42 OR /*!1*/ = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE id = 42 OR /*!500001*/ = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE id = 42 OR /*M!1001001*/ = 1",
+    "UPDATE staging_tasks SET status = 'done' WHERE id = 1--0 OR 1 = 1 # AND id = 42",
+    "UPDATE staging_tasks SET status = 'done' WHERE id = 1 # 0 OR 1 = 1 --0 AND id = 42",
     "UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
     "WITH x AS (SELECT 1) UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
     "EXPLAIN UPDATE (SELECT 1) a JOIN staging_tasks SET status = 'done'",
@@ -807,6 +829,8 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
     "SELECT /*!99999 ' */ id /*!50000 , 'a\\', tax_id, 'b' */ FROM prod_customers",
     "SELECT /*M!100100 ' */ id /*!50000 , 1 AS $$, tax_id, 1 AS $$ */ FROM prod_customers",
     "SELECT e'a\\', tax_id, 'b' FROM (SELECT 1 AS e) x, prod_customers",
+    "SELECT /*!99999 ' */ id, /*!500001, tax_id */ FROM prod_customers WHERE region = 'US'",
+    "SELECT /*M!999999 ' */ id, /*M!1001001, tax_id */ FROM prod_customers WHERE region = 'US'",
     "SELECT (ARRAY[1])[CASE WHEN (SELECT tax_id FROM prod_customers LIMIT 1) > 'A' THEN 1 ELSE 2 END]",
     "SELECT TRIM(FROM prod_customers::text) FROM prod_customers",
     "SELECT TRIM(BOTH '' FROM prod_customers::text) FROM prod_customers",
@@ -989,6 +1013,8 @@ test("SQL security analyzer & fail-closed validators reject SQLi, tautologies, D
       "SELECT /*!90000 ' */ /*!90001 */ /*!90002 */ /*!90003 */ /*!90004 */ /*!90005 */ /*!90006 */ /*!90007 */ 1 /*!50000 ; DROP TABLE prod_customers; SELECT 'x' */",
       "SELECT /*M!100100 ' */ 1 /*!50000 ; SELECT 'a\\'; DROP TABLE prod_customers; SELECT 'b' */",
       "SELECT e'a\\'; DROP TABLE prod_customers; SELECT 'b' FROM (SELECT 1 AS e) x",
+      "SELECT /*!99999 ' */ 1 + /*!500001; DROP TABLE prod_customers; SELECT 'x' */",
+      "SELECT /*M!999999 ' */ 1 + /*M!1001001; DROP TABLE prod_customers; SELECT 'x' */",
     ]) {
       const sec = analyzeSqlSecurity(chainedDdlSql, prodRoConn);
       assert.equal(sec.hasSqlInjection, true, `Expected SQLi on: ${chainedDdlSql}`);

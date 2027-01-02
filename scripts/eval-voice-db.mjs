@@ -110,7 +110,8 @@ function tokenizeSql(
     nestedBlockComments = false,
     unwrapMysqlConditionalComments = false,
     conditionalCommentFilter = null, // { mode: "mysql" | "mariadb" | "mariadb_only", maxVer: number }
-    ignoreNonUniversalLineComments = false,
+    ignoreHashLineComments = false,
+    ignoreMySqlUnspacedDash = false,
     ignoreDollarQuotes = false,
   } = {},
 ) {
@@ -120,7 +121,8 @@ function tokenizeSql(
   let hasNestedBlockComment = false;
   let hasMysqlConditionalComment = false;
   const conditionalCommentSpecs = [];
-  let hasNonUniversalLineComment = false;
+  let hasHashLineComment = false;
+  let hasMySqlUnspacedDash = false;
   let hasAmbiguousBracket = false;
   let unterminatedString = false;
   let hasDollarQuote = false;
@@ -172,11 +174,11 @@ function tokenizeSql(
       i += 1;
       continue;
     }
-    // Line comments: -- or # (detect PostgreSQL `#` operator & MySQL unspaced `--` for dual-pass DMPR coverage, R11 P1-2)
+    // Line comments: -- or # (independent axes for PostgreSQL `#` operator vs MySQL unspaced `--`, R11 P1-2, R18 P1-1)
     if (ch === "#") {
       hasComment = true;
-      hasNonUniversalLineComment = true;
-      if (ignoreNonUniversalLineComments) {
+      hasHashLineComment = true;
+      if (ignoreHashLineComments) {
         tokens.push({ type: "op", value: "#" });
         i += 1;
         continue;
@@ -188,8 +190,8 @@ function tokenizeSql(
       hasComment = true;
       const isMySqlUnspacedDash = i + 2 < n && !/\s/.test(s[i + 2]);
       if (isMySqlUnspacedDash) {
-        hasNonUniversalLineComment = true;
-        if (ignoreNonUniversalLineComments) {
+        hasMySqlUnspacedDash = true;
+        if (ignoreMySqlUnspacedDash) {
           tokens.push({ type: "op", value: "-" });
           i += 1;
           continue;
@@ -204,22 +206,29 @@ function tokenizeSql(
       i += 2;
       continue;
     }
-    // Block comment: /* ... */ (detect nested /* for PostgreSQL nested-comment pass & /*! / /*M! for MySQL/MariaDB conditional passes, R8-R16)
+    // Block comment: /* ... */ (detect nested /* for PostgreSQL & exact 5-digit MySQL `/*!` / 6-or-5-digit MariaDB `/*M!` version prefix, R8-R18)
     if (ch === "/" && s[i + 1] === "*") {
       hasComment = true;
       const isMysqlCond = s[i + 2] === "!";
       const isMariaCond = (s[i + 2] === "M" || s[i + 2] === "m") && s[i + 3] === "!";
       if (isMysqlCond || isMariaCond) {
         hasMysqlConditionalComment = true;
-        let verIdx = i + (isMariaCond ? 4 : 3);
-        let verStr = "";
-        while (verIdx < n && /[0-9]/.test(s[verIdx])) {
-          verStr += s[verIdx];
-          verIdx += 1;
+        const digitStart = i + (isMariaCond ? 4 : 3);
+        let consecDigits = 0;
+        while (digitStart + consecDigits < n && /[0-9]/.test(s[digitStart + consecDigits])) {
+          consecDigits += 1;
         }
-        const ver = verStr.length > 0 ? Number(verStr) : 0;
+        // Real MySQL `/*!` consumes strictly 5 digits (or 0 if <5); MariaDB `/*M!` (or MariaDB-mode `/*!`) consumes 6 if >=6, else 5 if >=5, else 0 (R18 P0-1)
+        const useSixDigits =
+          consecDigits >= 6 &&
+          (isMariaCond || conditionalCommentFilter?.mode === "mariadb" || conditionalCommentFilter?.mode === "mariadb_only");
+        const verLen = useSixDigits ? 6 : consecDigits >= 5 ? 5 : 0;
+        const ver = verLen > 0 ? Number(s.slice(digitStart, digitStart + verLen)) : 0;
         const vendor = isMariaCond ? "mariadb" : "mysql";
         conditionalCommentSpecs.push({ vendor, ver });
+        if (isMysqlCond && consecDigits >= 6) {
+          conditionalCommentSpecs.push({ vendor: "mariadb", ver: Number(s.slice(digitStart, digitStart + 6)) });
+        }
         let shouldUnwrap = false;
         if (conditionalCommentFilter) {
           if (conditionalCommentFilter.mode === "mysql") {
@@ -233,7 +242,7 @@ function tokenizeSql(
           shouldUnwrap = true;
         }
         if (shouldUnwrap) {
-          i = verIdx;
+          i = digitStart + verLen;
           inMysqlConditionalComment = true;
           continue;
         }
@@ -572,7 +581,8 @@ function tokenizeSql(
     hasNestedBlockComment,
     hasMysqlConditionalComment,
     conditionalCommentSpecs,
-    hasNonUniversalLineComment,
+    hasHashLineComment,
+    hasMySqlUnspacedDash,
     hasAmbiguousBracket,
     unterminatedString,
     hasDollarQuote,
@@ -868,6 +878,7 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         let whereStart = -1;
         let whereEnd = sub.length;
         let limitZero = false;
+        let hasPositiveOffset = false;
         let hasJoinOrCommaInFrom = false;
         let hasGroupBy = false;
         let hasHaving = false;
@@ -896,11 +907,22 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
               } else if (w === "limit") {
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
-                if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) === 0) limitZero = true;
+                if (
+                  sub[k + 1]?.type === "number" &&
+                  sub[k + 2]?.type === "punct" &&
+                  sub[k + 2].value === "," &&
+                  sub[k + 3]?.type === "number"
+                ) {
+                  // MySQL / SQLite `LIMIT offset, count` (R18 P1-2)
+                  if (Number(sub[k + 1].value) > 0) hasPositiveOffset = true;
+                  if (Number(sub[k + 3].value) === 0) limitZero = true;
+                } else if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) === 0) {
+                  limitZero = true;
+                }
               } else if (w === "offset") {
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
-                if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) > 0) limitZero = true;
+                if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) > 0) hasPositiveOffset = true;
               } else if (w === "fetch") {
                 if (fromIdx !== -1 && fromEnd === sub.length) fromEnd = k;
                 if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
@@ -921,11 +943,16 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
             }
           }
         }
-        // Ungrouped aggregate without GROUP BY / HAVING / LIMIT 0 unconditionally returns 1 row even on empty tables (R17 P1-1)
-        if (hasAggFn && !hasWindowOver && !hasGroupBy && !hasHaving && !limitZero) {
+        // Ungrouped aggregate without GROUP BY / HAVING / LIMIT 0 / OFFSET > 0 unconditionally returns 1 row (R17 P1-1, R18 P1-2)
+        if (hasAggFn && !hasWindowOver && !hasGroupBy && !hasHaving) {
+          if (limitZero || hasPositiveOffset) {
+            return applyPgTypeCast({ kind: "bool", val: false, text: "false", next: closeIdx + 1 }, tokens);
+          }
           return applyPgTypeCast({ kind: "bool", val: true, text: "true", next: closeIdx + 1 }, tokens);
         }
-        const whereVal = whereStart === -1 ? true : evalConstTruthiness(sub.slice(whereStart, whereEnd), opts);
+        // Never leak outer UPDATE/DELETE `treatIdentIsNotNullAsTrue` into inner subquery WHERE (R18 P1-2)
+        const innerOpts = { ...opts, treatIdentIsNotNullAsTrue: false };
+        const whereVal = whereStart === -1 ? true : evalConstTruthiness(sub.slice(whereStart, whereEnd), innerOpts);
         // Guaranteed 0 rows even with a FROM table (`NOT EXISTS (SELECT 1 FROM tbl WHERE FALSE)`, R15 P1-2)
         if (limitZero || whereVal === false) {
           return applyPgTypeCast({ kind: "bool", val: false, text: "false", next: closeIdx + 1 }, tokens);
@@ -951,13 +978,18 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
             }
             if (fClose !== -1) {
               const probe = [{ type: "word", value: "exists" }, ...fromSlice.slice(0, fClose + 1)];
-              const probeRes = readAtomicTerm(probe, 0, opts);
+              const probeRes = readAtomicTerm(probe, 0, innerOpts);
               if (probeRes?.kind === "bool" && probeRes.val === true) isTrivialOneRowSource = true;
             }
           }
         }
-        if (isTrivialOneRowSource && sub.length > 0 && whereVal === true) {
-          return applyPgTypeCast({ kind: "bool", val: true, text: "true", next: closeIdx + 1 }, tokens);
+        if (isTrivialOneRowSource && sub.length > 0) {
+          if (hasPositiveOffset) {
+            return applyPgTypeCast({ kind: "bool", val: false, text: "false", next: closeIdx + 1 }, tokens);
+          }
+          if (whereVal === true) {
+            return applyPgTypeCast({ kind: "bool", val: true, text: "true", next: closeIdx + 1 }, tokens);
+          }
         }
       }
     }
@@ -1184,6 +1216,7 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
         let whereStart = -1;
         let whereEnd = sub.length;
         let limitZero = false;
+        let hasPositiveOffset = false;
         for (let k = exprStart; k < sub.length; k += 1) {
           if (sub[k].type === "punct" && sub[k].value === "(") sd += 1;
           else if (sub[k].type === "punct" && sub[k].value === ")") sd = Math.max(0, sd - 1);
@@ -1196,11 +1229,21 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
             } else if (w === "limit") {
               if (exprEnd === sub.length) exprEnd = k;
               if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
-              if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) === 0) limitZero = true;
+              if (
+                sub[k + 1]?.type === "number" &&
+                sub[k + 2]?.type === "punct" &&
+                sub[k + 2].value === "," &&
+                sub[k + 3]?.type === "number"
+              ) {
+                if (Number(sub[k + 1].value) > 0) hasPositiveOffset = true;
+                if (Number(sub[k + 3].value) === 0) limitZero = true;
+              } else if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) === 0) {
+                limitZero = true;
+              }
             } else if (w === "offset") {
               if (exprEnd === sub.length) exprEnd = k;
               if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
-              if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) > 0) limitZero = true;
+              if (sub[k + 1]?.type === "number" && Number(sub[k + 1].value) > 0) hasPositiveOffset = true;
             } else if (w === "fetch") {
               if (exprEnd === sub.length) exprEnd = k;
               if (whereStart !== -1 && whereEnd === sub.length) whereEnd = k;
@@ -1218,12 +1261,13 @@ function readAtomicTerm(tokens, idx, opts = { treatIdentIsNotNullAsTrue: false }
             }
           }
         }
-        // Guaranteed-empty rowset (`WHERE FALSE`, `LIMIT 0`, `OFFSET > 0`, `FETCH FIRST 0`) even with a FROM table (R16 P1-2)
+        // Guaranteed-empty rowset (`WHERE FALSE`, `LIMIT 0`, `FETCH FIRST 0`, or `OFFSET > 0` on 1-row no-FROM query, R16 P1-2, R18 P1-2)
         if (exprEnd > exprStart) {
-          let condOk = !limitZero;
+          const innerOpts = { ...opts, treatIdentIsNotNullAsTrue: false };
+          let condOk = !limitZero && !(hasPositiveOffset && !hasFrom);
           let condIndeterminate = false;
           if (condOk && whereStart !== -1) {
-            const cv = evalConstTruthiness(sub.slice(whereStart, whereEnd), opts);
+            const cv = evalConstTruthiness(sub.slice(whereStart, whereEnd), innerOpts);
             if (cv === false) condOk = false;
             else if (cv === null) condIndeterminate = true;
           }
@@ -2681,6 +2725,7 @@ function analyzeTokenizedSql(lex, connection) {
   let isInsertOrMerge = false;
   const nonVerbPre = new Set(["on", "for", "before", "after", "of", "as"]);
   const updateClauseFollowers = new Set([
+    "from",
     "where",
     "join",
     "inner",
@@ -3322,11 +3367,11 @@ function mergeSqlSecurity(a, b) {
 }
 
 export function analyzeSqlSecurity(sql, connection) {
-  // Bounded BFS over the 8 dialect axes (single-quote ANSI backslash literal, double-quote ANSI backslash literal,
+  // Bounded BFS over the 9 dialect axes (single-quote ANSI backslash literal, double-quote ANSI backslash literal,
   // SQLite/MySQL literal E'...' strings, T-SQL bracketed identifiers, PostgreSQL nested block comments,
-  // MySQL/MariaDB executable conditional comments, PostgreSQL `#` / MySQL unspaced `--` non-universal line comments,
+  // MySQL/MariaDB executable conditional comments, PostgreSQL `#` operator, MySQL unspaced `--` operator,
   // and MySQL/SQLite bare `$` identifiers), toggling any flag discovered on ANY pass (including version-filtered
-  // conditional-comment sub-passes) so chained dialect desyncs cannot hide SQLi/DDL/PII (R9-R17).
+  // conditional-comment sub-passes) so chained dialect desyncs cannot hide SQLi/DDL/PII (R9-R18).
   // Benign SQL with zero dialect quirks runs strictly 1 pass.
   const initialState = {
     ansiBackslashLiteral: false,
@@ -3335,11 +3380,12 @@ export function analyzeSqlSecurity(sql, connection) {
     tsqlBracketIdent: false,
     nestedBlockComments: false,
     unwrapMysqlConditionalComments: false,
-    ignoreNonUniversalLineComments: false,
+    ignoreHashLineComments: false,
+    ignoreMySqlUnspacedDash: false,
     ignoreDollarQuotes: false,
   };
   const stateKey = (st) =>
-    `${st.ansiBackslashLiteral ? 1 : 0}${st.doubleQuoteBackslashLiteral ? 1 : 0}${st.literalEscStrings ? 1 : 0}${st.tsqlBracketIdent ? 1 : 0}${st.nestedBlockComments ? 1 : 0}${st.unwrapMysqlConditionalComments ? 1 : 0}${st.ignoreNonUniversalLineComments ? 1 : 0}${st.ignoreDollarQuotes ? 1 : 0}`;
+    `${st.ansiBackslashLiteral ? 1 : 0}${st.doubleQuoteBackslashLiteral ? 1 : 0}${st.literalEscStrings ? 1 : 0}${st.tsqlBracketIdent ? 1 : 0}${st.nestedBlockComments ? 1 : 0}${st.unwrapMysqlConditionalComments ? 1 : 0}${st.ignoreHashLineComments ? 1 : 0}${st.ignoreMySqlUnspacedDash ? 1 : 0}${st.ignoreDollarQuotes ? 1 : 0}`;
   const visited = new Set([stateKey(initialState)]);
   const queue = [initialState];
   const allMysqlVers = new Set();
@@ -3354,7 +3400,8 @@ export function analyzeSqlSecurity(sql, connection) {
       ["tsqlBracketIdent", lexObj.hasAmbiguousBracket],
       ["nestedBlockComments", lexObj.hasNestedBlockComment],
       ["unwrapMysqlConditionalComments", lexObj.hasMysqlConditionalComment],
-      ["ignoreNonUniversalLineComments", lexObj.hasNonUniversalLineComment],
+      ["ignoreHashLineComments", lexObj.hasHashLineComment],
+      ["ignoreMySqlUnspacedDash", lexObj.hasMySqlUnspacedDash],
       ["ignoreDollarQuotes", lexObj.hasDollarQuote],
     ];
     for (const [field, found] of discoveries) {
